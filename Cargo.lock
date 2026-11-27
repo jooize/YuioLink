@@ -2614,7 +2614,7 @@ dependencies = [
 
 [[package]]
 name = "yuiolink-core"
-version = "0.15.25"
+version = "0.15.26"
 dependencies = [
  "aes-gcm",
  "base64",
@@ -2628,7 +2628,7 @@ dependencies = [
 
 [[package]]
 name = "yuiolink-server"
-version = "0.15.25"
+version = "0.15.26"
 dependencies = [
  "anyhow",
  "axum",
