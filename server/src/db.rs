@@ -23,14 +23,24 @@ pub struct LinkDetail {
     pub max_uses: Option<i64>,
 }
 
+// The SQL fragments below are macros, not consts, so `concat!` can build each
+// query as one `&'static str`: sqlx accepts a static string as SQL, and every
+// query here stays fixed text with its values bound, never formatted in.
+
 /// Columns selected for a [`LinkDetail`], in struct order.
-const LINK_COLUMNS: &str =
-    "name, kind, content, content_type, uses, created_at, expires_at, max_uses";
+macro_rules! link_columns {
+    () => {
+        "name, kind, content, content_type, uses, created_at, expires_at, max_uses"
+    };
+}
 
 /// A link still resolvable: not past `expires_at`, not over `max_uses`, and not
 /// withdrawn by its creator.
-const LIVE_PREDICATE: &str =
-    "expires_at > datetime('now') AND (max_uses IS NULL OR uses < max_uses) AND withdrawn = 0";
+macro_rules! live_predicate {
+    () => {
+        "expires_at > datetime('now') AND (max_uses IS NULL OR uses < max_uses) AND withdrawn = 0"
+    };
+}
 
 /// Fields needed to create a link; the name and `expires_at` are derived here.
 pub struct NewLink<'a> {
@@ -95,8 +105,13 @@ pub async fn get_link_live(
     pool: &SqlitePool,
     name: &str,
 ) -> Result<Option<LinkDetail>, sqlx::Error> {
-    let sql = format!("SELECT {LINK_COLUMNS} FROM links WHERE name = ? AND {LIVE_PREDICATE}");
-    sqlx::query_as::<_, LinkDetail>(&sql)
+    let sql = concat!(
+        "SELECT ",
+        link_columns!(),
+        " FROM links WHERE name = ? AND ",
+        live_predicate!()
+    );
+    sqlx::query_as::<_, LinkDetail>(sql)
         .bind(name)
         .fetch_optional(pool)
         .await
@@ -110,9 +125,12 @@ pub async fn get_link_any(
     pool: &SqlitePool,
     name: &str,
 ) -> Result<Option<LinkDetail>, sqlx::Error> {
-    let sql =
-        format!("SELECT {LINK_COLUMNS} FROM links WHERE name = ? AND expires_at > datetime('now')");
-    sqlx::query_as::<_, LinkDetail>(&sql)
+    let sql = concat!(
+        "SELECT ",
+        link_columns!(),
+        " FROM links WHERE name = ? AND expires_at > datetime('now')"
+    );
+    sqlx::query_as::<_, LinkDetail>(sql)
         .bind(name)
         .fetch_optional(pool)
         .await
@@ -129,11 +147,12 @@ pub async fn reveal_and_redact(
     name: &str,
 ) -> Result<Option<LinkDetail>, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let sql = format!(
-        "SELECT {LINK_COLUMNS} FROM links \
-         WHERE name = ? AND expires_at > datetime('now') AND content != ''"
+    let sql = concat!(
+        "SELECT ",
+        link_columns!(),
+        " FROM links WHERE name = ? AND expires_at > datetime('now') AND content != ''"
     );
-    let row: Option<LinkDetail> = sqlx::query_as(&sql)
+    let row: Option<LinkDetail> = sqlx::query_as(sql)
         .bind(name)
         .fetch_optional(&mut *tx)
         .await?;
@@ -155,10 +174,13 @@ pub async fn consume_link(
     pool: &SqlitePool,
     name: &str,
 ) -> Result<Option<LinkDetail>, sqlx::Error> {
-    let sql = format!(
-        "UPDATE links SET uses = uses + 1 WHERE name = ? AND {LIVE_PREDICATE} RETURNING {LINK_COLUMNS}"
+    let sql = concat!(
+        "UPDATE links SET uses = uses + 1 WHERE name = ? AND ",
+        live_predicate!(),
+        " RETURNING ",
+        link_columns!()
     );
-    let row = sqlx::query_as::<_, LinkDetail>(&sql)
+    let row = sqlx::query_as::<_, LinkDetail>(sql)
         .bind(name)
         .fetch_optional(pool)
         .await?;
@@ -249,8 +271,12 @@ pub async fn insert_link(
 /// Names longer than four words (which only the collision valve ever produces) are
 /// folded away — the policy never starts above four. Run periodically by the reaper.
 pub async fn live_counts_by_words(pool: &SqlitePool) -> Result<Occupancy, sqlx::Error> {
-    let sql = format!("SELECT words, COUNT(*) FROM links WHERE {LIVE_PREDICATE} GROUP BY words");
-    let rows: Vec<(i64, i64)> = sqlx::query_as(&sql).fetch_all(pool).await?;
+    let sql = concat!(
+        "SELECT words, COUNT(*) FROM links WHERE ",
+        live_predicate!(),
+        " GROUP BY words"
+    );
+    let rows: Vec<(i64, i64)> = sqlx::query_as(sql).fetch_all(pool).await?;
     let mut occ = EMPTY_OCCUPANCY;
     for (words, n) in rows {
         if (1..=occ.len() as i64).contains(&words) {
@@ -403,8 +429,8 @@ pub async fn stat_recent(
 /// How many links are resolvable right now. A live count, not a tally — it falls
 /// as links expire, which is rather the point of the site.
 pub async fn live_count(pool: &SqlitePool) -> Result<i64, sqlx::Error> {
-    let sql = format!("SELECT COUNT(*) FROM links WHERE {LIVE_PREDICATE}");
-    sqlx::query_scalar(&sql).fetch_one(pool).await
+    let sql = concat!("SELECT COUNT(*) FROM links WHERE ", live_predicate!());
+    sqlx::query_scalar(sql).fetch_one(pool).await
 }
 
 #[cfg(test)]
