@@ -447,7 +447,7 @@ fn hierarchical(stored: &str, scheme: &str) -> UriView {
     // A port is a trailing `:digits`, never the `:` inside an IPv6 literal.
     let port_at = hostport
         .rfind(':')
-        .filter(|i| *i > hostport.rfind(']').map_or(0, |b| b))
+        .filter(|i| *i > hostport.rfind(']').unwrap_or(0))
         .filter(|i| {
             let p = &hostport[i + 1..];
             !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())
