@@ -2471,6 +2471,32 @@ mod tests {
         assert!(body.contains("404"));
     }
 
+    /// Unknown fields are parsed as loose JSON from anyone. serde_json before
+    /// 1.0.157 let its own raw-value marker, nested in strings, slip past the
+    /// depth limit and exhaust the stack (RUSTSEC-2026-0650), which ends the
+    /// whole process. A regression shows as this test run aborting.
+    #[tokio::test]
+    async fn api_survives_json_nested_past_the_depth_limit() {
+        let mut nested = "1".to_string();
+        for _ in 0..400 {
+            let text = format!("{}{nested}{}", "[".repeat(120), "]".repeat(120))
+                .replace('\\', "\\u005c")
+                .replace('"', "\\u0022");
+            nested = format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#);
+        }
+        let st = test_state().await;
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/v0/links")
+            .header("content-type", "application/json")
+            .body(Body::from(format!(
+                r#"{{"kind":"text","content":"hi","x":{nested}}}"#
+            )))
+            .unwrap();
+        let (s, _, _) = send(&st, req).await;
+        assert!(s.is_client_error(), "{s}");
+    }
+
     #[tokio::test]
     async fn api_rejects_multi_use_but_allows_single_use() {
         let st = test_state().await;
