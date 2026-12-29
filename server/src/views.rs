@@ -15,10 +15,10 @@ use crate::phone;
 use crate::urlview::{self, Hazard, IdnWarning, Piece, Role, Tier, UriView};
 use crate::variation;
 
-/// The crate version, shown in the footer and linked to its release tag.
+/// The crate version, shown in the footer beside the GitHub link.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The date the footer reports as "last updated", as `YYYY-MM-DD`. A constant
+/// The date the footer shows beside the version, as `YYYY-MM-DD`. A constant
 /// rather than a build timestamp on purpose: builds stay reproducible, and a
 /// visitor wants to know when the site last changed, not when this binary was
 /// compiled. Bump it alongside the workspace version.
@@ -71,13 +71,12 @@ fn asset_stamp() -> &'static str {
 /// and as a CSS rule it costs nothing.
 ///
 /// It then does the same for saved history. Those rows come from `localStorage`,
-/// which the server cannot see, so the section sits between the form and the
-/// footer and shoves both down the moment app.js renders it — the footer's whole
-/// CLS. Reading the count here (and the open/closed choice with it) lets the CSS
+/// which the server cannot see, so the page grows the moment app.js renders them.
+/// Reading the count here (and the open/closed choice with it) lets the CSS
 /// reserve the rows' height at first paint; app.js fills the space it finds. Live
 /// rows are taller than tombstones, so they are counted apart, and so are the
-/// pixels shown Text is known to add (its line breaks up to ten, the stacked
-/// buttons, a cut row's note; app.js's `knownExtraPx`, whose rules this repeats).
+/// pixels shown Text is known to add (its line breaks up to ten, a cut row's
+/// note; app.js's `knownExtraPx`, whose rules this repeats).
 ///
 /// Last, a window width dragged wider on the front page (saved, like the rest,
 /// only while Local History is on) goes on the root before the window is drawn,
@@ -99,7 +98,7 @@ var c=Array.isArray(s)?s.filter(function(e){return e&&e.tombstone!=='cleared'&&!
 var x=0;if(Array.isArray(s))s.forEach(function(e){\
 if(e&&!e.tombstone&&e.kind==='text'&&typeof e.snippet==='string'&&!(e.expires&&new Date(e.expires)<=Date.now())\
 &&!(e.cover!=null?e.cover:(e.secret||e.uses===1))){var k=e.snippet.split('\\n').length,m=Math.min(10,k);\
-x+=(m>1?Math.max(m*19,50):19)-19+(k>10?23:0)}});\
+x+=(m-1)*19+(k>10?23:0)}});\
 if(n){d.classList.add('has-history');\
 d.style.setProperty('--history-rows',n);d.style.setProperty('--history-live',c);d.style.setProperty('--history-extra',x);\
 if(localStorage.getItem('yuiolink:history:open')==='0')d.classList.add('history-collapsed')}}}catch(e){}";
@@ -113,7 +112,11 @@ fn script_tag(path: &str) -> Markup {
     html! { script src=(asset_url(path)) nonce=(crate::security::nonce().as_ref()) {} }
 }
 
-/// The shared page shell: head, the glass "app window", and the masthead.
+/// The shared page shell: head, the main bubble (`.app-window`), and the masthead.
+///
+/// `below` is what stands under the main bubble on the sheet, as bubbles of its
+/// own; only the front page has any (its history). The page is then marked
+/// `front`, the one whose column follows the width its window was dragged to.
 ///
 /// Every page passes its own `<title>` — there is no bare "YuioLink" fallback,
 /// because a tab or a history entry that says only the site name is the one place
@@ -126,6 +129,7 @@ fn document_shell(
     masthead: bool,
     centered: bool,
     body: Markup,
+    below: Option<Markup>,
     scripts: Markup,
 ) -> Markup {
     html! {
@@ -146,19 +150,22 @@ fn document_shell(
                 (head_extra)
             }
             body {
-                main.app-window {
-                    // One wrapper around everything the page shows, so the phone
-                    // sheet can center its content with a single auto margin.
-                    div.sheet-body.centered[centered] {
-                        @if masthead {
-                            header {
-                                // Two-tone wordmark, matching the share card: the accent
-                                // lives inside the name rather than in a separate mark.
-                                h1 { "Yuio" span.wm-link { "Link" } }
+                main.stack.front[below.is_some()] {
+                    div.app-window {
+                        // One wrapper around everything the bubble shows, so a phone
+                        // can center its content with a single auto margin.
+                        div.sheet-body.centered[centered] {
+                            @if masthead {
+                                header {
+                                    // Two-tone wordmark, matching the share card: the accent
+                                    // lives inside the name rather than in a separate mark.
+                                    h1 { "Yuio" span.wm-link { "Link" } }
+                                }
                             }
+                            (body)
                         }
-                        (body)
                     }
+                    @if let Some(below) = below { (below) }
                 }
                 (scripts)
             }
@@ -172,19 +179,19 @@ pub(crate) fn document_full(
     body: Markup,
     scripts: Markup,
 ) -> Markup {
-    document_shell(title, head_extra, true, false, body, scripts)
+    document_shell(title, head_extra, true, false, body, None, scripts)
 }
 
 /// A short page that gets the wordmark but is allowed to float to the middle of a
 /// phone sheet: the tombstones and errors, which are a line or two of text.
 fn document_short(title: &str, body: Markup, scripts: Markup) -> Markup {
-    document_shell(title, html! {}, true, true, body, scripts)
+    document_shell(title, html! {}, true, true, body, None, scripts)
 }
 
 /// A page about one link. It carries its own heading (`link_heading`) instead of
 /// the wordmark, and centers on a phone.
 fn document_link(title: &str, head_extra: Markup, body: Markup, scripts: Markup) -> Markup {
-    document_shell(title, head_extra, false, true, body, scripts)
+    document_shell(title, head_extra, false, true, body, None, scripts)
 }
 
 /// The link name — the last path segment, minus any `#fragment` — shown as the hero.
@@ -444,6 +451,32 @@ pub fn format_card_date(expires_at: &str) -> String {
         }
         _ => date.to_string(),
     }
+}
+
+/// The footer's release date, short enough for one line on a phone: the day in
+/// the year it falls in (`Nov 27`), the month once that year is over (`Nov 2026`).
+fn format_release_date(date: &str, this_year: i64) -> String {
+    let full = format_card_date(date);
+    let Some((day, year)) = full.split_once(", ") else {
+        return full;
+    };
+    if year.parse() == Ok(this_year) {
+        return day.to_string();
+    }
+    let month = day.split(' ').next().unwrap_or(day);
+    format!("{month} {year}")
+}
+
+/// The UTC calendar year of a Unix timestamp: the year half of Howard Hinnant's
+/// civil-from-days, the inverse of [`parse_sqlite_utc`].
+fn year_of_unix(secs: i64) -> i64 {
+    let days = secs.div_euclid(86400) + 719468;
+    let era = days.div_euclid(146097);
+    let doe = days.rem_euclid(146097); // [0, 146096]
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365; // [0, 399]
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365], from March 1
+    // January and February belong to the next civil year.
+    yoe + era * 400 + i64::from(doy >= 306)
 }
 
 /// The clock part of a stored expiry, e.g. `14:30 UTC`. `expires_at` comes from
@@ -777,8 +810,33 @@ pub fn index_page(max_ttl_secs: i64) -> Markup {
 
         }
 
-        // Created-link history (bottom). Kept in memory for the session unless the
-        // user ticks "Save on this device", which opts into localStorage.
+        // One line of small print closing the bubble: the site's own pages on the
+        // left, the project on the right. The arrow says the link leaves the site,
+        // and the version is plain text, since GitHub right beside it leads there.
+        footer.foot {
+            nav aria-label="Site" {
+                a href="/help" { "Help" }
+                " · "
+                a href="/stats" { "Statistics" }
+                " · "
+                a href="/legal" { "Legal" }
+            }
+            span {
+                a.ext href="https://github.com/jooize/YuioLink" {
+                    "GitHub" (external_mark())
+                }
+                " · v" (VERSION) " · "
+                time datetime=(RELEASE_DATE)
+                    title={ "Released " (format_card_date(RELEASE_DATE)) } {
+                    (format_release_date(RELEASE_DATE, year_of_unix(now_unix())))
+                }
+            }
+        }
+    };
+    let below = html! {
+        // Created-link history, on the sheet under the main bubble. Kept in memory
+        // for the session unless the user ticks "Save on this device", which opts
+        // into localStorage.
         //
         // Both of its states live on the root element, not here: `has-history`
         // shows the section at all (so a page with no script, or no links, never
@@ -795,9 +853,8 @@ pub fn index_page(max_ttl_secs: i64) -> Markup {
                 button.history-persist #history-persist type="button" hidden
                     title="Save history on this device" {}
                 div.history-head-actions {
-                    // An eye that conceals every row's contents at once, or puts
-                    // them back as they started; app.js names it for whichever it
-                    // will do.
+                    // Conceals every row's contents at once, or puts them back as
+                    // they started; app.js names it for whichever it will do.
                     button.history-hide #history-hide type="button" hidden {}
                     // "Clear…" folds the two destructive actions away until asked for;
                     // app.js toggles it open to reveal Clear Expired / Clear All.
@@ -817,45 +874,9 @@ pub fn index_page(max_ttl_secs: i64) -> Markup {
                 ul.history-list #history-list {}
             }
         }
-
-        footer {
-            // Stacked: the two site pages first (the links a visitor actually
-            // uses), the credit under them, the source link on its own line.
-            a href="/help" { "Help" }
-            " · "
-            a href="/stats" { "Statistics" }
-            " · "
-            a href="/legal" { "Legal" }
-            // The credit links neither name: the source link on the next line is
-            // where someone who wants to look goes. Only jooize takes a color —
-            // "AI" is a category, not a name, so a second identifying color
-            // would be decoration, and it sits back in tertiary instead.
-            span.footer-line {
-                "Created by " span.by-jooize { "jooize" } " + " span.by-ai { "AI" }
-            }
-            // The terms first, then where to go and read them. The arrow says the
-            // link leaves the site, which every other link in this footer does not.
-            span.footer-line {
-                // The license links inward, to the colophon, which also carries
-                // the attributions it does not cover; the source links outward.
-                // The label names the license rather than the page: "Colophon" is
-                // the nicer word for the URL but tells a visitor nothing.
-                a href="/colophon" { "MIT/Apache-2.0" }
-                ", "
-                a.ext href="https://github.com/jooize/YuioLink" {
-                    "GitHub" (external_mark())
-                }
-            }
-            span.footer-updated {
-                "Updated " (format_card_date(RELEASE_DATE)) " · "
-                a href=(format!("https://github.com/jooize/YuioLink/releases/tag/v{VERSION}")) {
-                    "v" (VERSION)
-                }
-            }
-        }
     };
     let scripts = script_tag("/static/app.js");
-    document_full(
+    document_shell(
         "YuioLink — Wieldy Ephemeral Links",
         html! {
             meta name="description" content="Redirects and text snippets that always expire — never permanent, and every link shows where it leads before you go.";
@@ -865,7 +886,10 @@ pub fn index_page(max_ttl_secs: i64) -> Markup {
             // The hidden characters, for the form's marks (char_table).
             meta name="yuiolink-chars" content=(char_table());
         },
+        true,
+        false,
         body,
+        Some(below),
         scripts,
     )
 }
@@ -4448,8 +4472,8 @@ pub fn demo_redirect_page(base_host: &str) -> Markup {
 ///
 /// A page rather than a section of `/help` because the two answer different
 /// questions, and because CC-BY-3.0 §4(c) asks that the credit appear "in a
-/// manner at least as prominent" as other authorship credit — the footer names
-/// jooize, so the EFF credit has to be reachable at that level, not buried.
+/// manner at least as prominent" as other authorship credit. The front page names
+/// no author; `/legal` is where the credits are, and it links here by name.
 ///
 /// The old printer's sense of the word: the note at the end of a book saying who
 /// set it, and in what type. That is exactly this page, fonts included.
@@ -4707,6 +4731,22 @@ pub fn error_page_list(code: u16, messages: &[&str]) -> Markup {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_release_date_shortens_with_the_year() {
+        assert_eq!(super::format_release_date("2026-11-27", 2026), "Nov 27");
+        assert_eq!(super::format_release_date("2026-11-27", 2027), "Nov 2026");
+        let year = |s| super::year_of_unix(super::parse_sqlite_utc(s).unwrap());
+        for (when, y) in [
+            ("1970-01-01 00:00:00", 1970),
+            ("2024-02-29 12:00:00", 2024),
+            ("2026-12-31 23:59:59", 2026),
+            ("2027-01-01 00:00:00", 2027),
+            ("2027-03-01 00:00:00", 2027),
+        ] {
+            assert_eq!(year(when), y, "{when}");
+        }
+    }
+
     use super::*;
 
     /// The text of one display node: a string, `["wbr"]` (nothing), or an

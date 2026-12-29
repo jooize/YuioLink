@@ -653,7 +653,10 @@ fn page(base_url: &str, idx: usize) -> Markup {
         h3.help-h #licenses { "Licenses" }
         p.help-p {
             "YuioLink includes fonts, data and Rust crates made by others, each "
-            "under its own license. The full texts are at "
+            "under its own license. The "
+            a href="/colophon" { "colophon" }
+            " credits them, among them the Electronic Frontier Foundation's word "
+            "list that link names come from. The full texts are at "
             a href="/license" { "/license" }
             "."
         }

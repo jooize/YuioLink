@@ -300,19 +300,24 @@
         return svg;
     };
     const round = { stroke: "currentColor", "stroke-linecap": "round", "stroke-linejoin": "round" };
-    // Two sheets, the back one peeking out behind the front.
-    const copyIcon = () =>
-        icon(16, "0 0 14 14", [
-            ["path", { stroke: "currentColor", "stroke-linecap": "round", d: "M9.6 2.2H3.6c-.77 0-1.4.63-1.4 1.4v6.2", "stroke-width": "1.6" }],
-            ["rect", { stroke: "currentColor", x: "4.9", y: "4.7", width: "7", height: "7.2", rx: "1.3", "stroke-width": "1.6" }],
+    // Two sheets, the front one whole and the back one peeking out behind it, and
+    // the check they turn into once the link is copied.
+    const copyIcon = () => {
+        const svg = icon(15, "0 0 16 16", [
+            ["rect", { ...round, x: "5.2", y: "5.2", width: "9.1", height: "9.1", rx: "2.3", "stroke-width": "1.4" }],
+            ["path", { ...round, d: "M2.7 10.8A2 2 0 0 1 1.7 9.1V3.7a2 2 0 0 1 2-2h5.4a2 2 0 0 1 1.7 1", "stroke-width": "1.4" }],
         ]);
-    // An eye: show what a private row covers; struck through once it shows.
-    const eyeIcon = (struck) =>
-        icon(16, "0 0 14 14", [
-            ["path", { ...round, d: "M1.3 7C2.8 4.3 4.7 3 7 3s4.2 1.3 5.7 4C11.2 9.7 9.3 11 7 11S2.8 9.7 1.3 7Z", "stroke-width": "1.3" }],
-            ["circle", { ...round, cx: "7", cy: "7", r: "1.9", "stroke-width": "1.3" }],
-            ...(struck ? [["path", { ...round, d: "M2.3 1.8 11.7 12.2", "stroke-width": "1.3" }]] : []),
-        ]);
+        svg.classList.add("sheets");
+        return svg;
+    };
+    const copiedIcon = () => {
+        const svg = icon(15, "0 0 16 16", [["path", { ...round, d: "M2.8 8.6l3.4 3.4 7-7.8", "stroke-width": "2.2" }]]);
+        svg.classList.add("check");
+        return svg;
+    };
+    // Three dots: a row's menu.
+    const dotsIcon = () =>
+        icon(18, "0 0 18 18", [2, 9, 16].map((cx) => ["circle", { fill: "currentColor", cx, cy: "9", r: "2" }]));
     // A padlock: what a covered history row shows where its contents would be.
     const lockIcon = () =>
         icon(13, "0 0 14 14", [
@@ -369,23 +374,6 @@
         icon(11, "0 0 14 14", [
             ["path", { fill: "currentColor", d: "M7.2 1c.5 2.6 3.8 4 3.8 7.6A4 4 0 0 1 3 8.6c0-2 1.2-3.3 2.2-4 0 1.4.5 2.5 1.5 3C6.4 5.4 6.8 3.2 7.2 1Z" }],
         ]);
-    // The arrow out of a box's corner: opens elsewhere.
-    const openIcon = () =>
-        icon(15, "0 0 13 13", [["path", { ...round, d: "M2.5 10.5 10.5 2.5M4 2.5h6.5V9", "stroke-width": "1.8" }]]);
-    // The can the result panel's Delete draws too, so the two places a link can be
-    // removed from show one icon.
-    const trashIcon = () =>
-        icon(16, "0 0 14 14", [
-            [
-                "path",
-                {
-                    ...round,
-                    d: "M2.6 3.9h8.8M5.6 3.9V2.7c0-.4.3-.7.7-.7h1.4c.4 0 .7.3.7.7v1.2M4 3.9l.5 7c0 .5.4.9.9.9h3.2c.5 0 .9-.4.9-.9l.5-7",
-                    "stroke-width": "1.4",
-                },
-            ],
-        ]);
-
     // --- clipboard ---
     const flashCopied = (button) => {
         if (!button) return;
@@ -401,21 +389,24 @@
         }, 1500);
     };
     // Add `cls` to `el` for the same 1.5s as the button's "Copied" flash — used for the
-    // green copy check that trails the result URL and the history rows.
+    // green copy check that trails the result URL.
     const flashClass = (el, cls) => {
         if (!el) return;
         el.classList.add(cls);
         setTimeout(() => el.classList.remove(cls), 1500);
     };
     // `onCopied`, when given, runs on a successful copy (e.g. to flash a green check).
+    // Resolves to whether the text was copied.
     const copyToClipboard = async (text, button, onCopied) => {
-        if (!text) return;
+        if (!text) return false;
         try {
             await navigator.clipboard.writeText(text);
             flashCopied(button);
             onCopied?.();
+            return true;
         } catch {
             // Clipboard unavailable (insecure context) or permission denied.
+            return false;
         }
     };
 
@@ -535,10 +526,14 @@
     // Result spans show the full phrase; history spans set data-compact for "1h"/"4m".
     const updateCountdown = (span) => {
         const { text, compact, level, unit } = formatCountdown(span.dataset.expires, span.dataset.created);
-        // A history row opens its line with the time, so it reads as a sentence
-        // there: "Expires in 6 days", then "Expired".
-        const phrase = text === "expired" ? "Expired" : `Expires in ${unit}`;
-        span.textContent = span.dataset.phrase === "expires" ? phrase : span.dataset.compact ? compact : text;
+        // A history row's time stands alone after its link, so it is short there
+        // ("6d", then "Expired"), and its tooltip says it whole.
+        if (span.dataset.compact) {
+            span.textContent = text === "expired" ? "Expired" : compact;
+            span.title = text === "expired" ? "" : `Expires in ${unit}`;
+        } else {
+            span.textContent = text;
+        }
         span.classList.toggle("expiring-soon", level === "soon");
         span.classList.toggle("expiring-now", level === "now");
         // A dead result strikes through its name word and URL (the history list dims
@@ -878,16 +873,13 @@
     const snippetFor = (kind, payload, display) =>
         (kind === "text" && Array.isArray(display) ? treeText(display) : snippetOf(kind, payload));
     // The pixels a row's contents are known to add to its one-line height before
-    // it is drawn: Text's own line breaks, up to the ten shown (19px each), the
-    // stacked Copy and eye a row of two lines or more gets (50px at least), and
+    // it is drawn: Text's own line breaks, up to the ten shown (19px each), and
     // the size note under a row cut short (23px). Wrapping only adds to it.
     // PRE_PAINT_JS in views.rs counts the same, to reserve the height.
     const knownExtraPx = (it) => {
         if (it.kind !== "text" || !it.snippet || it.tombstone || isExpired(it) || isCovered(it)) return 0;
         const lines = it.snippet.split("\n").length;
-        const shown = Math.min(SNIPPET_LINES, lines);
-        const body = shown > 1 ? Math.max(shown * 19, 50) : 19;
-        return body - 19 + (lines > SNIPPET_LINES ? 23 : 0);
+        return (Math.min(SNIPPET_LINES, lines) - 1) * 19 + (lines > SNIPPET_LINES ? 23 : 0);
     };
     // How much the link holds, counted over the whole payload rather than the
     // snippet, so a covered row can say its size without holding any more of
@@ -961,11 +953,14 @@
         if (on) { memHistory = mergeHistories(memHistory, readStored()); lsSet(PERSIST_KEY, "1"); persistNow(); persistOpen(); persistWidth(); }
         else { lsDel(PERSIST_KEY); lsDel(HISTORY_KEY); lsDel(OPEN_KEY); lsDel(WIDTH_KEY); }
     };
+    // The link just made, whose bubble drops in the first time it is drawn.
+    let freshId = null;
     const addHistory = (entry) => {
         entry.id = newId();
         if (persistEnabled) memHistory = mergeHistories(memHistory, readStored()); // pick up other tabs first
         memHistory = memHistory.filter((it) => it.url !== entry.url);
         memHistory.unshift(entry);
+        freshId = entry.id;
         persistNow();
     };
 
@@ -980,7 +975,7 @@
         setCover(it, !isCovered(it));
         renderHistory();
         // The list was rebuilt; hand focus to this row's contents again.
-        document.querySelector(`.history-well[data-for="${it.id}"] :is(.history-cover, .history-eye)`)?.focus();
+        document.querySelector(`.history-well[data-for="${it.id}"] :is(.history-cover, .history-dots)`)?.focus();
     };
     const plainPlural = (n, word) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
     // What a covered row says instead of its contents: why it is covered, and how
@@ -992,10 +987,10 @@
         const chars = plainPlural(Math.ceil(it.chars / 10) * 10, "character");
         return it.kind === "redirect" || !(it.lines > 1) ? chars : `${plainPlural(it.lines, "line")}, ${chars}`;
     };
-    // Line 1 of a live row: what the link holds, in a well edged in its kind's
-    // color, led by the kind's mark (the arrow, or quotes for Text). The eye in
-    // the well covers it. Covered, the whole well is one button that shows it
-    // again: striped in the type's color, with a lock, the reason and the size.
+    // What the link holds, in a bubble of its kind's color, with the kind's mark
+    // (the arrow, or quotes for Text) outside on the left. Covered, the whole
+    // bubble is one button that shows it again: striped in the type's color, with
+    // a lock, the reason and the size.
     const contentsWell = (it, rowName) => {
         const well = document.createElement("div");
         well.className = `history-well ${it.kind === "redirect" ? "redirect" : "text"}`;
@@ -1039,17 +1034,12 @@
                 sz.textContent = `\u00b7 ${size}`;
                 cover.append(sz);
             }
-            const eye = document.createElement("span");
-            eye.className = "history-eye";
-            eye.append(eyeIcon(false));
-            cover.append(eye);
             cover.addEventListener("click", () => toggleCover(it));
             well.append(cover);
             return well;
         }
         // The contents and, under them when they are cut short, a note saying
-        // how much there is in all; a click opens the rest. The chevron leads the
-        // note from the mark's column, so the text lines up with the contents.
+        // how much there is in all; a click opens the rest.
         const col = document.createElement("div");
         col.className = "history-well-col";
         const body = document.createElement("span");
@@ -1068,26 +1058,7 @@
         more.addEventListener("click", () => toggleExpand(it));
         col.append(body, more);
         if (open) well.classList.add("open");
-        // Copy and the eye, for the contents (the link has its own Copy below).
-        // Side by side on a one-line row, stacked on a taller one (fitWells).
-        const side = document.createElement("span");
-        side.className = "history-well-side";
-        const copy = document.createElement("button");
-        copy.type = "button";
-        copy.className = "history-well-btn history-well-copy";
-        copy.append(copyIcon());
-        copy.setAttribute("aria-label", `Copy Contents of ${rowName}`);
-        copy.title = "Copy the contents";
-        copy.addEventListener("click", () => copyContents(it, copy));
-        const eye = document.createElement("button");
-        eye.type = "button";
-        eye.className = "history-well-btn history-eye";
-        eye.append(eyeIcon(true));
-        eye.setAttribute("aria-label", `Conceal Contents of ${rowName}`);
-        eye.title = "Conceal the contents";
-        eye.addEventListener("click", () => toggleCover(it));
-        side.append(copy, eye);
-        well.append(mark(), col, side);
+        well.append(mark(), col);
         return well;
     };
     // What a row's contents show: a redirect's destination in the preview's
@@ -1523,12 +1494,12 @@
     // the server. A row in Removed copies it without its hidden characters.
     // The clipboard write starts inside the click, with the text to follow,
     // since Safari refuses a write begun after the fetch returns.
-    const copyContents = async (it, button) => {
+    // Resolves to whether it was copied.
+    const copyContents = async (it) => {
         const plain = (c) => (dropFor(it) && Array.isArray(c.display) ? treeText(c.display, dropFor(it)) : c.text);
         const full = expanded.get(it.id);
-        if (full) return copyToClipboard(plain(full), button);
-        if (snippetComplete(it)) return copyToClipboard(plain(rowContents(it)), button);
-        const failed = () => flashClass(button, "failed");
+        if (full) return copyToClipboard(plain(full));
+        if (snippetComplete(it)) return copyToClipboard(plain(rowContents(it)));
         if (typeof ClipboardItem === "function") {
             const blob = fetchContents(it).then((c) => {
                 if (c == null) throw new Error("contents unavailable");
@@ -1536,18 +1507,15 @@
             });
             try {
                 await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
-                flashCopied(button);
+                return true;
             } catch {
-                failed();
+                return false;
             }
-            return;
         }
         const c = await fetchContents(it);
-        if (c == null) failed();
-        else copyToClipboard(plain(c), button);
+        return c != null && copyToClipboard(plain(c));
     };
-    // After the rows are drawn: stack Copy and the eye beside contents of more
-    // than one line, and mark a row cut short (fade, note) when its contents run
+    // After the rows are drawn: place the hidden characters' marks, and mark a row cut short (fade, note) when its contents run
     // past the ten lines or past what this device kept.
     const fitWells = () => {
         for (const well of document.querySelectorAll(".history-well:not(.covered):not(.none)")) {
@@ -1555,12 +1523,6 @@
             const more = well.querySelector(".history-more");
             if (!body || !more) continue;
             const it = memHistory.find((e) => e.id === well.dataset.for);
-            // Stacked only when the contents take two lines even beside the
-            // narrower stacked pair. Measured in that layout every time, so a link
-            // that wraps only beside the side-by-side pair stays side by side and
-            // wraps, rather than flipping with whichever layout it was last in.
-            well.classList.add("stacked");
-            well.classList.toggle("stacked", body.getBoundingClientRect().height > 24);
             const open = well.classList.contains("open");
             const marks = beside.get(body);
             if (marks?.length) placeMarks(body, marks);
@@ -1573,7 +1535,7 @@
             }
         }
     };
-    // Line 2: the link without its scheme, as it can be typed or pasted (Copy
+    // The link without its scheme, as it can be typed or pasted (Copy
     // still copies it whole). The host comes from the link itself, so a server
     // with its own domain shows that.
     const linkLine = (url) => {
@@ -1596,10 +1558,9 @@
         line.append(host, name);
         return line;
     };
-    // The header eye conceals every row that holds something; once nothing
+    // The header's button conceals every row that holds something; once nothing
     // shows, it reveals the public ones, which puts every row back as it
-    // started. Only an eye, named by its tooltip, like the rows' own. With
-    // nothing to do either way it steps aside (kept in the layout, so the head
+    // started. With nothing to do either way it steps aside (kept in the layout, so the head
     // holds still).
     const syncHideAll = (rows) => {
         const btn = document.getElementById("history-hide");
@@ -1607,8 +1568,7 @@
         const withContents = rows.filter((it) => !it.tombstone && it.snippet);
         const anyShown = withContents.some((it) => !isCovered(it));
         const anyChanged = withContents.some((it) => it.cover !== undefined);
-        btn.replaceChildren(eyeIcon(anyShown));
-        btn.setAttribute("aria-label", anyShown ? "Conceal All Contents" : "Reveal Public Contents");
+        btn.textContent = anyShown ? "Conceal All" : "Reveal Public";
         btn.title = anyShown ? "Conceal the contents of every link" : "Reveal the contents of public links";
         btn.dataset.action = anyShown ? "hide" : "public";
         btn.hidden = false;
@@ -1685,6 +1645,7 @@
             hp.hidden = false;
         }
 
+        closeMenu();
         listEl.replaceChildren();
         // Hand the reserved height its real number, so the space held open since the
         // first paint matches what is about to fill it. Both live on the root element
@@ -1729,21 +1690,24 @@
             const li = document.createElement("li");
             li.className = "history-item live";
             if (isExpired(it)) li.classList.add("expired");
+            if (it.id === freshId) { li.classList.add("fresh"); freshId = null; }
             const rowName = it.url.split("#")[0].split("/").pop();
 
-            // Line 3: how long it has, led by a single-use flame or a use limit,
-            // on the left; the actions on the right. The kind needs no word: the
-            // well's mark and edge carry it.
-            const foot = document.createElement("div");
-            foot.className = "history-foot";
+            // How long it has, led by a single-use flame or a use limit. The kind
+            // needs no word: the bubble's mark and color carry it. A covered
+            // one-time link already says so on its bubble.
             const meta = document.createElement("small");
             meta.className = "history-meta";
-            if (it.uses === 1) {
+            if (it.uses === 1 && !(it.snippet && isCovered(it))) {
                 const once = document.createElement("span");
                 once.className = "history-once";
-                once.append(flameIcon(), "Once");
+                const word = document.createElement("span");
+                word.className = "visually-hidden";
+                word.textContent = "One-Time";
+                once.append(flameIcon(), word);
+                once.title = "Works once";
                 meta.append(once);
-            } else if (it.uses) {
+            } else if (it.uses > 1) {
                 const uses = document.createElement("span");
                 uses.className = "history-uses";
                 uses.textContent = plainPlural(it.uses, "use");
@@ -1756,6 +1720,8 @@
             const marks = Array.isArray(drawn) ? markCount(drawn) : 0;
             const softMarks = Array.isArray(drawn) ? markCount(drawn, true) : 0;
             const joiners = Array.isArray(drawn) ? wordCount(drawn) : 0;
+            const hidden = document.createElement("small");
+            hidden.className = "history-meta";
             if (marks || softMarks || joiners) {
                 const tiers = document.createElement("span");
                 tiers.className = "hidden-tiers";
@@ -1763,74 +1729,149 @@
                 if (softMarks) tiers.append(tierChip(it, "soft", softMarks));
                 if (joiners) tiers.append(wordChip(it, joiners));
                 if (marks || softMarks) tiers.append(viewSwitch(it));
-                meta.append(tiers);
+                hidden.append(tiers);
             }
             const span = document.createElement("span");
             span.className = "countdown";
-            span.dataset.phrase = "expires";
+            span.dataset.compact = "1";
             span.dataset.expires = it.expires ?? "";
             if (it.created) span.dataset.created = String(it.created);
             updateCountdown(span);
             meta.append(span);
 
-            const actions = document.createElement("div");
-            actions.className = "history-actions";
-            // The actions are symbols (styled in app.css), ordered Copy, Preview,
-            // Trash: the two link actions first, the destructive one last at the
-            // row's edge (a stray tap only opens the confirm). A copy flashes the
-            // sheets green and puts a green check after the link itself, the
-            // thing copied. Copy and the arrow are real links to the URL, so
-            // right-click offers Copy Link / Open in New Tab; a left click on
-            // the sheets copies instead.
+            // The link signs the bubble, with its own Copy right after it; the
+            // sheets turn into a green check once it is copied. Copy is a real link
+            // to the URL, so right-click offers Copy Link; a left click copies.
             //
-            // Every label names the link it acts on, title-cased like the visible
-            // labels but leaving the name's own alternating case alone. The symbols
-            // are identical down the list, so "Copy Link" by itself would give four
-            // links one name and four destinations — indistinguishable to a screen
+            // Its label names the link it acts on, title-cased like the visible
+            // labels but leaving the name's own alternating case alone. The symbol
+            // is identical down the list, so "Copy Link" by itself would give four
+            // links one name and four destinations -- indistinguishable to a screen
             // reader reading the page's links on their own.
-            const link = linkLine(it.url);
+            const sign = document.createElement("div");
+            sign.className = "history-sign";
             const copy = document.createElement("a");
             copy.className = "history-copy";
             copy.href = it.url;
-            copy.append(copyIcon());
+            copy.append(copyIcon(), copiedIcon());
             copy.setAttribute("aria-label", `Copy Link ${rowName}`);
             copy.title = "Copy the link";
             copy.addEventListener("click", (event) => {
                 event.preventDefault();
-                copyToClipboard(it.url, copy, () => flashClass(link, "copied"));
+                copyToClipboard(it.url, copy);
             });
-            const show = document.createElement("a");
-            show.className = "history-show";
-            show.href = it.url;
-            show.target = "_blank";
-            show.rel = "noopener noreferrer";
-            show.append(openIcon());
-            show.setAttribute("aria-label", `Preview Link ${rowName}`);
-            show.title = "Open this link's preview in a new tab";
-            const remove = document.createElement("button");
-            remove.className = "history-remove";
-            remove.type = "button";
-            // No trailing "…": the glyph sat on the text baseline and pulled the eye
-            // off the row.
-            remove.append(trashIcon());
-            remove.setAttribute("aria-label", `Remove Link ${rowName}`);
-            remove.title = "Remove this link";
-            // Opens the remove menu in this line, in place of these buttons — not a
-            // toggle; the menu carries its own Cancel. openConfirm closes any other
-            // row's menu first.
-            remove.addEventListener("click", () => openConfirm(li, it));
-            actions.append(copy, show, remove);
-            foot.append(meta, actions);
+            sign.append(linkLine(it.url), copy, meta);
+            const well = contentsWell(it, rowName);
+            well.append(dotsButton(li, it, rowName));
 
             // Spelling joiners alone get no chip, but their entries still open.
             const cast = Array.isArray(drawn) ? castPanel(it) : null;
-            li.append(contentsWell(it, rowName), ...(cast ? [cast] : []), link, foot);
+            li.append(well, ...(cast ? [cast] : []), sign, ...(hidden.hasChildNodes() ? [hidden] : []));
             listEl.append(li);
         }
         fitWells();
         syncHideAll(shown);
         syncClearMenu();
     };
+
+    // --- a row's dots: everything but Copy Link, in words ---
+    // One menu is open at a time. It lives in the row's bubble, so it scrolls with
+    // it, and redrawing the list takes it away.
+    let openedMenu = null; // { menu, dots }
+    const closeMenu = (refocus = false) => {
+        if (!openedMenu) return;
+        const { menu, dots } = openedMenu;
+        openedMenu = null;
+        dots.setAttribute("aria-expanded", "false");
+        if (refocus) dots.focus({ preventScroll: true });
+        menu.classList.add("closing");
+        setTimeout(() => menu.remove(), 140); // app.css menu-close, 0.13s
+    };
+    const menuItem = (tag, text, onClick) => {
+        const item = document.createElement(tag);
+        if (tag === "button") item.type = "button";
+        item.setAttribute("role", "menuitem");
+        item.tabIndex = -1;
+        item.textContent = text;
+        item.addEventListener("click", onClick);
+        return item;
+    };
+    const openMenu = (li, it, dots) => {
+        closeMenu();
+        const menu = document.createElement("div");
+        menu.className = "history-menu";
+        menu.tabIndex = -1;
+        menu.setAttribute("role", "menu");
+        menu.setAttribute("aria-label", dots.getAttribute("aria-label"));
+        if (it.snippet && !isCovered(it)) {
+            // It says how the copy went in place, then closes.
+            const copy = menuItem("button", "Copy Contents", async () => {
+                copy.textContent = (await copyContents(it)) ? "Copied" : "Could Not Copy";
+                setTimeout(() => { if (openedMenu?.menu === menu) closeMenu(true); }, 700);
+            });
+            menu.append(copy);
+        }
+        if (it.snippet) {
+            menu.append(menuItem("button", isCovered(it) ? "Reveal Contents" : "Conceal Contents", () => {
+                closeMenu();
+                toggleCover(it);
+            }));
+        }
+        // A real link, so right-click and a middle click work as on any other.
+        const show = menuItem("a", "Preview", () => closeMenu(true));
+        show.href = it.url;
+        show.target = "_blank";
+        show.rel = "noopener noreferrer";
+        const remove = menuItem("button", "Remove\u2026", () => {
+            closeMenu();
+            openConfirm(li, it);
+        });
+        remove.classList.add("remove");
+        menu.append(show, document.createElement("hr"), remove);
+
+        const items = [...menu.querySelectorAll("[role=menuitem]")];
+        menu.addEventListener("pointermove", (event) => {
+            const item = event.target.closest("[role=menuitem]");
+            if (item && item !== document.activeElement) item.focus({ preventScroll: true });
+        });
+        menu.addEventListener("keydown", (event) => {
+            const at = items.indexOf(document.activeElement);
+            if (event.key === "ArrowDown") items[(at + 1) % items.length].focus();
+            else if (event.key === "ArrowUp") items.at(at > 0 ? at - 1 : -1).focus();
+            else if (event.key === "Home") items[0].focus();
+            else if (event.key === "End") items.at(-1).focus();
+            else if (event.key === "Escape" || event.key === "Tab") closeMenu(true);
+            else return;
+            event.preventDefault();
+            event.stopPropagation();
+        });
+        dots.closest(".history-well").append(menu);
+        dots.setAttribute("aria-expanded", "true");
+        openedMenu = { menu, dots };
+        // Toward the room there is. The offset sizes ignore the opening motion.
+        const at = dots.getBoundingClientRect();
+        const width = document.documentElement.clientWidth;
+        menu.classList.toggle("right", at.left + menu.offsetWidth > width - 10);
+        menu.classList.toggle("up", at.bottom + menu.offsetHeight + 10 > innerHeight && at.top > menu.offsetHeight + 10);
+        menu.focus({ preventScroll: true });
+    };
+    const dotsButton = (li, it, rowName) => {
+        const dots = document.createElement("button");
+        dots.type = "button";
+        dots.className = "history-dots";
+        dots.append(dotsIcon());
+        dots.setAttribute("aria-label", `More for ${rowName}`);
+        dots.setAttribute("aria-haspopup", "menu");
+        dots.setAttribute("aria-expanded", "false");
+        dots.addEventListener("click", () => {
+            if (openedMenu?.dots === dots) closeMenu(true);
+            else openMenu(li, it, dots);
+        });
+        return dots;
+    };
+    document.addEventListener("click", (event) => {
+        if (openedMenu && !event.target.closest(".history-menu, .history-dots")) closeMenu();
+    });
 
     // --- the window's right edge: drag it to widen the front page ---
     // Nothing is drawn for it: the edge itself is the handle, found by the
@@ -1917,13 +1958,13 @@
         syncClearMenu();
     };
 
-    // --- per-item removal: a menu in the row's last line, then break-on-server or forget ---
-    // `refocus` hands focus back to the trash that opened the menu (its Cancel was
-    // used); a menu closed because another row's opened leaves focus alone.
+    // --- per-item removal: the answers under the row's link, then break-on-server or forget ---
+    // `refocus` hands focus back to the dots whose menu asked (its Cancel was
+    // used); answers closed because another row's opened leave focus alone.
     const closeConfirm = (li, refocus = false) => {
         li.classList.remove("confirming");
         li.querySelector(".history-confirm")?.remove();
-        if (refocus) li.querySelector(".history-remove")?.focus();
+        if (refocus) li.querySelector(".history-dots")?.focus();
     };
     // The message under a tombstone, by kind — it also tells the user where the link now
     // stands on the server.
@@ -2116,15 +2157,7 @@
         if (await serverDelete(it.name, it.token)) tombstone(it, "deleted");
         else renderHistory(); // restore the row; Delete reappears if still within grace
     };
-    // " Link" after Forget and Delete, dropped on a narrow row (app.css).
-    const pillTail = () => {
-        const tail = document.createElement("span");
-        tail.className = "history-confirm-tail";
-        tail.textContent = " Link";
-        return tail;
-    };
-    // Cancel (✕) is the only way out, since the trash only opens the menu. It sits
-    // at the right end, where the trash was, so a second tap there cancels.
+    // Cancel (✕) takes the answers away again.
     const cancelButton = (li) => {
         const cancel = document.createElement("button");
         cancel.type = "button";
@@ -2139,8 +2172,7 @@
         for (const el of document.querySelectorAll(".history-item.confirming")) closeConfirm(el);
         li.classList.add("confirming");
 
-        // R2: the time stays and the buttons become the answers, so the pills say
-        // what is asked and no question is written out.
+        // The pills say what is asked, so no question is written out.
         const overlay = document.createElement("div");
         overlay.className = "history-confirm";
         const actions = document.createElement("div");
@@ -2152,8 +2184,7 @@
         const forget = document.createElement("button");
         forget.type = "button";
         forget.className = "history-confirm-forget";
-        forget.append("Forget", pillTail());
-        forget.setAttribute("aria-label", "Forget Link");
+        forget.textContent = "Forget Link";
         forget.title = expired
             ? "Removes the record from this device — the link has already expired."
             : "Removes it from this device only — the link keeps working.";
@@ -2164,8 +2195,7 @@
             const server = document.createElement("button");
             server.type = "button";
             server.className = "history-confirm-server";
-            server.append("Delete", pillTail());
-            server.setAttribute("aria-label", "Delete Link");
+            server.textContent = "Delete Link";
             if (expired) {
                 // An expired link is already erased from the server — nothing to delete,
                 // so only forgetting the local record remains.
@@ -2181,7 +2211,7 @@
         actions.append(cancelButton(li));
 
         overlay.append(actions);
-        li.querySelector(".history-foot").append(overlay);
+        li.append(overlay);
         forget.focus();
     };
 

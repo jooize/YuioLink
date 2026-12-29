@@ -2614,10 +2614,14 @@ mod tests {
                 "colophon should credit {credit}: {body}"
             );
         }
-        // The footer's license link is the only route to this page.
+        // The Legal page's link is the only route to this page, and the front
+        // page's footer leads to the Legal page.
+        let (s, _, legal) = send(&st, get("/legal")).await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(legal.contains("href=\"/colophon\""), "{legal}");
         let (s, _, home) = send(&st, get("/")).await;
         assert_eq!(s, StatusCode::OK);
-        assert!(home.contains("href=\"/colophon\""), "{home}");
+        assert!(home.contains("href=\"/legal\""), "{home}");
     }
 
     #[tokio::test]

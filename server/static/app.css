@@ -28,7 +28,7 @@
     --switch-on-text: #289945;
     --switch-off: rgba(120, 120, 128, 0.32);
     --result: #10b981;
-    --warn: #975d00;
+    --warn: #8a5400;
     --danger: #d70015;
     /* Text on a danger fill (a hidden-character mark): 5.4:1. */
     --on-danger: #fff;
@@ -43,16 +43,12 @@
     --text-kind: #ad5200;
     /* Vibrant purple — the standout border on the create input. */
     --purple: #af52de;
-    /* The name in the footer credit: the site's purple, darkened until 12.5px
-       text clears 4.5:1 on the glass. */
-    --credit-jooize: #8b2fc9;
-
     /* Per-type color key for the link-type picker: Public rose (open), Secret
        green (secure), One-Time purple (single-use). Public deliberately sits
        outside the blue family: --accent already owns blue, and a Public dot in
        that family read as "the app color" rather than as a type key. */
     --c-public: #c11574;
-    --c-secret: #1a8f3c;
+    --c-secret: #14702f;
     --c-once: #8b2fc9;
     /* An explicit port, which decides which server actually answers. Amber, at
        the same hue (36) as the "you leave" buttons, so it reads as attention
@@ -72,10 +68,17 @@
     --c-key: #6f4fc3;
     --c-frag: #0b6e6e;
 
-    --bg-1: #e7e8ec;
+    /* One color, periwinkle (hue 275), in three layers: strong at the window's
+       two sides, pale on the sheet that lies on it, palest in the main bubble.
+       No text stands on --side. */
+    --side: oklch(0.865 0.072 275);
+    --sheet: oklch(0.94 0.026 275);
+    --card-bg: oklch(0.965 0.029 275);
+    /* The sheet's shadow on the sides, led by a hairline along its edge. */
+    --sheet-shadow: 0 0 0 0.5px oklch(0.55 0.1 275 / 0.16), 0 0 6px oklch(0.42 0.12 275 / 0.14), 0 0 44px oklch(0.42 0.12 275 / 0.3);
+
+    /* Opaque panels over the page: the dialog, the hidden-character entries. */
     --bg-2: #f6f7f9;
-    --glow-1: rgba(0, 122, 255, 0.20);
-    --glow-2: rgba(255, 64, 129, 0.14);
 
     --text: #1d1d1f;
     /* Alphas lifted (audit): .6/.4 fell under 4.5:1 and 3:1 on the light glass.
@@ -84,10 +87,19 @@
     --text-secondary: rgba(60, 60, 67, 0.74);
     --text-tertiary: rgba(60, 60, 67, 0.58);
 
-    --card-bg: rgba(255, 255, 255, 0.58);
     --card-border: rgba(255, 255, 255, 0.7);
     --card-highlight: rgba(255, 255, 255, 0.9);
+    /* What floats over everything (the dialog); a bubble only lifts. */
     --card-shadow: 0 24px 70px -22px rgba(20, 24, 40, 0.42), 0 8px 22px -14px rgba(20, 24, 40, 0.28);
+    --lift: 0 1px 2px rgba(20, 24, 40, 0.07), 0 5px 14px -8px rgba(20, 24, 40, 0.22), inset 0 1px 0 var(--card-highlight);
+
+    /* A link's bubble: its kind's color over --well. */
+    --well: #fff;
+    --well-redirect: color-mix(in srgb, var(--accent) 14%, var(--well));
+    --well-text: color-mix(in srgb, #ff9500 18%, var(--well));
+    --stripe-1: 6%;
+    --stripe-2: 13%;
+    --menu-bg: #fff;
 
     --field-bg: rgba(255, 255, 255, 0.72);
     --field-border: rgba(0, 0, 0, 0.1);
@@ -126,14 +138,11 @@
         --forget-text: #ff9f0a;
         --text-kind: #ff9f0a;
         --purple: #bf5af2;
-        /* On the dark card there is headroom, so the purple lifts rather than
-           deepens. */
-        --credit-jooize: #c77dff;
         /* Dark inverts the pairing: the alt word goes pale, the accent stays mid. */
         --c-public: #ff6fb5;
-        --c-secret: #30d158;
-        /* Lifted (audit): #bf5af2 was under 4.5:1 on the dark glass. */
-        --c-once: #c770f5;
+        --c-secret: #4ade74;
+        /* Lifted twice: it also reads on the stripes of a covered bubble. */
+        --c-once: #e6b5ff;
         /* The same hue at the weight dark needs, and the exact amber .btn--go
            already ends its gradient on. 6.94:1 on the lightest glass. */
         --c-port: #ff9f0a;
@@ -145,20 +154,30 @@
         --c-key: #b39ae8;
         --c-frag: #3fb8b8;
 
-        --bg-1: #121214;
+        /* In the dark the sheet is the deepest layer and the bubbles stand well
+           off it; a thin light edge carries what a shadow cannot. */
+        --side: oklch(0.33 0.075 275);
+        --sheet: oklch(0.185 0.03 275);
+        --card-bg: oklch(0.3 0.045 275);
+        --sheet-shadow: 0 0 0 0.5px oklch(0.8 0.08 275 / 0.24), 0 0 6px rgba(0, 0, 0, 0.4), 0 0 44px rgba(0, 0, 0, 0.6);
         --bg-2: #202024;
-        --glow-1: rgba(10, 132, 255, 0.22);
-        --glow-2: rgba(191, 90, 242, 0.18);
 
         --text: #f5f5f7;
-        --text-secondary: rgba(235, 235, 245, 0.6);
-        /* Lifted (audit): .35 fell under the 3:1 non-text bar on the dark glass. */
-        --text-tertiary: rgba(235, 235, 245, 0.45);
+        /* Lifted for the bubbles, which are lighter than the old dark glass. */
+        --text-secondary: rgba(235, 235, 245, 0.72);
+        --text-tertiary: rgba(235, 235, 245, 0.56);
 
-        --card-bg: rgba(40, 40, 44, 0.55);
-        --card-border: rgba(255, 255, 255, 0.12);
-        --card-highlight: rgba(255, 255, 255, 0.1);
+        --card-border: rgba(255, 255, 255, 0.1);
+        --card-highlight: rgba(255, 255, 255, 0.09);
         --card-shadow: 0 28px 80px -24px rgba(0, 0, 0, 0.7), 0 10px 26px -16px rgba(0, 0, 0, 0.6);
+        --lift: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 20px -10px rgba(0, 0, 0, 0.9), inset 0 1px 0 var(--card-highlight);
+
+        --well: #2b2b30;
+        --well-redirect: color-mix(in srgb, var(--accent) 34%, var(--well));
+        --well-text: color-mix(in srgb, #e87000 36%, var(--well));
+        --stripe-1: 10%;
+        --stripe-2: 24%;
+        --menu-bg: #3a3a40;
 
         --field-bg: rgba(255, 255, 255, 0.06);
         --field-border: rgba(255, 255, 255, 0.12);
@@ -179,12 +198,7 @@ html {
     /* Paint the background on the root so it extends under the Safari toolbars and
        into the overscroll/safe-area, instead of leaving those areas blank. */
     min-height: 100%;
-    background-color: var(--bg-1);
-    background-image:
-        radial-gradient(1100px 760px at 12% 6%, var(--glow-1), transparent 60%),
-        radial-gradient(1000px 720px at 88% 96%, var(--glow-2), transparent 58%),
-        linear-gradient(155deg, var(--bg-2), var(--bg-1));
-    background-attachment: fixed;
+    background: var(--side);
 }
 
 /* The `hidden` attribute must win over the component `display` rules below
@@ -223,31 +237,62 @@ body {
     text-rendering: optimizeLegibility;
 }
 
+/* The page's column: the main bubble and, on the front page, the history's
+   bubbles under it. `--column` is its width; the sheet follows it. */
+.stack {
+    --column: var(--window-width);
+    width: min(100%, var(--column));
+    display: flex;
+    flex-direction: column;
+    gap: 26px;
+}
+
+/* /legal and its pages read as documents, so their column is wider than the
+   app's: a 79-column license text fits at the code size without wrapping. */
+.stack:has(.legal-title) {
+    --column: 680px;
+}
+
+/* The front page's column at the width its bubble's right edge was dragged to
+   (app.js, `setupWindowGrip`; the pre-paint script sets it from storage before
+   the first paint). Only the front page has the grip; a phone is all column. */
+@media (min-width: 521px) {
+    .stack.front {
+        --column: var(--window-width-user, var(--window-width));
+    }
+}
+
+/* The sheet: 42px wider than the column on each side, lying on the strong color
+   and casting a shadow on it. It is fixed and runs past the window's top and
+   bottom, so only its two sides ever show an edge. */
+.stack::before {
+    content: "";
+    position: fixed;
+    z-index: -1;
+    inset: -90px max(0px, calc(50% - var(--column) / 2 - 42px));
+    background: var(--sheet);
+    box-shadow: var(--sheet-shadow);
+    pointer-events: none;
+}
+
+/* A bubble, and the main one. */
 .app-window {
-    position: relative; /* anchors the keyboard-help "?" in the window corner */
-    width: min(100%, var(--window-width));
+    position: relative; /* anchors the keyboard-help "?" in the bubble's corner */
     background: var(--card-bg);
-    -webkit-backdrop-filter: blur(40px) saturate(180%);
-    backdrop-filter: blur(40px) saturate(180%);
     border: 0.5px solid var(--card-border);
     border-radius: var(--radius-window);
-    box-shadow: var(--card-shadow), inset 0 1px 0 var(--card-highlight);
+    box-shadow: var(--lift);
     /* More room above the logo, balancing the reserved storage-pill slot below the
        tagline so the top reads the same with or without the pill showing. */
     padding: clamp(34px, 6vw, 48px) clamp(22px, 5vw, 34px) clamp(22px, 5vw, 34px);
 }
 
-/* The front page's window at the width its right edge was dragged to (app.js,
-   `setupWindowGrip`; the pre-paint script sets it from storage before the
-   first paint). Only the page with the history has the grip; a phone keeps
-   the full-width sheet. */
-@media (min-width: 521px) {
-    .app-window:has(#history) {
-        width: min(100%, var(--window-width-user, var(--window-width)));
-    }
+/* The front page's bubble closes with its line of small print. */
+.front > .app-window {
+    padding-bottom: 18px;
 }
 
-/* The grip: an invisible strip along the window's right edge, found by the
+/* The grip: an invisible strip along the bubble's right edge, found by the
    resize cursor. Only keyboard focus draws anything: a line on the edge, so
    the focused control can be seen. */
 .window-grip {
@@ -267,18 +312,6 @@ body {
 
 @media (max-width: 520px) {
     .window-grip { display: none; }
-}
-
-@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    :root {
-        --card-bg: rgba(252, 252, 253, 0.96);
-    }
-
-    @media (prefers-color-scheme: dark) {
-        :root {
-            --card-bg: rgba(36, 36, 40, 0.97);
-        }
-    }
 }
 
 /* Everything the page shows, wrapped so the phone sheet can move it as one block
@@ -520,6 +553,9 @@ html.js .custom-field:not(.open) {
     display: block;
     position: relative;
     width: 100%;
+    /* Its line, before app.js fills it: an empty button has no height, and the
+       slider and all under it moved down by it on every load. */
+    min-height: 1.2em;
     margin: -24px 0 10px;
     padding: 0;
     border: 0;
@@ -3905,7 +3941,8 @@ html.js .pv-url .hp:hover {
     align-items: center;
     padding: 6px 13px;
     font-weight: 500;
-    color: var(--accent-text);
+    /* A step toward the text color: on its own wash the accent is 4.2:1. */
+    color: color-mix(in srgb, var(--accent-text) 84%, var(--text));
     background: color-mix(in srgb, var(--accent) 14%, transparent);
     text-decoration: none;
     white-space: nowrap;
@@ -3996,16 +4033,14 @@ html.js .pv-url .hp:hover {
     margin: 8px auto 0;
 }
 
-/* Created-link history (bottom). In memory for the session unless persisted. */
+/* Created-link history: a line of controls on the sheet, then a bubble for each
+   link. In memory for the session unless persisted. */
 /* Shown only once there is something in it: without script there is no history at
    all, and with script there may be none yet. `has-history` is set before the
    first paint from what is in storage, so a returning visitor's rows do not drop
    in later and shove the footer down. */
 .history {
     display: none;
-    margin: 22px 0 0;
-    padding-top: 18px;
-    border-top: 0.5px solid var(--separator);
     scroll-margin-top: 18px;
 }
 
@@ -4017,10 +4052,9 @@ html.has-history .history {
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-bottom: 10px;
-    /* Local History / Clear All sit a touch in from the list panel, the same label
-       indent the form captions get over their controls. */
-    padding: 0 8px;
+    margin-bottom: 14px;
+    /* A touch in from the column, where the rows' marks stand. */
+    padding: 0 6px;
 }
 
 /* Collapse toggle: chevron + title; rotates and hides the list when collapsed. */
@@ -4056,49 +4090,43 @@ html.history-collapsed .history-body {
     color: var(--accent-text);
 }
 
-/* Grouped inset (mockup "A · grouped inset"): one rounded panel holding the rows,
-   with hairline dividers between them (iOS-settings feel). */
 .history-list {
     list-style: none;
     margin: 0;
     padding: 0;
-    /* The rows' height, held open from the first paint: `--history-rows` is the
-       saved count (pre-paint script) and then the rendered count (app.js), and
-       `--history-live` the live rows among them. A tombstone is `.history-item`'s
-       56px, a live row `.history-item.live`'s 104px plus its 0.5px hairline
-       (48.5px more), plus this panel's own hairline top and bottom.
-       `--history-extra` adds the pixels a row's contents are known to take before
-       layout (app.js `knownExtraPx`: Text's line breaks, the stacked buttons,
-       a cut row's note). Only ever a floor, so contents that wrap still grow. */
-    min-height: calc(var(--history-rows, 0) * 56px + var(--history-live, 0) * 48.5px
-        + var(--history-extra, 0) * 1px + 1px);
-    background: var(--field-bg);
-    border: 0.5px solid var(--field-border);
-    border-radius: 12px;
-    overflow: hidden;
-}
-
-.history-item {
-    position: relative;
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    gap: 3px;
-    /* A uniform row height so a one-line tombstone matches a two-line live row. */
-    min-height: 56px;
-    /* The URL is the row's headline: a touch of room above it, then the meta/actions
-       tuck in just beneath with little padding to spare at the bottom edge. */
-    padding: 10px 14px 6px;
-    border-bottom: 0.5px solid var(--separator);
+    gap: 20px;
+    /* The rows' height, held open from the first paint: `--history-rows` is the
+       saved count (pre-paint script) and then the rendered count (app.js), and
+       `--history-live` the live rows among them. A tombstone is 24px, a live
+       row 70px (its 40px bubble, 6px, and the 24px line that signs it: 46px
+       more), with 20px between rows. `--history-extra` adds the pixels a row's
+       contents are known to take before layout (app.js `knownExtraPx`: Text's
+       line breaks, a cut row's note). Only ever a floor, so contents that wrap
+       still grow. */
+    min-height: calc(var(--history-rows, 0) * 44px + var(--history-live, 0) * 46px
+        + var(--history-extra, 0) * 1px - 20px);
 }
 
-.history-item:last-child {
-    border-bottom: 0;
+/* The 30px on the left is where the kind's mark stands, outside the bubble. */
+.history-item {
+    position: relative;
+    padding-left: 30px;
+}
+
+/* A new link's bubble drops in from the form it came from. */
+.history-item.fresh {
+    animation: history-drop 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+
+@keyframes history-drop {
+    from { opacity: 0; transform: translateY(-26px) scale(0.94); }
 }
 
 /* Expired links stay in the list until cleared via "Clear Expired". Only the dead
-   link's text fades — the × and its remove menu stay fully lit so it is easy to clear
-   (dimming the whole row would dim the remove menu in its last line too). */
+   link's text fades — the dots and the remove answers stay fully lit so it is easy
+   to clear (dimming the whole row would dim those too). */
 .history-item.expired .history-link,
 .history-item.expired .history-meta {
     opacity: 0.5;
@@ -4143,96 +4171,56 @@ html.history-collapsed .history-body {
     color: var(--text-kind);
 }
 
-/* Line 2 of a history entry: the meta on the left, the actions (Copy, Remove) on
-   the right. Line 1 (the full-width URL) sits above it. */
-.history-foot {
-    min-height: 24px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    min-width: 0;
-}
-
-.history-actions {
-    flex: none;
-    display: flex;
-    align-items: center;
-    /* Two knobs, deliberately adjacent so either can be tuned or zeroed on its
-       own. The first spaces the icons from one another; the second is extra
-       separation before the destructive one. That second one is 0 by the user's
-       call after seeing it on a real row: the destructive-isolation experiment
-       was tried and rejected. The knob stays, wired and documented at zero,
-       rather than the rule being deleted and the idea having to be
-       rediscovered next time someone wonders. */
-    --row-icon-gap: 0;
-    --row-trash-gap: 0;
-    gap: var(--row-icon-gap);
-}
-
-/* Copying the link puts a green check after the link itself, the thing that
-   was copied; opacity-toggled with its space kept, so nothing reflows. */
-.history-link::after {
-    content: "\2713";
-    margin-left: 0.4em;
-    font-family: var(--font);
-    font-weight: 700;
-    color: var(--switch-on-text);
-    opacity: 0;
-    transition: opacity 0.18s ease;
-}
-
-.history-link.copied::after {
-    opacity: 1;
-}
-
-/* A live row, three lines: what the link holds, the link, then its time and
-   actions. Each line has a fixed height, so the row's own is known before it is
-   drawn: 10 + 32 + 6 + 17 + 6 + 24 + 9 = 104px, and the hairline under it is
-   the half pixel more `.history-list` reserves. The contents line grows to up to
-   ten 19px lines, which makes the row taller by as much. */
-.history-item.live {
-    justify-content: flex-start;
-    gap: 6px;
-    min-height: 104px;
-    padding: 10px 14px 9px;
-}
-
-/* Line 1: the contents in a soft well, edged in the kind's color (the Redirect
-   blue, the Text orange) and led by the kind's mark, so the kind needs no word. */
+/* What the link holds: a bubble in its kind's color (the Redirect blue, the Text
+   orange), as wide as its contents, whose tail corner points at the link under
+   it. The kind's mark stands outside on the left and the dots outside on the
+   right, so the bubble holds nothing but the contents. */
 .history-well {
+    position: relative;
     display: flex;
-    align-items: flex-start;
-    gap: 7px;
-    min-width: 0;
-    min-height: 32px;
-    padding: 6px 4px 6px 10px;
-    font-size: 14px;
+    width: fit-content;
+    max-width: calc(100% - 44px);
+    min-height: 40px;
+    padding: 10px 16px;
+    font-size: 15px;
     line-height: 19px;
     color: var(--text);
-    background: color-mix(in srgb, var(--text) 4.5%, transparent);
-    border-left: 2.5px solid var(--well-edge, var(--separator));
-    border-radius: 3px 8px 8px 3px;
+    background: var(--well);
+    border: 0.5px solid var(--card-border);
+    border-radius: 20px 20px 20px 5px;
+    box-shadow: var(--lift);
 }
 
-.history-well.redirect { --well-edge: color-mix(in srgb, var(--accent) 60%, transparent); }
-.history-well.text { --well-edge: color-mix(in srgb, var(--text-kind) 60%, transparent); }
-.history-well.none { --well-edge: var(--separator); }
+.history-well.redirect { background: var(--well-redirect); }
+.history-well.text { background: var(--well-text); }
+/* Nothing in it: a dead link, or a row saved before contents were kept. */
+.history-well.none {
+    background: color-mix(in srgb, var(--text) 4%, var(--sheet));
+    box-shadow: none;
+}
+
 
 .history-mark {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    height: 19px;
+    position: absolute;
+    right: calc(100% + 8px);
+    top: 50%;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    margin-top: -11px;
 }
 
 .history-well.redirect .history-mark { color: var(--accent-text); }
 .history-well.text .history-mark { color: var(--text-kind); }
-.history-mark svg { display: block; }
+.history-mark svg {
+    display: block;
+    width: 20px;
+    height: auto;
+}
 
 /* The contents, then (on a row cut short) the note under them. */
 .history-well-col {
-    flex: 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
@@ -4267,8 +4255,8 @@ html.history-collapsed .history-body {
 .history-well.text .history-well-body { white-space: pre-wrap; }
 
 /* A destination in the preview's own dress (`.pv-url` and its classes), sized
-   for the row: 13px on the row's 19px lines, no hanging indent (the edge and
-   the mark already say where it starts), no copy check. */
+   for the row: 13px on the row's 19px lines, no hanging indent (the bubble
+   already says where it starts), no copy check. */
 .history-well .history-well-body.pv-url {
     display: block;
     width: auto;
@@ -4280,13 +4268,19 @@ html.history-collapsed .history-body {
 }
 
 .history-well .pv-url::after { content: none; }
-/* The domain without the preview's blue wash: on the gray well the wash pulled
-   the dark blue under AA (3.82:1). Bold and blue set it apart on their own.
-   Dark mode lifts the blue a step for the gray (4.60:1 at worst). */
+/* The domain without the preview's blue wash, which the blue bubble would
+   swallow. Bold and blue set it apart on their own. Dark mode lifts the
+   address's colors for the bubble's own blue. */
 .history-well .pv-url .reg { font-size: 1em; padding: 0; background: none; }
+.history-well .pv-url .port { color: #8a5300; }
 
 @media (prefers-color-scheme: dark) {
-    .history-well .pv-url .reg { color: #5aaaff; }
+    .history-well.redirect .history-mark { color: #8cc4ff; }
+    .history-well .pv-url .reg { color: #a3d0ff; }
+    .history-well .pv-url .sub { color: #a5c8e8; }
+    .history-well .pv-url .ps { color: #7fdcab; }
+    .history-well .pv-url .qk { color: #cdbcf5; }
+    .history-well .pv-url .port { color: #ffb84d; }
 }
 
 /* Rows saved before the dress was sent: host and path, plainly. */
@@ -4296,20 +4290,18 @@ html.history-collapsed .history-body {
     font-size: 13px;
 }
 
-/* The note on a cut row: the whole size, and a click opens the rest. The
-   chevron sits in the mark's column (the button reaches back over the mark's
-   14px and the 7px gap), so the words line up with the contents. */
+/* The note on a cut row: the whole size, and a click opens the rest. */
 .history-more {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 5px;
     align-self: flex-start;
-    margin: 7px 0 0 -21px;
+    margin: 7px 0 0;
     padding: 0;
     font: inherit;
     font-size: 12px;
     line-height: 16px;
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
     background: none;
     border: 0;
     cursor: pointer;
@@ -4322,114 +4314,42 @@ html.history-collapsed .history-body {
 }
 
 .history-more[aria-expanded="true"] svg { transform: rotate(180deg); }
-.history-more:hover { color: var(--text-secondary); }
-
-/* Copy and the eye for the contents: 16px icons, 17px apart side by side on
-   a one-line row and stacked on a taller one (app.js sets `.stacked`). The eye
-   holds the well's top-right corner in every state: 8px down and 11px in, the
-   same spot as a covered row's eye, so toggling never moves it. Each hit area
-   reaches past its icon without moving anything, 5px toward its neighbor so
-   the two never overlap. */
-.history-well-side {
-    flex: none;
-    display: flex;
-    gap: 17px;
-    padding: 2px 7px 0 8px;
-}
-
-/* Stacked, the eye goes on top (it keeps the corner) and Copy below it,
-   centered on the same column. Only the order on screen is reversed, so the
-   tab order stays Copy, then the eye, as on a one-line row. The column stays
-   50px tall (2 + 16 + 10 + 16 + 6), the height the pre-paint reserves. */
-.history-well.stacked .history-well-side {
-    flex-direction: column-reverse;
-    align-items: center;
-    gap: 10px;
-    padding-bottom: 6px;
-}
-
-.history-well-btn {
-    position: relative;
-    display: inline-flex;
-    padding: 0;
-    color: var(--text-secondary);
-    background: none;
-    border: 0;
-    cursor: pointer;
-    opacity: 0.85;
-}
-
-.history-well-btn::after {
-    content: "";
-    position: absolute;
-    inset: -6px -5px;
-}
-
-.history-well.stacked .history-well-btn::after { inset: -5px -6px; }
-/* The contents eye is also a .history-eye, whose padding and uneven margin fit
-   the covered row's button. Here they would set it 1.5px below Copy and 7px in
-   from the covered eye's right edge, so it drops both and sits like Copy. */
-.history-well-btn.history-eye { padding: 0; margin: 0; }
-.history-well-btn svg { display: block; }
-.history-well-btn:hover { opacity: 1; }
-.history-well-btn.copied { color: var(--switch-on-text); opacity: 1; }
-.history-well-btn.failed { color: var(--danger); opacity: 1; }
+.history-more:hover { color: var(--text); }
 
 .history-dest-host { font-weight: 600; }
 .history-dest-path { color: var(--text-secondary); }
 
 .history-well-gone {
-    font-size: 13px;
+    font-size: 14px;
     font-style: italic;
-    color: var(--text-tertiary);
+    color: color-mix(in srgb, var(--text) 68%, transparent);
 }
 
-/* The eye on a covered row's button. Its hit box reaches into the well's
-   padding, and the negative margin gives it back, so the well keeps its
-   height. */
-.history-eye {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    padding: 6px 7px;
-    margin: -4.5px 0 -7.5px;
-    color: var(--text-secondary);
-    background: none;
-    border: 0;
-    cursor: pointer;
-    opacity: 0.85;
-}
-
-.history-eye svg { display: block; }
-.history-eye:hover { opacity: 1; }
-
-/* Covered (round 3, H4): the whole well is one button, striped in the type's
+/* Covered (round 3, H4): the whole bubble is one button, striped in the type's
    color (Secret green, One-Time purple, gray for a row covered by hand), with
    a lock, the reason and the size. The contents are not in the page at all. */
 .history-well.covered {
     --hatch: var(--text);
     padding: 0;
     background: repeating-linear-gradient(135deg,
-        color-mix(in srgb, var(--hatch) 4%, transparent) 0 6px,
-        color-mix(in srgb, var(--hatch) 9%, transparent) 6px 12px);
+        color-mix(in srgb, var(--hatch) var(--stripe-1), transparent) 0 6px,
+        color-mix(in srgb, var(--hatch) var(--stripe-2), transparent) 6px 12px), var(--well);
 }
 
 .history-well.covered.secret { --hatch: var(--c-secret); }
 .history-well.covered.once { --hatch: var(--c-once); }
 
 .history-cover {
-    flex: 1;
     display: flex;
     align-items: center;
     gap: 6px;
     min-width: 0;
-    min-height: 32px;
-    padding: 6px 4px 6px 10px;
+    min-height: 39px; /* 40px with the bubble's two hairlines */
+    padding: 8px 16px;
     font: inherit;
     font-size: 13px;
     text-align: left;
     white-space: nowrap;
-    overflow: hidden;
     color: var(--text-secondary);
     background: none;
     border: 0;
@@ -4464,15 +4384,122 @@ html.history-collapsed .history-body {
     text-overflow: ellipsis;
 }
 
-.history-cover .history-eye {
-    margin: -6px 0 -6px auto;
+/* The dots beside the bubble: everything but Copy Link, in words. A 44px target
+   without a 44px button. */
+.history-dots {
+    position: absolute;
+    left: calc(100% + 9px);
+    bottom: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: var(--text-secondary);
+    background: color-mix(in srgb, var(--text) 9%, transparent);
+    cursor: pointer;
+    transition: background 0.15s ease;
 }
 
-/* Line 2: the link without its scheme, selectable as typed. It never trims:
-   a very long host wraps instead. */
-.history-link {
+.history-dots::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+}
+
+.history-dots svg { display: block; }
+
+.history-dots:hover,
+.history-dots[aria-expanded="true"] {
+    color: var(--text);
+    background: color-mix(in srgb, var(--text) 16%, transparent);
+}
+
+.history-dots:focus-visible,
+.history-copy:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+/* The menu grows out of the dots and shrinks back into them. It opens to their
+   lower right, or toward whichever side has the room (app.js openMenu). */
+.history-menu {
+    position: absolute;
+    z-index: 10;
+    left: calc(100% + 9px);
+    top: calc(100% + 2px);
+    width: 184px;
+    padding: 5px;
+    border: 0.5px solid var(--field-border);
+    border-radius: 15px;
+    outline: 0;
+    background: var(--menu-bg);
+    box-shadow: 0 14px 38px -8px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.1);
+    transform-origin: 14px -16px;
+    animation: menu-open 0.24s cubic-bezier(0.2, 1.1, 0.35, 1.05);
+}
+
+.history-menu.right { left: auto; right: -37px; transform-origin: calc(100% - 14px) -16px; }
+.history-menu.up { top: auto; bottom: 38px; transform-origin: 14px calc(100% + 16px); }
+.history-menu.up.right { transform-origin: calc(100% - 14px) calc(100% + 16px); }
+
+.history-menu.closing {
+    animation: menu-close 0.13s ease-in forwards;
+    pointer-events: none;
+}
+
+@keyframes menu-open { from { opacity: 0; transform: scale(0.12); } }
+@keyframes menu-close { to { opacity: 0; transform: scale(0.12); } }
+
+.history-menu :is(button, a) {
     display: block;
-    min-height: 17px;
+    width: 100%;
+    padding: 8px 11px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    font: 14px/19px var(--font);
+    text-align: left;
+    text-decoration: none;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.history-menu .remove { color: var(--danger); }
+
+.history-menu :is(button, a):is(:hover, :focus) {
+    outline: 0;
+    color: #fff;
+    background: var(--accent-press);
+}
+
+.history-menu .remove:is(:hover, :focus) { background: #c4001a; }
+
+.history-menu hr {
+    margin: 5px 11px;
+    border: 0;
+    border-top: 0.5px solid var(--separator);
+}
+
+/* The line that signs the bubble: the link, its Copy, its time. The time (and
+   what stands with it) drops to a second line when a long name leaves it no
+   room. */
+.history-sign {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    min-height: 24px;
+    margin-top: 6px;
+    padding-left: 6px;
+}
+
+/* The link without its scheme, selectable as typed. It never trims: a very long
+   host wraps instead. */
+.history-link {
+    min-width: 0;
     font-family: var(--font-mono);
     font-size: 12.5px;
     line-height: 17px;
@@ -4489,13 +4516,54 @@ html.history-collapsed .history-body {
     font-weight: 600;
 }
 
-/* A single-use link burns after reading: a flame and "Once", in the One-Time
-   purple the type picker and the preview page's badge use for it. */
+/* Copy Link: two sheets that turn into a check once the link is copied. */
+.history-copy {
+    position: relative;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 24px;
+    margin-left: 4px;
+    border-radius: 7px;
+    color: var(--text-secondary);
+}
+
+.history-copy::after {
+    content: "";
+    position: absolute;
+    inset: -8px -4px;
+}
+
+.history-copy svg { display: block; }
+.history-copy .check { display: none; }
+
+.history-copy:hover {
+    color: var(--text);
+    background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+
+.history-copy.copied { color: var(--switch-on-text); }
+.history-copy.copied .sheets { display: none; }
+.history-copy.copied .check {
+    display: block;
+    animation: copy-check 0.25s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+@keyframes copy-check { from { transform: scale(0.3); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .history-item.fresh,
+    .history-menu,
+    .history-menu.closing,
+    .history-copy.copied .check { animation: none; }
+}
+
+/* A single-use link burns after reading: a flame, in the One-Time purple the
+   type picker and the preview page's badge use for it. */
 .history-once {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
-    font-weight: 700;
     color: var(--c-once);
 }
 
@@ -4561,10 +4629,8 @@ html.js .history-cast.pv-cast {
     font-size: 12.5px;
 }
 
-/* Line 3, left: the time, led by a single-use flame or a use limit, and a
-   Text row's hidden characters. Each item stays whole; when they do not fit
-   beside the actions, the time wraps under them rather than push the actions
-   out of the row. */
+/* The time, led by a single-use flame or a use limit; and, on a line of its own
+   under the link, a Text row's hidden characters. */
 .history-meta {
     display: flex;
     flex-wrap: wrap;
@@ -4576,138 +4642,20 @@ html.js .history-cast.pv-cast {
     white-space: nowrap;
 }
 
-/* The per-row actions are symbols, ordered Copy, Preview, Trash: the two sheets
-   copy (accent blue), the purple arrow opens the link's preview in a new tab,
-   and the trash + "…" — last, at the row's edge, where a stray tap only opens
-   the confirm (the overlay carries its own Cancel, so it is open-only). The
-   glyphs are ~15-16px, so padding grows each hit target to about 30px square
-   (larger than the 13px text links they replaced) and supplies the spacing
-   between neighbors — .history-actions keeps only a hairline gap. */
-.history-show,
-.history-copy,
-.history-remove {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    font-family: inherit;
-    background: none;
-    border: 0;
-    /* A 16px glyph in a 40x44 hit box, which with the gap beside it gives each
-       symbol the ~44pt of unambiguous space a thumb needs (Apple HIG). Grown
-       through padding rather than through the gap: the glyphs stay where they
-       were and the space that appears is tappable, which is the point.
-       The negative margin is exactly the padding growth, so the row keeps the
-       24px of vertical flow it had and nothing below moves. Nothing here draws
-       a background, so the box overlapping the line above is invisible -- and
-       that line holds no controls to steal a tap from. */
-    padding: 14px 12px;
-    margin: -10px 0;
-    cursor: pointer;
-    opacity: 0.85;
-    transition: opacity 0.15s ease, color 0.15s ease;
-}
+.history-sign > .history-meta { margin-left: 8px; }
+.history-item > .history-meta { padding-left: 6px; }
 
-/* The trash stands apart from the two link actions. Destructive isolation: a
-   thumb aiming for the arrow should not be able to graze it. */
-.history-remove {
-    margin-left: var(--row-trash-gap);
-}
-
-/* The last symbol's hit padding would otherwise inset its glyph 12px from the
-   row edge, leaving the cluster hanging short of the URL text above and the
-   row's own padding: pull the padding back out so the glyphs align with the
-   text columns (the hit area simply extends into the row padding). */
-.history-actions > :last-child {
-    margin-right: -12px;
-}
-
-.history-show svg,
-.history-copy svg,
-.history-remove svg {
-    display: block;
-}
-
-/* The open arrow sits one pixel low, on purpose and at the user's request. It
-   measures centered like the other two, but an arrow leaving a box's top-right
-   corner carries its mass high and reads as riding above the line beside it.
-   This is a deliberate optical correction, not a leftover: do not "tidy" it away
-   the way the trash can's two contradictory nudges were tidied away below. */
-.history-show svg {
-    transform: translateY(1px);
-}
-
-/* No nudge on the other two. Measured against their own viewBoxes, the ink of
-   both already centers: the copy sheets span 1.4–12.7 of 14 (center 7.05) and
-   the can 1.3–12.5 of 14 (center 6.9), each within a tenth of a unit — about a
-   tenth of a pixel — of its box's center, which `align-items: center` then
-   shares out. Two hand-tuned corrections used to sit on the can, one nudging it
-   down and a later one nudging it up; the later won and put it a whole pixel off
-   the line the other two share. */
-
-.history-show:hover,
-.history-copy:hover,
-.history-remove:hover {
-    opacity: 1;
-}
-
-.history-show {
-    color: var(--purple-text);
-}
-
-.history-copy {
-    color: var(--accent-text);
-}
-
-.history-copy.copied {
-    color: var(--switch-on-text);
-}
-
-.history-remove {
-    color: var(--text-secondary);
-}
-
-.history-remove:hover {
-    color: var(--danger);
-}
-
-/* The remove menu (R2): in the row's last line, the time stays and the three
-   buttons give way to the two answers and Cancel. The contents and the link stay
-   in view above, so it is plain which link is being removed. The line keeps its
-   24px, so nothing moves. While the server is asked, or after it failed, a status
-   takes the time's place. The foot is a container so a narrow row can shorten
-   the answers to Forget and Delete. */
-.history-foot {
-    container-type: inline-size;
-}
-
-.history-item.confirming .history-actions {
-    display: none;
-}
-
+/* Remove's answers, on a line of their own under the link: Forget, Delete and
+   Cancel. While the server is asked, or after it failed, a status stands there. */
 .history-confirm {
-    flex: none;
     display: flex;
     align-items: center;
     gap: 8px;
     min-width: 0;
-}
-
-.history-confirm:has(.history-confirm-label) {
-    flex: 1;
-}
-
-.history-item.confirming:has(.history-confirm-label) .history-meta {
-    display: none;
-}
-
-@container (max-width: 360px) {
-    .history-confirm-tail {
-        display: none;
-    }
+    margin: 6px 0 0 6px;
 }
 
 .history-confirm-label {
-    flex: 1;
     min-width: 0;
     font-size: 12px;
     /* Full-strength text: this is the question being asked, not a caption. */
@@ -4779,9 +4727,7 @@ html.js .history-cast.pv-cast {
     border-color: color-mix(in srgb, var(--forget) 52%, transparent);
 }
 
-/* Cancel (✕): closes the menu — the only way out, since the trash only opens it. A
-   round, quiet icon button at the right edge, its center where the trash's was
-   (hence the -4px), so a second tap on the same spot cancels. */
+/* Cancel (✕): a round, quiet icon button after the answers. */
 .history-confirm-cancel {
     flex: none;
     display: inline-flex;
@@ -4789,7 +4735,7 @@ html.js .history-cast.pv-cast {
     justify-content: center;
     width: 24px;
     height: 24px;
-    margin: 0 -4px 0 2px;
+    margin: 0 0 0 2px;
     font-size: 14px;
     line-height: 1;
     color: var(--text-secondary);
@@ -4819,18 +4765,16 @@ html.js .history-cast.pv-cast {
     to { transform: rotate(360deg); }
 }
 
-/* Tombstone marking where a removed entry was: a faded, recessed slot rather than the
-   old dashed border (which vanished on the last row and read as noise). The muted fill
-   reads as "emptied" in any position; it keeps the list's solid hairline separators. */
+/* Tombstone marking where a removed entry was: a line of small print on the sheet,
+   no bubble, since nothing is left to hold. */
 .history-tomb {
-    flex-direction: row;
+    display: flex;
     align-items: center;
-    justify-content: space-between;
-    background: color-mix(in srgb, var(--text) 6%, transparent);
+    gap: 12px;
+    min-height: 24px;
 }
 
 .history-tomb-msg {
-    flex: 1;
     min-width: 0;
     font-size: 12px;
     font-style: italic;
@@ -4916,13 +4860,12 @@ html.js .history-cast.pv-cast {
 
 /* "Clear…" opener: quiet secondary text; the destructive options only appear
    once it is pressed. */
-/* Conceal All / Reveal Public: the eye for every row at once, only the icon,
-   as quiet as Clear… beside it. Its hit area reaches past the icon without
+/* Conceal All / Reveal Public: every row's eye at once, in words, as quiet as Clear… beside it. Its hit area reaches past the icon without
    moving anything. With nothing to do it keeps its place but draws nothing. */
 .history-hide {
     position: relative;
-    display: inline-flex;
-    align-items: center;
+    font-family: inherit;
+    font-size: 12.5px;
     color: var(--text-secondary);
     background: none;
     border: 0;
@@ -4936,8 +4879,11 @@ html.js .history-cast.pv-cast {
     inset: -6px;
 }
 
-.history-hide svg { display: block; }
-.history-hide:hover { color: var(--text); }
+.history-hide:hover {
+    color: var(--text);
+    text-decoration: underline;
+}
+
 .history-hide.idle { visibility: hidden; }
 
 .history-clear-open {
@@ -4993,24 +4939,18 @@ html.js .history-cast.pv-cast {
     color: var(--text-secondary);
 }
 
-/* The landing footer stacks: the two site pages first (the useful links), the
-   project credit under them, then the source link, then the updated line. */
-.footer-line {
-    display: block;
-    margin-top: 5px;
-}
-
-/* "Created by jooize + AI". Only the name is colored — a color identifies who
-   made a thing, and "AI" names a category rather than anyone, so it sits back in
-   tertiary instead of taking a second identifying hue. The purple is deepened
-   from --purple for the light glass: 12.5px text needs 4.5:1, and #af52de gives
-   3.6:1 there; dark mode lifts it rather than deepening it. */
-.by-jooize {
-    color: var(--credit-jooize);
-}
-
-.by-ai {
-    color: var(--text-tertiary);
+/* The front page's footer: one line of small print closing the main bubble, the
+   site's pages on the left and the project on the right. Where a window is too
+   narrow for both, the project takes a second line. */
+.sheet-body > .foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 3px 16px;
+    padding-top: 14px;
+    font-size: 12px;
+    line-height: 17px;
+    text-align: left;
 }
 
 /* A link that leaves the site carries the box-and-arrow mark. Sized in `em` so it
@@ -5024,25 +4964,6 @@ html.js .history-cast.pv-cast {
 
 .ext:hover .ext-mark {
     opacity: 1;
-}
-
-/* "Updated <date> · v0.0.0" on its own line under the credit: the site says
-   everything expires, so when it last changed is worth stating — quietly. */
-.footer-updated {
-    display: block;
-    margin-top: 5px;
-    font-size: 11.5px;
-    color: var(--text-tertiary);
-}
-
-.footer-updated a {
-    color: inherit;
-    text-decoration: none;
-}
-
-.footer-updated a:hover {
-    color: var(--text-secondary);
-    text-decoration: underline;
 }
 
 /* The no-JS "other kind" offer under a fresh redirect: subordinate to "Open
@@ -5393,12 +5314,6 @@ svg.legal-chain {
     fill: var(--accent-text);
 }
 
-/* /legal and its pages read as documents, so their window is wider than the
-   app's: a 79-column license text fits at the code size without wrapping. */
-.app-window:has(.legal-title) {
-    width: min(100%, 680px);
-}
-
 /* /legal/licenses contents list. */
 .licenses-toc ol {
     margin: 12px 0 0;
@@ -5585,30 +5500,42 @@ code {
     margin: 8px 0 0;
 }
 
-/* Narrow phones: the floating rounded window stops earning its keep — flatten it
-   into an edge-to-edge sheet (no radius, no side borders, tighter padding). */
+/* Narrow phones: the window is all column, so the sheet fills it and the bubbles
+   take the width it has, a 10px margin around them. */
 @media (max-width: 520px) {
+    html {
+        background: var(--sheet); /* no sides to show, and it runs under the toolbars */
+    }
+
     body {
-        padding: 0;
+        padding: calc(10px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+    }
+
+    /* The column is the screen, less the body's margins. */
+    .stack {
+        flex: 1;
+        gap: 20px;
+    }
+
+    .front {
+        padding-bottom: 24px;
     }
 
     .app-window {
-        width: 100%;
-        min-height: 100dvh;
-        border-radius: 0;
-        border-left: 0;
-        border-right: 0;
-        border-top: 0;
-        padding: calc(30px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left));
+        padding: 30px 18px 22px;
         /* Only so the auto margin below has something to take space from. The
-           sheet has a single child, so nothing else changes. */
+           bubble has a single child, so nothing else changes. */
         display: flex;
         flex-direction: column;
     }
 
-    /* A page that is a screen of glass with six lines in it put its button a
+    .stack:not(.front) > .app-window {
+        flex: 1;
+    }
+
+    /* A page that is a screen-high bubble with six lines in it put its button a
        third of the way down the phone, out of thumb reach with a drift of empty
-       sheet beneath. Auto margins take the slack from both ends instead — and
+       space beneath. Auto margins take the slack from both ends instead — and
        they resolve to zero the moment the content is taller than the screen, so
        a long snippet or an IDN warning simply goes back to starting at the top.
        Only the short "about one link" pages opt in; the create page never does,
