@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<!-- The front page as served (v0.15.26) with the real app.css and app.js; only the
+     wrappers and the style block below are new. Creating and deleting are faked. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>History Bubbles 2</title><meta name="description" content="Redirects and text snippets that always expire — never permanent, and every link shows where it leads before you go."><meta name="yuiolink-schemes" content="http https mailto tel sms ftp ftps magnet spotify xmpp irc ircs matrix"><meta name="yuiolink-chars" content="{&quot;emojiBases&quot;:[35,42,48,49,50,51,52,53,54,55,56,57,169,174,8252,8265,8482,8505,8596,8597,8598,8599,8600,8601,8617,8618,8986,8987,9000,9167,9193,9194,9195,9196,9197,9198,9199,9200,9201,9202,9203,9208,9209,9210,9410,9642,9643,9654,9664,9723,9724,9725,9726,9728,9729,9730,9731,9732,9742,9745,9748,9749,9752,9757,9760,9762,9763,9766,9770,9774,9775,9784,9785,9786,9792,9794,9800,9801,9802,9803,9804,9805,9806,9807,9808,9809,9810,9811,9823,9824,9827,9829,9830,9832,9851,9854,9855,9874,9875,9876,9877,9878,9879,9881,9883,9884,9888,9889,9895,9898,9899,9904,9905,9917,9918,9924,9925,9928,9934,9935,9937,9939,9940,9961,9962,9968,9969,9970,9971,9972,9973,9975,9976,9977,9978,9981,9986,9989,9992,9993,9994,9995,9996,9997,9999,10002,10004,10006,10013,10017,10024,10035,10036,10052,10055,10060,10062,10067,10068,10069,10071,10083,10084,10133,10134,10135,10145,10160,10175,10548,10549,11013,11014,11015,11035,11036,11088,11093,12336,12349,12951,12953,126980,127344,127345,127358,127359,127490,127514,127535,127543,127757,127758,127759,127765,127772,127777,127780,127781,127782,127783,127784,127785,127786,127787,127788,127798,127864,127869,127891,127894,127895,127897,127898,127899,127902,127903,127911,127916,127917,127918,127938,127940,127942,127946,127947,127948,127949,127950,127956,127957,127958,127959,127960,127961,127962,127963,127964,127965,127966,127967,127968,127981,127987,127989,127991,128008,128021,128031,128038,128063,128065,128066,128070,128071,128072,128073,128077,128078,128083,128106,128125,128163,128176,128179,128187,128191,128203,128218,128223,128228,128229,128230,128234,128235,128236,128237,128247,128249,128250,128251,128253,128264,128269,128274,128275,128329,128330,128336,128337,128338,128339,128340,128341,128342,128343,128344,128345,128346,128347,128348,128349,128350,128351,128352,128353,128354,128355,128356,128357,128358,128359,128367,128368,128371,128372,128373,128374,128375,128376,128377,128391,128394,128395,128396,128397,128400,128421,128424,128433,128434,128444,128450,128451,128452,128465,128466,128467,128476,128477,128478,128481,128483,128488,128495,128499,128506,128528,128647,128653,128657,128660,128664,128685,128690,128697,128698,128700,128715,128717,128718,128719,128736,128737,128738,128739,128740,128741,128745,128752,128755],&quot;hidden&quot;:[[0,31],[127,160],[173,173],[847,847],[1564,1564],[4447,4448],[6068,6069],[6155,6159],[8192,8207],[8232,8239],[8287,8303],[12288,12288],[12644,12644],[65024,65039],[65279,65279],[65440,65440],[65529,65531],[917504,917631],[917760,917999]],&quot;hostDrops&quot;:[[9,10],[13,13],[173,173],[847,847],[4447,4448],[6068,6069],[6155,6159],[8203,8203],[8288,8292],[8298,8303],[12644,12644],[65024,65039],[65279,65279],[65440,65440],[917760,917999]],&quot;joining&quot;:&quot;/static/joining.json?v=0.15.26-917854b2cb46cb94&quot;,&quot;meanings&quot;:[[&quot;Many programs stop reading at it, so the text after it can vanish&quot;,[[0,0]]],[&quot;It is a control code with no visible form&quot;,[[1,12],[14,31],[127,159]]],[&quot;In a terminal it returns to the start of the line, so the text after it can print over the text before it&quot;,[[13,13]]],[&quot;It looks like a space but is a different character&quot;,[[160,160],[8192,8202],[8239,8239],[8287,8287],[12288,12288]]],[&quot;It shows only where a line happens to break&quot;,[[173,173]]],[&quot;It draws nothing, so two texts that look the same can differ&quot;,[[847,847],[4447,4448],[6068,6069],[6155,6159],[8203,8205],[8288,8293],[8298,8303],[12644,12644],[65279,65279],[65440,65440],[65529,65531]]],[&quot;It changes the direction of the text around it, so the order you see can differ from the order stored&quot;,[[1564,1564],[8206,8207],[8234,8238],[8294,8297]]],[&quot;Some programs break the line here and others do not&quot;,[[8232,8233]]],[&quot;It changes how the character before it is drawn, and a run of them can carry hidden data&quot;,[[65024,65039],[917760,917999]]],[&quot;It is a tag character: it draws nothing, and a run of them can spell hidden text&quot;,[[917504,917631]]]],&quot;names&quot;:{&quot;0&quot;:[&quot;NUL&quot;,&quot;null&quot;],&quot;1&quot;:[&quot;SOH&quot;,&quot;start of heading&quot;],&quot;10&quot;:[&quot;LF&quot;,&quot;line feed&quot;],&quot;11&quot;:[&quot;VT&quot;,&quot;line tabulation&quot;],&quot;12&quot;:[&quot;FF&quot;,&quot;form feed&quot;],&quot;12288&quot;:[&quot;IDSP&quot;,&quot;ideographic space&quot;],&quot;12644&quot;:[&quot;HF&quot;,&quot;Hangul filler&quot;],&quot;127&quot;:[&quot;DEL&quot;,&quot;delete&quot;],&quot;128&quot;:[&quot;PAD&quot;,&quot;padding character&quot;],&quot;129&quot;:[&quot;HOP&quot;,&quot;high octet preset&quot;],&quot;13&quot;:[&quot;CR&quot;,&quot;carriage return&quot;],&quot;130&quot;:[&quot;BPH&quot;,&quot;break permitted here&quot;],&quot;131&quot;:[&quot;NBH&quot;,&quot;no break here&quot;],&quot;132&quot;:[&quot;IND&quot;,&quot;index&quot;],&quot;133&quot;:[&quot;NEL&quot;,&quot;next line&quot;],&quot;134&quot;:[&quot;SSA&quot;,&quot;start of selected area&quot;],&quot;135&quot;:[&quot;ESA&quot;,&quot;end of selected area&quot;],&quot;136&quot;:[&quot;HTS&quot;,&quot;character tabulation set&quot;],&quot;137&quot;:[&quot;HTJ&quot;,&quot;character tabulation with justification&quot;],&quot;138&quot;:[&quot;VTS&quot;,&quot;line tabulation set&quot;],&quot;139&quot;:[&quot;PLD&quot;,&quot;partial line forward&quot;],&quot;14&quot;:[&quot;SO&quot;,&quot;shift out&quot;],&quot;140&quot;:[&quot;PLU&quot;,&quot;partial line backward&quot;],&quot;141&quot;:[&quot;RI&quot;,&quot;reverse line feed&quot;],&quot;142&quot;:[&quot;SS2&quot;,&quot;single shift two&quot;],&quot;143&quot;:[&quot;SS3&quot;,&quot;single shift three&quot;],&quot;144&quot;:[&quot;DCS&quot;,&quot;device control string&quot;],&quot;145&quot;:[&quot;PU1&quot;,&quot;private use one&quot;],&quot;146&quot;:[&quot;PU2&quot;,&quot;private use two&quot;],&quot;147&quot;:[&quot;STS&quot;,&quot;set transmit state&quot;],&quot;148&quot;:[&quot;CCH&quot;,&quot;cancel character&quot;],&quot;149&quot;:[&quot;MW&quot;,&quot;message waiting&quot;],&quot;15&quot;:[&quot;SI&quot;,&quot;shift in&quot;],&quot;150&quot;:[&quot;SPA&quot;,&quot;start of guarded area&quot;],&quot;151&quot;:[&quot;EPA&quot;,&quot;end of guarded area&quot;],&quot;152&quot;:[&quot;SOS&quot;,&quot;start of string&quot;],&quot;153&quot;:[&quot;SGC&quot;,&quot;single graphic character introducer&quot;],&quot;154&quot;:[&quot;SCI&quot;,&quot;single character introducer&quot;],&quot;155&quot;:[&quot;CSI&quot;,&quot;control sequence introducer&quot;],&quot;156&quot;:[&quot;ST&quot;,&quot;string terminator&quot;],&quot;1564&quot;:[&quot;ALM&quot;,&quot;Arabic letter mark&quot;],&quot;157&quot;:[&quot;OSC&quot;,&quot;operating system command&quot;],&quot;158&quot;:[&quot;PM&quot;,&quot;privacy message&quot;],&quot;159&quot;:[&quot;APC&quot;,&quot;application program command&quot;],&quot;16&quot;:[&quot;DLE&quot;,&quot;data link escape&quot;],&quot;160&quot;:[&quot;NBSP&quot;,&quot;no-break space&quot;],&quot;17&quot;:[&quot;DC1&quot;,&quot;device control one&quot;],&quot;173&quot;:[&quot;SHY&quot;,&quot;soft hyphen&quot;],&quot;18&quot;:[&quot;DC2&quot;,&quot;device control two&quot;],&quot;19&quot;:[&quot;DC3&quot;,&quot;device control three&quot;],&quot;2&quot;:[&quot;STX&quot;,&quot;start of text&quot;],&quot;20&quot;:[&quot;DC4&quot;,&quot;device control four&quot;],&quot;21&quot;:[&quot;NAK&quot;,&quot;negative acknowledge&quot;],&quot;22&quot;:[&quot;SYN&quot;,&quot;synchronous idle&quot;],&quot;23&quot;:[&quot;ETB&quot;,&quot;end of transmission block&quot;],&quot;24&quot;:[&quot;CAN&quot;,&quot;cancel&quot;],&quot;25&quot;:[&quot;EOM&quot;,&quot;end of medium&quot;],&quot;26&quot;:[&quot;SUB&quot;,&quot;substitute&quot;],&quot;27&quot;:[&quot;ESC&quot;,&quot;escape character&quot;],&quot;28&quot;:[&quot;FS&quot;,&quot;information separator four&quot;],&quot;29&quot;:[&quot;GS&quot;,&quot;information separator three&quot;],&quot;3&quot;:[&quot;ETX&quot;,&quot;end of text&quot;],&quot;30&quot;:[&quot;RS&quot;,&quot;information separator two&quot;],&quot;31&quot;:[&quot;US&quot;,&quot;information separator one&quot;],&quot;4&quot;:[&quot;EOT&quot;,&quot;end of transmission&quot;],&quot;4447&quot;:[&quot;115F&quot;,&quot;Hangul choseong filler&quot;],&quot;4448&quot;:[&quot;1160&quot;,&quot;Hangul jungseong filler&quot;],&quot;5&quot;:[&quot;ENQ&quot;,&quot;enquiry&quot;],&quot;6&quot;:[&quot;ACK&quot;,&quot;acknowledge&quot;],&quot;6068&quot;:[&quot;17B4&quot;,&quot;Khmer vowel inherent AQ&quot;],&quot;6069&quot;:[&quot;17B5&quot;,&quot;Khmer vowel inherent AA&quot;],&quot;6155&quot;:[&quot;FVS1&quot;,&quot;Mongolian free variation selector one&quot;],&quot;6156&quot;:[&quot;FVS2&quot;,&quot;Mongolian free variation selector two&quot;],&quot;6157&quot;:[&quot;FVS3&quot;,&quot;Mongolian free variation selector three&quot;],&quot;6158&quot;:[&quot;MVS&quot;,&quot;Mongolian vowel separator&quot;],&quot;6159&quot;:[&quot;FVS4&quot;,&quot;Mongolian free variation selector four&quot;],&quot;65279&quot;:[&quot;BOM&quot;,&quot;byte order mark&quot;],&quot;65440&quot;:[&quot;FFA0&quot;,&quot;halfwidth Hangul filler&quot;],&quot;65529&quot;:[&quot;FFF9&quot;,&quot;interlinear annotation anchor&quot;],&quot;65530&quot;:[&quot;FFFA&quot;,&quot;interlinear annotation separator&quot;],&quot;65531&quot;:[&quot;FFFB&quot;,&quot;interlinear annotation terminator&quot;],&quot;7&quot;:[&quot;BEL&quot;,&quot;alert&quot;],&quot;8&quot;:[&quot;BS&quot;,&quot;backspace&quot;],&quot;8192&quot;:[&quot;NQSP&quot;,&quot;en quad&quot;],&quot;8193&quot;:[&quot;MQSP&quot;,&quot;em quad&quot;],&quot;8194&quot;:[&quot;ENSP&quot;,&quot;en space&quot;],&quot;8195&quot;:[&quot;EMSP&quot;,&quot;em space&quot;],&quot;8196&quot;:[&quot;3/MSP&quot;,&quot;three-per-em space&quot;],&quot;8197&quot;:[&quot;4/MSP&quot;,&quot;four-per-em space&quot;],&quot;8198&quot;:[&quot;6/MSP&quot;,&quot;six-per-em space&quot;],&quot;8199&quot;:[&quot;FSP&quot;,&quot;figure space&quot;],&quot;8200&quot;:[&quot;PSP&quot;,&quot;punctuation space&quot;],&quot;8201&quot;:[&quot;THSP&quot;,&quot;thin space&quot;],&quot;8202&quot;:[&quot;HSP&quot;,&quot;hair space&quot;],&quot;8203&quot;:[&quot;ZWSP&quot;,&quot;zero-width space&quot;],&quot;8204&quot;:[&quot;ZWNJ&quot;,&quot;zero-width non-joiner&quot;],&quot;8205&quot;:[&quot;ZWJ&quot;,&quot;zero-width joiner&quot;],&quot;8206&quot;:[&quot;LRM&quot;,&quot;left-to-right mark&quot;],&quot;8207&quot;:[&quot;RLM&quot;,&quot;right-to-left mark&quot;],&quot;8232&quot;:[&quot;LS&quot;,&quot;line separator&quot;],&quot;8233&quot;:[&quot;PS&quot;,&quot;paragraph separator&quot;],&quot;8234&quot;:[&quot;LRE&quot;,&quot;left-to-right embedding&quot;],&quot;8235&quot;:[&quot;RLE&quot;,&quot;right-to-left embedding&quot;],&quot;8236&quot;:[&quot;PDF&quot;,&quot;pop directional formatting&quot;],&quot;8237&quot;:[&quot;LRO&quot;,&quot;left-to-right override&quot;],&quot;8238&quot;:[&quot;RLO&quot;,&quot;right-to-left override&quot;],&quot;8239&quot;:[&quot;NNBSP&quot;,&quot;narrow no-break space&quot;],&quot;8287&quot;:[&quot;MMSP&quot;,&quot;medium mathematical space&quot;],&quot;8288&quot;:[&quot;WJ&quot;,&quot;word joiner&quot;],&quot;8289&quot;:[&quot;2061&quot;,&quot;function application&quot;],&quot;8290&quot;:[&quot;2062&quot;,&quot;invisible times&quot;],&quot;8291&quot;:[&quot;2063&quot;,&quot;invisible separator&quot;],&quot;8292&quot;:[&quot;2064&quot;,&quot;invisible plus&quot;],&quot;8294&quot;:[&quot;LRI&quot;,&quot;left-to-right isolate&quot;],&quot;8295&quot;:[&quot;RLI&quot;,&quot;right-to-left isolate&quot;],&quot;8296&quot;:[&quot;FSI&quot;,&quot;first strong isolate&quot;],&quot;8297&quot;:[&quot;PDI&quot;,&quot;pop directional isolate&quot;],&quot;8298&quot;:[&quot;206A&quot;,&quot;inhibit symmetric swapping&quot;],&quot;8299&quot;:[&quot;206B&quot;,&quot;activate symmetric swapping&quot;],&quot;8300&quot;:[&quot;206C&quot;,&quot;inhibit Arabic form shaping&quot;],&quot;8301&quot;:[&quot;206D&quot;,&quot;activate Arabic form shaping&quot;],&quot;8302&quot;:[&quot;206E&quot;,&quot;national digit shapes&quot;],&quot;8303&quot;:[&quot;206F&quot;,&quot;nominal digit shapes&quot;],&quot;847&quot;:[&quot;CGJ&quot;,&quot;combining grapheme joiner&quot;],&quot;9&quot;:[&quot;TAB&quot;,&quot;tab&quot;],&quot;917505&quot;:[&quot;E0001&quot;,&quot;language tag&quot;],&quot;917631&quot;:[&quot;E007F&quot;,&quot;cancel tag&quot;]},&quot;soft&quot;:[[160,160],[173,173],[8192,8202],[8239,8239],[8287,8287],[12288,12288]],&quot;spelling&quot;:&quot;It sets how the letters beside it join or combine. Persian, Hindi and many other languages write it inside words, and here it sits where that spelling puts it&quot;,&quot;variants&quot;:&quot;/static/variations.json?v=0.15.26-917854b2cb46cb94&quot;}">
+<link rel="stylesheet" href="../server/static/app.css">
+<style>
+/* ---- Background, main bubble, history bubbles, footer bubble ---- */
+:root {
+    --page: #e9ebef;
+    --lift: 0 1px 2px rgba(20, 24, 40, 0.07), 0 5px 14px -8px rgba(20, 24, 40, 0.22), inset 0 1px 0 var(--card-highlight);
+    --card-bg: rgba(255, 255, 255, 0.74);
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --page: #161618;
+        --lift: 0 1px 2px rgba(0, 0, 0, 0.3), 0 5px 14px -8px rgba(0, 0, 0, 0.5), inset 0 1px 0 var(--card-highlight);
+        --card-bg: rgba(255, 255, 255, 0.075);
+    }
+}
+html { background: var(--page); }
+body { padding-bottom: 170px; }
+.stack {
+    position: relative;
+    width: min(100%, var(--window-width-user, var(--window-width)));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 26px;
+}
+.stack > * { width: 100%; }
+/* Every bubble casts the same small shadow, so the main one no longer darkens
+   the Local History line under it. */
+.stack > .app-window { width: 100%; padding-bottom: 18px; box-shadow: var(--lift); }
+.foot-bubble {
+    padding: 16px 20px;
+    border: 0.5px solid var(--card-border);
+    border-radius: 24px;
+    background: var(--card-bg);
+    box-shadow: var(--lift);
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+}
+.history { margin: 0; padding: 0; border: 0; }
+.history-head { padding: 0 6px; margin-bottom: 14px; }
+.history-list { min-height: 0; display: flex; flex-direction: column; gap: 20px; overflow: visible; background: none; border: 0; border-radius: 0; }
+
+/* The eye for every row, in words. */
+.history-hide svg { display: none; }
+.history-hide { font: 12.5px var(--font); }
+.history-hide::before { content: "Reveal Public"; }
+.history-hide[data-action="hide"]::before { content: "Conceal All"; }
+.history-hide:hover::before { text-decoration: underline; }
+
+/* ---- A link: its contents in a bubble, its name signed below ---- */
+.history-item.live {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    align-items: center;
+    gap: 7px 11px;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+}
+.history-item.history-tomb { min-height: 0; padding: 0 6px; border: 0; }
+.history-well {
+    --side: 72px;
+    position: relative;
+    grid-column: 1 / -1;
+    justify-self: start;
+    max-width: calc(100% - var(--side));
+    min-height: 40px;
+    padding: 10px 16px 10px 14px;
+    font-size: 15px;
+    background: var(--card-bg);
+    border: 0.5px solid var(--card-border);
+    border-radius: 20px 20px 20px 5px;
+    box-shadow: var(--lift);
+}
+.history-well.redirect:not(.covered, .none) { background: linear-gradient(color-mix(in srgb, var(--accent) 13%, transparent) 0 0), var(--card-bg); }
+.history-well.text:not(.covered, .none) { background: linear-gradient(color-mix(in srgb, var(--forget) 16%, transparent) 0 0), var(--card-bg); }
+.history-well.covered { padding: 0; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--hatch) 6%, transparent) 0 6px, color-mix(in srgb, var(--hatch) 13%, transparent) 6px 12px), var(--card-bg); }
+.history-cover { min-height: 40px; padding: 8px 16px 8px 14px; overflow: visible; }
+.history-link { padding-left: 6px; white-space: nowrap; }
+.history-link::after { content: none; }
+.history-foot { display: contents; }
+.history-actions { justify-self: end; gap: 14px; padding-right: 6px; }
+.history-actions > :last-child { margin-right: 0; }
+/* Its flame says it; the word would push the line over at four-word names. */
+.history-once { font-size: 0; }
+.history-item:has(.covered) .history-once { display: none; }
+.history-item.expired .countdown { display: inline-block; }
+.history-item.expired .countdown::first-letter { text-transform: uppercase; }
+.history-confirm { justify-self: end; }
+.history-item.fresh { animation: drop 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.15); }
+@keyframes drop { from { opacity: 0; transform: translateY(-26px) scale(0.94); } }
+@media (prefers-reduced-motion: reduce) { .history-item.fresh { animation: none; } }
+
+/* What acts on the contents stands outside, beside the bubble; what acts on
+   the link stands on the link's line. */
+.history-well .history-well-side,
+.history-well.stacked .history-well-side,
+.history-cover .history-eye {
+    position: absolute;
+    left: calc(100% + 12px);
+    bottom: 3px;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    opacity: 1;
+}
+.history-well-btn, .history-well-btn.history-eye { opacity: 1; }
+.history-well-btn::after, .history-well.stacked .history-well-btn::after { content: none; }
+:is(.history-well-btn, .history-eye, .history-copy, .history-show, .history-remove) svg { display: none; }
+
+:is(.history-copy, .history-show, .history-remove) { padding: 4px 0; margin: 0; opacity: 1; text-decoration: none; }
+:is(.history-well-copy, .history-eye, .history-copy, .history-show, .history-remove)::before { font: 500 12.5px/17px var(--font); white-space: nowrap; }
+.history-well-copy::before { content: "Copy"; }
+.history-well-copy.copied::before, .history-copy.copied::before { content: "Copied"; }
+.history-well-btn.history-eye::before { content: "Conceal"; }
+.history-cover .history-eye::before { content: "Reveal"; }
+.history-copy::before { content: "Copy Link"; }
+.history-show::before { content: "Preview"; }
+.history-remove::before { content: "Remove"; }
+
+.history-cover .history-eye { bottom: auto; top: 50%; transform: translateY(-50%); }
+
+/* ---- Buttons 1, Words: gray beside the bubble, the link's in its blue ---- */
+[data-b="words"] :is(.history-well-btn, .history-eye) { color: var(--text-secondary); }
+[data-b="words"] .history-copy { color: var(--accent-text); }
+[data-b="words"] :is(.history-show, .history-remove) { color: var(--text-secondary); }
+[data-b="words"] :is(.history-well-btn, .history-eye, .history-copy, .history-show, .history-remove):hover::before { text-decoration: underline; }
+
+/* ---- Buttons 2, Menu: Copy, and one button that opens the rest in words ---- */
+.more-btn { display: none; }
+[data-b="menu"] .history-well { --side: 44px; }
+[data-b="menu"] :is(.history-well-side, .history-show, .history-remove) { display: none !important; }
+[data-b="menu"] .history-cover .history-eye { display: none; }
+[data-b="menu"] .more-btn {
+    position: absolute;
+    left: calc(100% + 9px);
+    bottom: 6px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: var(--text-secondary);
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+    font: 700 15px/1 var(--font);
+    letter-spacing: 0.5px;
+    cursor: pointer;
+}
+[data-b="menu"] .more-btn:is(:hover, [aria-expanded="true"]) { color: var(--text); background: color-mix(in srgb, var(--text) 15%, transparent); }
+[data-b="menu"] .history-copy { color: var(--accent-text); }
+[data-b="menu"] .history-copy:hover::before { text-decoration: underline; }
+.menu {
+    position: absolute;
+    z-index: 10;
+    left: calc(100% - 20px);
+    top: calc(100% + 2px);
+    width: 178px;
+    padding: 5px;
+    border: 0.5px solid var(--field-border);
+    border-radius: 14px;
+    background: var(--hc-solid);
+    box-shadow: 0 12px 34px -8px rgba(0, 0, 0, 0.35);
+}
+.menu.flip { left: auto; right: -40px; }
+.menu button { display: block; width: 100%; padding: 7px 11px; border: 0; border-radius: 9px; background: none; font: 14px/19px var(--font); text-align: left; color: var(--text); cursor: pointer; }
+.menu button:is(:hover, :focus-visible) { outline: 0; color: #fff; background: var(--accent-press); }
+.menu button.bad { color: var(--danger); }
+.menu button.bad:is(:hover, :focus-visible) { color: #fff; background: #c4001a; }
+.menu hr { margin: 5px 11px; border: 0; border-top: 0.5px solid var(--separator); }
+
+/* ---- Buttons 3, Icons: one plain family, one weight, one gray, with room ---- */
+[data-b="icons"] .history-well { --side: 80px; }
+[data-b="icons"] :is(.history-well-copy, .history-eye, .history-copy, .history-show, .history-remove)::before {
+    content: "";
+    width: 17px;
+    height: 17px;
+    background: currentColor;
+    -webkit-mask: var(--i) center / contain no-repeat;
+    mask: var(--i) center / contain no-repeat;
+}
+[data-b="icons"] :is(.history-well-btn, .history-eye, .history-copy, .history-show, .history-remove) {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    padding: 0 !important;
+    border-radius: 50%;
+    color: var(--text-secondary);
+}
+[data-b="icons"] :is(.history-well-btn, .history-eye, .history-copy, .history-show, .history-remove):hover { color: var(--text); background: color-mix(in srgb, var(--text) 9%, transparent); }
+[data-b="icons"] :is(.history-well-side, .history-well.stacked .history-well-side) { flex-direction: row; left: calc(100% + 7px); bottom: 5px; gap: 2px; }
+[data-b="icons"] .history-cover .history-eye { left: calc(100% + 7px); }
+[data-b="icons"] .history-actions { gap: 4px; padding-right: 0; }
+[data-b="icons"] .copied { color: var(--switch-on-text) !important; }
+[data-b="icons"] {
+    --i-copy: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6.5' y='6.5' width='10.5' height='10.5' rx='2.6'/%3E%3Cpath d='M13.3 3.6A2.6 2.6 0 0 0 11 3H5.6A2.6 2.6 0 0 0 3 5.600V11c0 .9.300 1.700.800 2.200'/%3E%3C/svg%3E");
+    --i-link: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8.300 11.700a3.500 3.500 0 0 0 5 0l3-3a3.540 3.540 0 0 0-5-5l-1 1M11.700 8.300a3.500 3.500 0 0 0-5 0l-3 3a3.540 3.540 0 0 0 5 5l1-1'/%3E%3C/svg%3E");
+    --i-open: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='14' height='12' rx='2.600'/%3E%3Cpath d='M3 8h14'/%3E%3C/svg%3E");
+    --i-x: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M5 5l10 10M15 5L5 15'/%3E%3C/svg%3E");
+    --i-shut: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M2.500 8c2 3 4.500 4.500 7.500 4.500S15.500 11 17.500 8M10 12.500v3M5.300 11.300 3.800 13.700M14.700 11.300l1.500 2.400'/%3E%3C/svg%3E");
+    --i-eye: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.6'%3E%3Cpath d='M2 10c2-3.700 4.700-5.500 8-5.500s6 1.800 8 5.500c-2 3.700-4.700 5.500-8 5.500S4 13.700 2 10z'/%3E%3Ccircle cx='10' cy='10' r='2.400'/%3E%3C/svg%3E");
+}
+[data-b="icons"] .history-well-copy { --i: var(--i-copy); }
+[data-b="icons"] .history-copy { --i: var(--i-link); }
+[data-b="icons"] .history-show { --i: var(--i-open); }
+[data-b="icons"] .history-remove { --i: var(--i-x); }
+[data-b="icons"] .history-well-btn.history-eye { --i: var(--i-shut); }
+[data-b="icons"] .history-cover .history-eye { --i: var(--i-eye); }
+
+/* ---- Backgrounds ---- */
+.wall { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; user-select: none; }
+/* White: the bubbles bring all the color. The controls and the footer turn
+   gray, as white on white would only be an outline. */
+[data-g="white"] { --page: #fff; --card-bg: #f2f3f5; --card-border: rgba(0, 0, 0, 0.05); --card-highlight: transparent; --lift: none; }
+@media (prefers-color-scheme: dark) { [data-g="white"] { --page: #000; --card-bg: #1c1c1e; --card-border: rgba(255, 255, 255, 0.07); } }
+[data-g="white"] .form-control { background: var(--hc-solid); }
+@media (prefers-color-scheme: light) {
+    [data-g="white"] .seg-radio:checked + .seg-label { background: #fff; }
+    /* Tinted from white, not from the gray, so the colors stay clean. */
+    [data-g="white"] .history-well:not(.none) { --card-bg: #fff; border-color: transparent; }
+}
+/* The words stop at a clean edge beside the column, where text stands on the
+   page; a phone is all column, so it stays plain. */
+[data-g="words"] .wall {
+    --clear: calc(50% - 270px);
+    -webkit-mask-image: linear-gradient(to right, #000 var(--clear), transparent var(--clear) calc(100% - var(--clear)), #000 calc(100% - var(--clear)));
+    mask-image: linear-gradient(to right, #000 var(--clear), transparent var(--clear) calc(100% - var(--clear)), #000 calc(100% - var(--clear)));
+    font: 700 64px/1.16 var(--font);
+    letter-spacing: -0.035em;
+    white-space: nowrap;
+    color: color-mix(in srgb, var(--text) 8%, transparent);
+}
+[data-g="words"] .wall p { margin: 0; max-width: none; font: inherit; line-height: inherit; color: inherit; text-align: left; }
+[data-g="words"] .wall b { color: color-mix(in srgb, var(--accent) 26%, transparent); }
+[data-g="hour"] { --page: var(--hour); }
+
+/* ---- Phones ---- */
+@media (max-width: 520px) {
+    body { padding: calc(10px + env(safe-area-inset-top)) 10px calc(170px + env(safe-area-inset-bottom)); }
+    .stack { gap: 20px; }
+    .stack > .app-window { min-height: 0; padding: 30px 18px 22px; border: 0.5px solid var(--card-border); border-radius: var(--radius-window); }
+    /* The link's own actions take the next line. */
+    .history-item.live { grid-template-columns: auto minmax(0, 1fr); row-gap: 5px; }
+    .history-actions, .history-confirm { grid-column: 1 / -1; justify-self: start; padding-left: 6px; }
+    [data-b="menu"] .history-item.live { grid-template-columns: auto auto minmax(0, 1fr); }
+    [data-b="menu"] .history-actions { grid-column: auto; justify-self: end; }
+    [data-b="menu"] .history-copy::before { content: "Copy"; }
+    [data-b="icons"] .history-actions { padding-left: 0; }
+}
+
+/* ---- The mockup's own switcher (not part of the design) ---- */
+.pick {
+    position: fixed;
+    z-index: 20;
+    left: 50%;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100vw - 20px);
+    padding: 8px 12px;
+    border-radius: 18px;
+    background: #1d1d1f;
+    color: #f5f5f7;
+    box-shadow: 0 12px 34px -10px rgba(0, 0, 0, 0.55);
+    font-size: 13px;
+}
+.pick fieldset { display: flex; align-items: center; gap: 2px; margin: 0; padding: 0; border: 0; }
+.pick fieldset > span { width: 84px; color: #a9a9b0; }
+.pick input[type="radio"] { position: absolute; opacity: 0; }
+.pick label { flex: 1; padding: 7px 11px; border-radius: 10px; text-align: center; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.pick input:checked + label { background: #f5f5f7; color: #1d1d1f; }
+.pick input:focus-visible + label { outline: 2px solid #7fb0ff; }
+.pick .hour { display: flex; align-items: center; gap: 10px; padding: 6px 4px 4px; }
+.pick .hour input { flex: 1; }
+.pick .hour output { width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 520px) { .pick fieldset > span { display: none; } }
+</style>
+<script>
+document.documentElement.classList.add("js", "has-history");
+{
+    const M = 60e3, H = 60 * M, D = 24 * H, now = Date.now();
+    const utc = (ms) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+    const url = (sub, reg, ...path) => [["sch", "https"], ["pn", "://"], ...(sub ? [["sub", sub]] : []), ["reg", reg], ...path.flatMap((p) => [["pn", "/"], ["wbr"], ["ps", p]])];
+    const row = (id, name, kind, snippet, ttl, left, more = {}) => ({
+        id, name, kind, snippet, url: `https://yuio.link/${name}`, token: "sample", uses: null, secret: false,
+        chars: snippet.length, lines: snippet.split("\n").length,
+        created: now + left - ttl, expires: utc(now + left), ...more,
+    });
+    // Sample links, newest first. Every reload puts them back.
+    window.SAMPLE = [
+        row("1", "maple", "redirect", "https://www.example.com/articles/2026/liquid-glass", 7 * D, 6.4 * D, { display: url("www.", "example.com", "articles", "2026", "liquid-glass") }),
+        row("2", "tulipRIVER", "text", "Oat milk\nTwo lemons\nThe good bread from the corner place", 1 * D, 19.5 * H),
+        row("3", "coralDESKviolinMOTH", "text", "Door code 4711\nWifi: sample-password\nAlarm: 0000", 7 * D, 2.6 * D, { secret: true }),
+        row("4", "pebble", "text", "Meet at platform 9, not 7", 10 * M, 4.4 * M),
+        row("5", "lanternOAKsaddleFIG", "redirect", "https://docs.example.org/q3/plan", 7 * D, 4.8 * D, { uses: 1, secret: true, display: url("docs.", "example.org", "q3", "plan") }),
+        row("6", "biscuit", "redirect", "https://example.net/tickets", 1 * H, -20 * M),
+    ].sort((a, b) => b.created - a.created);
+    try {
+        localStorage.setItem("yuiolink:history:persist", "1");
+        localStorage.setItem("yuiolink:history:open", "1");
+        localStorage.setItem("yuiolink:history", JSON.stringify(window.SAMPLE));
+    } catch { /* blocked: the page opens without rows */ }
+    // No server behind a file: creating and deleting answer from here.
+    const names = ["walnut", "harborKITE", "ginger", "velvetPOND", "acorn"];
+    let k = 0;
+    window.fetch = async (_url, opt = {}) => {
+        const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
+        if (opt.method === "DELETE") return new Response(null, { status: 204 });
+        if (opt.method !== "POST") return json({});
+        const q = JSON.parse(opt.body);
+        const name = q.secret || q.max_uses ? `meadowINKfalconRYE${k++ || ""}` : names[k++ % names.length] + (k > names.length ? k : "");
+        return json({ url: `https://yuio.link/${name}`, name, words: 1, expires_at: utc(Date.now() + q.ttl_seconds * 1000), creator_token: "sample" }, 201);
+    };
+}
+</script>
+</head>
+<body><div class="wall" id="wall" aria-hidden="true"></div><main class="stack"><div class="app-window"><div class="sheet-body"><header><h1>Yuio<span class="wm-link">Link</span></h1></header><p>Wieldy Ephemeral Links</p><button class="kbd-help" id="kbd-help" type="button" hidden aria-label="Keyboard shortcuts" title="Keyboard shortcuts">?</button><dialog class="kbd-dialog" id="kbd-dialog" aria-label="Keyboard shortcuts"><h2>Keyboard Shortcuts</h2><dl class="kbd-list"><dt><kbd>Enter</kbd></dt><dd>Create the link (when the input is a link)</dd><dt><kbd>Shift</kbd> <kbd>Enter</kbd></dt><dd>Insert a new line</dd><dt><kbd class="k-mod">⌘</kbd> <kbd>Enter</kbd></dt><dd>Create a text link</dd><dt>Hold <kbd class="k-alt">⌥</kbd></dt><dd>Share a link as text instead</dd><dt><kbd class="k-mod">⌘</kbd> <kbd>C</kbd></dt><dd>Copy the link you just created</dd><dt><kbd>?</kbd></dt><dd>Show this overview</dd><dt><kbd>Esc</kbd></dt><dd>Close this overview</dd></dl><form method="dialog"><button class="btn btn-block" type="submit">Done</button></form></dialog><div class="storage-pill"><a class="storage-status" id="storage-status" href="#history" hidden></a><button class="storage-toggle" id="storage-toggle" type="button" hidden></button></div><p class="storage-warning at-pill" id="storage-warning-pill" hidden>Local history is off — these links will be gone when you close this page.</p><output class="result" id="link-panel" tabindex="-1" hidden data-terms-version="2026-10-29T224500Z" data-terms-sha256="c54885062aaffb5355b8fb59d0b888662414a9d789b2d0e8b9518b2d74ffa9f9"><div class="result-id"><code class="result-word" id="link-word"></code><code class="result-url" id="link-element"></code><small class="result-note" id="result-note" hidden></small><small class="result-meta" id="link-expiry"></small></div><div class="result-foot"><div class="result-buttons"><a class="result-copy" id="copy-result" hidden><svg width="18" height="18" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M9.6 2.2H3.6c-.77 0-1.4.63-1.4 1.4v6.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path><rect x="4.9" y="4.7" width="7" height="7.2" rx="1.3" stroke="currentColor" stroke-width="1.6"></rect></svg><span class="label">Copy</span></a><div class="result-actions"><a class="result-preview" id="preview-result" target="_blank" rel="noopener noreferrer" hidden title="Open this link's preview in a new tab"><svg width="15" height="15" viewBox="0 0 13 13" fill="none" aria-hidden="true"><path d="M2.5 10.5 10.5 2.5M4 2.5h6.5V9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg><span>Preview</span></a><button class="result-delete" id="delete-result" type="button" hidden title="Stop this link working"><svg width="15" height="15" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M2.6 3.9h8.8M5.6 3.9V2.7c0-.4.3-.7.7-.7h1.4c.4 0 .7.3.7.7v1.2M4 3.9l.5 7c0 .5.4.9.9.9h3.2c.5 0 .9-.4.9-.9l.5-7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path></svg><span>Delete</span></button></div></div><img class="result-qr" id="link-qr" alt="" width="80" height="80" hidden><div class="result-confirm" id="result-confirm" hidden></div></div></output><form id="create-form" method="post" action="/"><label class="visually-hidden" for="content">Link or text to share</label><div class="hc-field" id="hc-field"><textarea class="form-control" id="content" name="content" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Link or text to share"></textarea></div><div class="split-btn"><button class="btn split-primary" id="submit" type="submit">Create Link</button><button class="btn split-clear" id="clear" type="button">Clear</button></div><p class="form-note" id="form-note" aria-live="polite" hidden></p><p class="form-error" id="form-error" role="alert" hidden></p><fieldset class="picker type-picker"><legend class="visually-hidden">Link Type</legend><div class="segmented"><input class="seg-radio" id="type-public" type="radio" name="link_type" value="public" checked><label class="seg-label dot t-public" for="type-public">Public</label><input class="seg-radio" id="type-secret" type="radio" name="link_type" value="secret"><label class="seg-label dot t-secret" for="type-secret">Secret</label><input class="seg-radio" id="type-once" type="radio" name="link_type" value="once"><label class="seg-label dot t-once" for="type-once">One-Time</label></div><details class="note"><summary><span class="summary-txt"><span class="for-public">Convenient link with 1 to 3 words. <span class="summary-sub">Not secret!</span></span><span class="for-secret">Secret link with 4 words. <span class="summary-sub">47-bit namespace.</span></span><span class="for-once">Single-use link with 4 words. <span class="summary-sub">47-bit namespace.</span></span></span><span class="summary-toggle">Security<svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 L5 6.5 L8 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></span></summary><div class="details-body for-public">Public links are short words from a public wordlist, so anyone can list every possible link and view the data/contents/destination. <strong>Ideal for convenience and easy sharing</strong>, but not for anything secret. <a href="/wordlist.txt">Browse the wordlist →</a></div><div class="details-body for-secret"><strong class="nowrap">The name is the secret</strong>, and it is reachable only until the link expires. Our server knows the data/contents/destination, but deletes it at the point of expiry. <a href="/help#types">Learn more →</a></div><div class="details-body for-once"><strong>Deleted from our server when revealed</strong>, and with the same security as a secret link. Recipient is shown a concealed preview with a button to reveal. <a href="/help#types">Learn more →</a></div></details></fieldset><fieldset class="picker" id="ttl-picker"><legend>Expires after</legend><button class="ttl-readout" id="ttl-readout" type="button" title="Set an exact expiry"></button><input class="ttl-slider" id="ttl-slider" type="range" name="ttl_stop" min="0" max="16" step="1" value="16" aria-label="Expires after"><div class="ttl-ticks" id="ttl-ticks"><button class="ttl-tick" type="button" data-stop="0">1 min</button><button class="ttl-tick" type="button" data-stop="3">10 min</button><button class="ttl-tick" type="button" data-stop="7">1 hour</button><button class="ttl-tick" type="button" data-stop="12">1 day</button><button class="ttl-tick" type="button" data-stop="16">7 days</button></div><div class="custom-field" id="ttl-custom-field"><input class="custom-num" id="ttl-custom-value" name="ttl_custom" type="number" min="1" step="1" inputmode="numeric" placeholder="1" aria-label="Custom expiry amount"><div class="segmented unit-segmented"><input class="seg-radio" id="ttl-unit-m" type="radio" name="ttl_unit" value="m"><label class="seg-label" for="ttl-unit-m">minutes</label><input class="seg-radio" id="ttl-unit-h" type="radio" name="ttl_unit" value="h" checked><label class="seg-label" for="ttl-unit-h">hours</label><input class="seg-radio" id="ttl-unit-d" type="radio" name="ttl_unit" value="d"><label class="seg-label" for="ttl-unit-d">days</label></div><small class="custom-hint" role="status">Up to 7 days</small></div></fieldset></form></div></div>
+<section class="history" id="history"><div class="history-head"><button class="history-toggle" id="history-toggle" type="button"><span class="history-chevron" aria-hidden="true">›</span><span class="history-title">Local History</span></button><button class="history-persist" id="history-persist" type="button" hidden title="Save history on this device"></button><div class="history-head-actions"><button class="history-hide" id="history-hide" type="button" hidden></button><button class="history-clear-open" id="history-clear-open" type="button">Clear…</button><button class="history-clear" id="history-clear" type="button" hidden>Clear All</button><button class="history-clear-expired" id="history-clear-expired" type="button" hidden>Clear Expired</button></div></div><p class="storage-warning at-history" id="storage-warning-history" hidden>Local history is off — these links will be gone when you close this page.</p><div class="history-body"><ul class="history-list" id="history-list"></ul></div></section>
+<footer class="foot-bubble"><a href="/help">Help</a> · <a href="/stats">Statistics</a> · <a href="/legal">Legal</a><span class="footer-line">Created by <span class="by-jooize">jooize</span> + <span class="by-ai">AI</span></span><span class="footer-line"><a href="/colophon">MIT/Apache-2.0</a>, <a class="ext" href="https://github.com/jooize/YuioLink">GitHub<svg class="ext-mark" width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M7 1.5H10.5V5M10.5 1.5 6.75 5.25M9 7v3.5H1.5V3H5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path></svg></a></span><span class="footer-updated">Updated Nov 27, 2026 · <a href="https://github.com/jooize/YuioLink/releases/tag/v0.15.26">v0.15.26</a></span></footer></main>
+<div class="pick"><fieldset id="pick-b"><legend class="visually-hidden">Buttons</legend><span aria-hidden="true">Buttons</span></fieldset><fieldset id="pick-g"><legend class="visually-hidden">Background</legend><span aria-hidden="true">Background</span></fieldset><div class="hour" id="hour-row" hidden><input id="hour" type="range" min="0" max="23.75" step="0.25" aria-label="Hour of the day"><output id="hour-out"></output></div></div>
+
+<script src="../server/static/app.js"></script>
+<script>
+{
+    const root = document.documentElement;
+    const list = document.getElementById("history-list");
+    const SETS = {
+        b: { words: "Words", menu: "Menu", icons: "New Icons" },
+        g: { plain: "Gray", white: "White", words: "Words", hour: "Hour" },
+    };
+    const known = new Set([...list.querySelectorAll(".history-well")].map((w) => w.dataset.for));
+
+    // --- rows: short times, the landing motion, the menu's button ---
+    const closeMenu = () => { document.querySelector(".menu")?.remove(); document.querySelector(".more-btn[aria-expanded=true]")?.setAttribute("aria-expanded", "false"); };
+    const openMenu = (li, btn) => {
+        const was = btn.getAttribute("aria-expanded") === "true";
+        closeMenu();
+        if (was) return;
+        const q = (s) => li.querySelector(s);
+        const item = (text, target, bad) => {
+            const el = document.createElement("button");
+            el.type = "button";
+            el.textContent = text;
+            if (bad) el.className = "bad";
+            el.addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); target.click(); });
+            return el;
+        };
+        const menu = document.createElement("div");
+        menu.className = "menu";
+        const covered = q(".history-cover");
+        menu.append(item("Copy Link", q(".history-copy")));
+        if (q(".history-well-copy")) menu.append(item("Copy Contents", q(".history-well-copy")));
+        if (covered) menu.append(item("Reveal Contents", covered));
+        else if (q(".history-eye")) menu.append(item("Conceal Contents", q(".history-eye")));
+        menu.append(item("Preview", q(".history-show")), document.createElement("hr"), item("Remove\u2026", q(".history-remove"), true));
+        btn.setAttribute("aria-expanded", "true");
+        q(".history-well").append(menu);
+        if (menu.getBoundingClientRect().right > innerWidth - 8) menu.classList.add("flip");
+        menu.querySelector("button").focus({ preventScroll: true });
+    };
+    document.addEventListener("click", (e) => { if (!e.target.closest(".menu, .more-btn")) closeMenu(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+    const dress = () => {
+        for (const li of list.querySelectorAll(".history-item.live")) {
+            const t = li.querySelector(".countdown");
+            delete t.dataset.phrase;
+            t.dataset.compact = "1";
+            const well = li.querySelector(".history-well");
+            if (!well.querySelector(".more-btn")) {
+                const more = document.createElement("button");
+                more.type = "button";
+                more.className = "more-btn";
+                more.textContent = "\u2022\u2022\u2022";
+                more.style.fontSize = "8px";
+                more.setAttribute("aria-label", "More");
+                more.setAttribute("aria-expanded", "false");
+                more.addEventListener("click", () => openMenu(li, more));
+                well.append(more);
+            }
+            if (!known.has(well.dataset.for)) { li.classList.add("fresh"); known.add(well.dataset.for); }
+        }
+        document.dispatchEvent(new Event("visibilitychange")); // app.js rewrites the times
+    };
+    new MutationObserver(dress).observe(list, { childList: true });
+
+    // --- backgrounds ---
+    // Link names from the real wordlist, set as they are written: one, two or
+    // three words, the case alternating.
+    const WORDS = ["cactus", "oasis", "planet", "globe", "guitar", "daisy", "butter", "lemon", "fossil", "cocoa", "waffle", "ember", "bonnet", "panda", "otter", "olive", "napkin", "drum", "igloo", "ticket", "anchor", "zebra", "raven", "castle", "pencil", "silver", "violin", "acorn", "stone", "onion", "carpet", "orange", "pond", "raft", "brick", "apron", "saddle", "candle", "velvet", "radish", "falcon", "camera", "potato", "fox", "ocean", "tiger", "crayon", "lilac", "bridge", "honey", "cedar", "mural", "arch", "copper", "apple", "sugar", "peanut", "hazel", "broom", "door", "pebble", "mosaic", "canyon", "piano", "tulip", "chalk", "garden", "cotton", "moon", "island", "lagoon", "barn", "magnet", "paper", "canoe", "yogurt", "desert", "garlic", "paddle", "ginger", "clover", "spruce", "ivory", "harbor", "cabin", "mango", "robin", "shell", "bamboo", "squash", "window", "donkey", "walrus", "marble", "winter", "ribbon", "beach", "bubble", "nectar", "rabbit", "cloud", "river", "scarf", "jacket", "willow", "fiddle", "cherry", "summer", "jungle", "atlas"];
+    const wall = document.getElementById("wall");
+    const paintWords = () => {
+        wall.replaceChildren();
+        let k = 0;
+        for (let row = 0; row < 24; row++) {
+            const p = document.createElement("p");
+            p.style.marginLeft = `${-(row * 137) % 420}px`;
+            for (let n = 0; n < 9; n++) {
+                const size = [1, 2, 1, 3, 2][(row * 3 + n) % 5];
+                let name = "";
+                for (let w = 0; w < size; w++) { const word = WORDS[k++ % WORDS.length]; name += w % 2 ? word.toUpperCase() : word; }
+                const el = document.createElement((row * 9 + n) % 11 === 4 ? "b" : "span");
+                el.textContent = name;
+                p.append(el, "  ");
+            }
+            wall.append(p);
+        }
+    };
+    // One flat color that follows the clock: [hour, light, dark] as OKLCH.
+    const HOURS = [
+        [0, [0.905, 0.024, 275], [0.17, 0.03, 275]], [5, [0.915, 0.026, 300], [0.19, 0.032, 300]],
+        [7, [0.935, 0.034, 50], [0.215, 0.028, 40]], [10, [0.95, 0.026, 95], [0.22, 0.02, 95]],
+        [13, [0.945, 0.022, 200], [0.21, 0.022, 210]], [17, [0.935, 0.032, 85], [0.215, 0.026, 70]],
+        [20, [0.915, 0.026, 25], [0.2, 0.022, 15]], [22, [0.905, 0.03, 310], [0.18, 0.034, 310]], [24, [0.905, 0.024, 275], [0.17, 0.03, 275]],
+    ];
+    const paintHour = (h) => {
+        const i = HOURS.findIndex((x) => x[0] > h);
+        const [a, b] = [HOURS[i - 1], HOURS[i]];
+        const f = (h - a[0]) / (b[0] - a[0]);
+        // Mixed as a, b coordinates, so the hue never sweeps through others.
+        const mix = (m) => {
+            const ab = ([, c, d]) => [c * Math.cos(d * Math.PI / 180), c * Math.sin(d * Math.PI / 180)];
+            const [p, q] = [ab(a[m]), ab(b[m])];
+            const l = a[m][0] + (b[m][0] - a[m][0]) * f;
+            return `oklab(${l.toFixed(4)} ${(p[0] + (q[0] - p[0]) * f).toFixed(4)} ${(p[1] + (q[1] - p[1]) * f).toFixed(4)})`;
+        };
+        root.style.setProperty("--hour", `light-dark(${mix(1)}, ${mix(2)})`);
+        root.style.colorScheme = "light dark";
+        document.getElementById("hour-out").textContent = `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.round((h % 1) * 60)).padStart(2, "0")}`;
+    };
+
+    // --- the switcher ---
+    const set = (k, v) => {
+        root.dataset[k] = v;
+        document.getElementById(`${k}-${v}`).checked = true;
+        if (k === "g") {
+            wall.replaceChildren();
+            if (v === "words") paintWords();
+            document.getElementById("hour-row").hidden = v !== "hour";
+        } else closeMenu();
+    };
+    for (const [k, opts] of Object.entries(SETS)) {
+        const box = document.getElementById(`pick-${k}`);
+        box.insertAdjacentHTML("beforeend", Object.entries(opts).map(([v, n]) => `<input type="radio" name="${k}" id="${k}-${v}" value="${v}"><label for="${k}-${v}">${n}</label>`).join(""));
+        box.addEventListener("change", (e) => {
+            set(k, e.target.value);
+            try { history.replaceState(null, "", `#${root.dataset.b}-${root.dataset.g}`); } catch { /* file */ }
+        });
+    }
+    const slider = document.getElementById("hour");
+    const now = new Date();
+    slider.value = String(now.getHours() + Math.floor(now.getMinutes() / 15) / 4);
+    slider.addEventListener("input", () => paintHour(Number(slider.value)));
+    paintHour(Number(slider.value));
+    document.getElementById("link-qr").addEventListener("error", (e) => { e.target.hidden = true; });
+    const START = ["menu", "words"]; // default
+    const fromHash = () => {
+        const [b, g] = location.hash.slice(1).split("-");
+        set("b", SETS.b[b] ? b : root.dataset.b ?? START[0]);
+        set("g", SETS.g[g] ? g : root.dataset.g ?? START[1]);
+    };
+    addEventListener("hashchange", fromHash);
+    fromHash();
+    dress();
+}
+</script>
+</body></html>
