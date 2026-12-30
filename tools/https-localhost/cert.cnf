@@ -1,0 +1,14 @@
+# A certificate for localhost and nothing else, which cannot sign others.
+[req]
+prompt = no
+distinguished_name = name
+x509_extensions = extensions
+
+[name]
+CN = localhost
+
+[extensions]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:localhost

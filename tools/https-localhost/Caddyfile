@@ -1,0 +1,25 @@
+# HTTPS in front of a YuioLink server on this machine. Started by run.bash,
+# which sets YUIOLINK_HTTPS_STATE and makes the certificate.
+{
+	admin off
+	persist_config off
+	auto_https off
+	log default {
+		level WARN
+	}
+	storage file_system "{$YUIOLINK_HTTPS_STATE}/caddy"
+	servers {
+		protocols h1 h2
+	}
+}
+
+https://localhost:8443 {
+	bind 127.0.0.1 ::1
+	tls "{$YUIOLINK_HTTPS_STATE}/cert.pem" "{$YUIOLINK_HTTPS_STATE}/key.pem"
+
+	# A server being restarted is waited for, not reported as an error.
+	reverse_proxy 127.0.0.1:8080 {
+		lb_try_duration 30s
+		lb_try_interval 250ms
+	}
+}

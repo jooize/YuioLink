@@ -55,6 +55,16 @@ nix develop --command cargo test --workspace   # test
 nix develop --command cargo run -p yuiolink-server   # http://127.0.0.1:8080/
 ```
 
+For HTTPS on your own machine, leave this running beside the server, and start the
+server with `YUIOLINK_BASE_URL=https://localhost:8443`:
+
+```sh
+nix develop .#https --command tools/https-localhost/run.bash   # https://localhost:8443/
+```
+
+It makes a certificate for `localhost` alone. Nothing is told to trust it, so your
+browser warns until you choose to go on. The server can restart behind it.
+
 Configuration is environment variables (see `server/src/config.rs`):
 `YUIOLINK_BIND`, `YUIOLINK_BASE_URL`, `YUIOLINK_DB`, `YUIOLINK_SECRET`,
 `YUIOLINK_MAX_TTL_SECS`, `YUIOLINK_REAP_SECS`, and for files

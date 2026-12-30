@@ -34,6 +34,12 @@ To try it on your own machine, with no proxy in front:
 YUIOLINK_UPLOAD_IPS=127.0.0.1 YUIOLINK_TRUSTED_PROXIES= yuiolink-server
 ```
 
+Behind `tools/https-localhost/run.bash`, which is a proxy on your own machine:
+
+```sh
+YUIOLINK_UPLOAD_IPS="127.0.0.1 ::1" YUIOLINK_BASE_URL=https://localhost:8443 yuiolink-server
+```
+
 ### An invite
 
 ```sh

@@ -81,6 +81,11 @@
             pkgs.cargo-deny
           ];
         };
+
+        # `nix develop .#https` -> what tools/https-localhost/run.bash needs.
+        devShells.https = pkgs.mkShellNoCC {
+          buildInputs = [ pkgs.caddy pkgs.openssl ];
+        };
       }
     );
 }
