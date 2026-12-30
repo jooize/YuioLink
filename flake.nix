@@ -69,6 +69,9 @@
           buildInputs = [ pkgs.sqlite ];
         };
 
+        # What tools/photo-reader/build.bash commits as server/static/photo.js.
+        packages.photo-reader = pkgs.callPackage ./tools/photo-reader { };
+
         # `nix develop` -> dev shell with the Rust toolchain + native deps.
         devShells.default = pkgs.mkShell {
           buildInputs = [

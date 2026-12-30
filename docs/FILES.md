@@ -129,7 +129,8 @@ PNG or WebP, alone, so that it is still there once the picture is saved.
 
 The rule behind both: what a sender cannot see is taken out, and what they have
 seen may stay. So the form reads a photo's own caption and place in the browser
-(`readDetails` in app.js) and shows them. The caption stands in its field to be
+(`readDetails` in app.js, with [ExifReader](https://github.com/mattiasw/ExifReader))
+and shows them. The caption stands in its field to be
 changed or removed. The place is off until it is turned on, since a photo from a
 computer can carry one nobody chose to share. Without script neither is read, and
 only the caption can be given.

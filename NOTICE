@@ -61,6 +61,22 @@ of them.
   Full terms: server/assets/crates/LICENSE.txt
 
 
+ExifReader and xmldom
+---------------------
+
+server/static/photo.js, sent to a browser that shares a photo, is built from
+ExifReader, which reads the photo's caption and place, and xmldom, which parses
+XML for it. Neither is modified. tools/photo-reader pins both, and builds the
+file from their npm releases, which are also where their source is.
+
+  ExifReader: (c) 2011-2026 Mattias Wallander, Mozilla Public License 2.0
+  xmldom:     MIT License
+
+  Full terms: server/assets/photo/LICENSE.txt
+  Source:     https://registry.npmjs.org/exifreader/-/exifreader-4.60.1.tgz
+              https://registry.npmjs.org/@xmldom/xmldom/-/xmldom-0.9.12.tgz
+
+
 DejaVu fonts
 ------------
 

@@ -57,6 +57,11 @@ jobs:
       - name: Refuse a stale crate license file
         run: nix develop --command tools/crate-licenses/build.bash --check
 
+      # server/static/photo.js and its license texts are built from pinned
+      # sources, so they must be what those sources give.
+      - name: Refuse a stale photo reader
+        run: tools/photo-reader/build.bash --check
+
       # deny.toml: known advisories, licenses outside the list, crates from
       # anywhere but crates.io.
       - name: Check dependencies against deny.toml

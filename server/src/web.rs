@@ -100,6 +100,7 @@ pub fn router(state: AppState) -> Router {
         .route("/static/app.js", get(app_js))
         .route("/static/text.js", get(text_js))
         .route("/static/preview.js", get(preview_js))
+        .route("/static/photo.js", get(photo_js))
         .route("/static/variations.json", get(variations_json))
         .route("/static/joining.json", get(joining_json))
         .route("/wordlist.txt", get(wordlist_txt))
@@ -1912,6 +1913,8 @@ static_asset!(app_css, "app.css", "text/css; charset=utf-8");
 static_asset!(app_js, "app.js", "text/javascript; charset=utf-8");
 static_asset!(text_js, "text.js", "text/javascript; charset=utf-8");
 static_asset!(preview_js, "preview.js", "text/javascript; charset=utf-8");
+// Built by tools/photo-reader; app.js loads it with the first photo chosen.
+static_asset!(photo_js, "photo.js", "text/javascript; charset=utf-8");
 
 /// `GET /static/variations.json`: the registered variation sequences outside
 /// the emoji list (`variation::client_table`), which app.js fetches only when

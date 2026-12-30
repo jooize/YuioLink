@@ -3350,67 +3350,28 @@
         // What a photo says of itself that its sender may want to pass on: a caption
         // (written on the phone, say) and where it was taken. The server takes both
         // out unseen, so they are read here and sent again beside the file, once
-        // they have been shown. The same few blocks are in every kind of image, so
-        // they are searched for, not reached through each kind's own structure.
+        // they have been shown. ExifReader finds them; it comes with the first photo.
+        let photoReader = null;
         const readDetails = async (file) => {
-            const bytes = new Uint8Array(await file.arrayBuffer());
-            // One character for each byte, so a place in the one is the same in the other.
-            const text = new TextDecoder("latin1").decode(bytes);
-            const utf8 = (from, to) => {
-                const part = bytes.subarray(from, to);
-                try { return new TextDecoder("utf-8", { fatal: true }).decode(part); } catch { return new TextDecoder("latin1").decode(part); }
-            };
+            photoReader ??= import(fileInput.dataset.reader).catch((e) => { photoReader = null; throw e; });
+            const tags = await (await photoReader).read(file);
             const found = { caption: "", location: "" };
 
-            // XMP, where a caption is in full, then IPTC.
-            const xmp = /<dc:description>\s*<rdf:Alt>\s*<rdf:li[^>]*>/.exec(text);
-            if (xmp) {
-                const from = xmp.index + xmp[0].length;
-                found.caption = utf8(from, text.indexOf("<", from))
-                    .replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(lt|gt|quot|apos|amp));/gi, (all, hex, dec, name) => {
-                        if (name) return { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" }[name.toLowerCase()];
-                        const n = hex ? Number.parseInt(hex, 16) : Number(dec);
-                        return n <= 0x10ffff ? String.fromCodePoint(n) : all;
-                    });
-            }
-            const iptc = text.indexOf("8BIM\x04\x04");
-            const line = found.caption.trim() || iptc < 0 ? -1 : text.indexOf("\x1c\x02\x78", iptc);
-            if (line > 0 && line - iptc < 65000) {
-                found.caption = utf8(line + 5, line + 5 + bytes[line + 3] * 256 + bytes[line + 4]);
-            }
+            // XMP, where a caption is in full and may be in several languages,
+            // then IPTC, then Exif.
+            const xmp = tags.xmp?.description?.value;
+            const said = Array.isArray(xmp) ? (xmp.find((one) => one.attributes?.lang === "x-default") ?? xmp[0])?.value : xmp;
+            const exif = tags.exif?.ImageDescription?.description;
+            found.caption = [
+                said,
+                [tags.iptc?.["Caption/Abstract"]].flat()[0]?.description,
+                // Many cameras write their own name there: "OLYMPUS DIGITAL CAMERA".
+                /^[A-Z0-9 ._-]*$/.test((exif ?? "").trim()) ? "" : exif,
+            ].find((words) => typeof words === "string" && words.trim()) ?? "";
 
-            // Exif: a directory of numbered entries, led by the order of its bytes.
-            const exif = /(?:Exif\0\0|eXIf|EXIF[^]{4})(?=II\*\0|MM\0\*)/.exec(text);
-            if (exif) try {
-                const start = exif.index + exif[0].length;
-                const little = text[start] === "I";
-                const view = new DataView(bytes.buffer, start);
-                const long = (at) => view.getUint32(at, little);
-                const entries = (at) => new Map(Array.from({ length: view.getUint16(at, little) }, (_, i) => {
-                    const entry = at + 2 + i * 12;
-                    return [view.getUint16(entry, little), { count: long(entry + 4), at: entry + 8 }];
-                }));
-                const main = entries(long(4));
-                const said = main.get(0x010e);
-                if (!found.caption.trim() && said) {
-                    const from = start + (said.count > 4 ? long(said.at) : said.at);
-                    const words = utf8(from, from + said.count).replace(/\0[^]*$/, "");
-                    // Many cameras write their own name there: "OLYMPUS DIGITAL CAMERA".
-                    if (!/^[A-Z0-9 ._-]*$/.test(words.trim())) found.caption = words;
-                }
-                const gps = main.has(0x8825) && entries(long(main.get(0x8825).at));
-                if (gps && [1, 2, 3, 4].every((tag) => gps.has(tag))) {
-                    const degrees = (tag, minus) => {
-                        const at = long(gps.get(tag).at);
-                        const [d, m, s] = [0, 8, 16].map((n) => long(at + n) / (long(at + n + 4) || 1));
-                        const all = d + m / 60 + s / 3600;
-                        return String.fromCharCode(view.getUint8(gps.get(tag - 1).at)) === minus ? -all : all;
-                    };
-                    const [north, east] = [degrees(2, "S"), degrees(4, "W")];
-                    // Zero and zero is a camera that did not know.
-                    if (Math.abs(north) <= 90 && Math.abs(east) <= 180 && (north || east)) found.location = `${north.toFixed(5)},${east.toFixed(5)}`;
-                }
-            } catch { /* cut short or spoiled: nothing to pass on */ }
+            // Zero and zero is a camera that did not know.
+            const { Latitude: north, Longitude: east } = tags.gps ?? {};
+            if (Math.abs(north) <= 90 && Math.abs(east) <= 180 && (north || east)) found.location = `${north.toFixed(5)},${east.toFixed(5)}`;
             found.caption = found.caption.replace(/\r\n?/g, "\n").trim().slice(0, CAPTION_MAX);
             return found;
         };

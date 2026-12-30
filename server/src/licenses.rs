@@ -58,6 +58,12 @@ const PARTS: &[Part] = &[
         text: include_str!("../assets/crates/LICENSE.txt"),
     },
     Part {
+        path: "server/assets/photo/LICENSE.txt",
+        id: "photo",
+        title: "ExifReader and xmldom",
+        text: include_str!("../assets/photo/LICENSE.txt"),
+    },
+    Part {
         path: "server/assets/unicode/LICENSE.txt",
         id: "unicode",
         title: "Unicode Data",
@@ -94,7 +100,7 @@ pub fn page() -> Markup {
         (home_chip("/", "Back to YuioLink"))
         h2.help-title.legal-title { "Licenses" }
         p.help-lead {
-            "YuioLink includes fonts, data and Rust crates made by others. Each "
+            "YuioLink includes fonts, data, scripts and Rust crates made by others. Each "
             "is used under its own license, and the full texts follow. The same "
             "texts as one plain file: "
             a href="/license.txt" { "/license.txt" }
@@ -116,7 +122,7 @@ pub fn page() -> Markup {
     document_full(
         "YuioLink — Licenses",
         html! {
-            meta name="description" content="The licenses of the fonts, data and Rust crates YuioLink includes, in full.";
+            meta name="description" content="The licenses of the fonts, data, scripts and Rust crates YuioLink includes, in full.";
         },
         body,
         html! {},
@@ -159,6 +165,7 @@ mod tests {
             "Apache License",
             "Permission is hereby granted",
             "UNICODE LICENSE V3",
+            "Mozilla Public License Version 2.0",
             "Rust crates linked into yuiolink-server",
             "Copyright (c) 2014 Chris Wong",
         ] {

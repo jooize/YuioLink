@@ -43,8 +43,8 @@ fn asset_url(path: &str) -> String {
 
 /// An FNV-1a fingerprint over every embedded static asset, computed once per
 /// process. Not cryptographic — it only has to change when the bytes do. One
-/// combined stamp for all six files keeps every page's references in step;
-/// the files are small enough that over-busting five of them costs nothing.
+/// combined stamp for all seven files keeps every page's references in step;
+/// the files are small enough that over-busting six of them costs nothing.
 fn asset_stamp() -> &'static str {
     static STAMP: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     STAMP.get_or_init(|| {
@@ -54,6 +54,7 @@ fn asset_stamp() -> &'static str {
             include_str!("../static/app.js"),
             include_str!("../static/text.js"),
             include_str!("../static/preview.js"),
+            include_str!("../static/photo.js"),
             crate::variation::client_table(),
             crate::joining::client_table(),
         ] {
@@ -726,6 +727,7 @@ fn file_control(max: u64) -> Markup {
         span.attach {
             input #file type="file" name="file" data-max=(max) data-limit=(limit)
                 data-image-max=(files::IMAGE_MAX)
+                data-reader=(asset_url("/static/photo.js"))
                 data-image-limit=(files::human_size(files::IMAGE_MAX))
                 aria-label={ "File or image to share, up to " (limit) };
             label for="file" title={ "Add a file or image, up to " (limit) } {
