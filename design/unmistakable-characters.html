@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Characters that don't get mixed up</title><style>
+:root{color-scheme:light;
+    --window-width: 480px;
+    --accent: #007aff;
+    --accent-hover: #2b90ff;
+    --accent-press: #0066d6;
+    --accent-text: #0062d8;
+    --name-alt: #0b2f6b;
+    --result-text: #0a7854;
+    --purple-text: #9546bd;
+    --switch-on: #34c759;
+    --switch-on-text: #289945;
+    --switch-off: rgba(120, 120, 128, 0.32);
+    --result: #10b981;
+    --warn: #8a5400;
+    --danger: #d70015;
+    --on-danger: #fff;
+    --forget: #ff9500;
+    --forget-text: #a34a00;
+    --text-kind: #ad5200;
+    --file-kind: #0c6a70;
+    --purple: #af52de;
+    --c-public: #c11574;
+    --c-secret: #14702f;
+    --c-once: #8b2fc9;
+    --c-port: #995c00;
+    --c-host: #0062cc;
+    --c-sub: #416785;
+    --c-path: #197143;
+    --c-key: #6f4fc3;
+    --c-frag: #0b6e6e;
+    --side: oklch(0.865 0.072 275);
+    --sheet: oklch(0.94 0.026 275);
+    --card-bg: oklch(0.965 0.029 275);
+    --sheet-shadow: 0 0 0 0.5px oklch(0.55 0.1 275 / 0.16), 0 0 6px oklch(0.42 0.12 275 / 0.14), 0 0 44px oklch(0.42 0.12 275 / 0.3);
+    --bg-2: #f6f7f9;
+    --text: #1d1d1f;
+    --text-secondary: rgba(60, 60, 67, 0.74);
+    --text-tertiary: rgba(60, 60, 67, 0.58);
+    --card-border: rgba(255, 255, 255, 0.7);
+    --card-highlight: rgba(255, 255, 255, 0.9);
+    --card-shadow: 0 24px 70px -22px rgba(20, 24, 40, 0.42), 0 8px 22px -14px rgba(20, 24, 40, 0.28);
+    --lift: 0 1px 2px rgba(20, 24, 40, 0.07), 0 5px 14px -8px rgba(20, 24, 40, 0.22), inset 0 1px 0 var(--card-highlight);
+    --well: #fff;
+    --stripe-1: 6%;
+    --stripe-2: 13%;
+    --menu-bg: #fff;
+    --composer: #fff;
+    --composer-line: oklch(0.62 0.11 275);
+    --soft: oklch(0.915 0.045 275);
+    --ink-end: #000;
+    --ink-keep: 82%;
+    --time-ink: oklch(0.5 0.15 275);
+    --field-bg: rgba(255, 255, 255, 0.72);
+    --field-border: rgba(0, 0, 0, 0.1);
+    --separator: rgba(0, 0, 0, 0.08);
+    --radius-window: 28px;
+    --radius-control: 12px;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", "Segoe UI", Roboto, system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Monaco, "Cascadia Code", monospace;
+    --hc-solid: #fff;
+    --hc-gray: #6e6e73;}
+html.dark{color-scheme:dark;
+        --accent: #0a84ff;
+        --accent-hover: #3d9bff;
+        --accent-press: #0a6fd6;
+        --accent-text: #48a3ff;
+        --name-alt: #a9c8ff;
+        --result-text: #34d399;
+        --purple-text: #c770f5;
+        --switch-on-text: #34c759;
+        --switch-off: rgba(120, 120, 128, 0.5);
+        --result: #34d399;
+        --warn: #ffd60a;
+        --danger: #ff5d54;
+        --on-danger: #1c0505;
+        --forget: #ff9f0a;
+        --forget-text: #ff9f0a;
+        --text-kind: #ff9f0a;
+        --file-kind: #5ccfd6;
+        --purple: #bf5af2;
+        --c-public: #ff6fb5;
+        --c-secret: #4ade74;
+        --c-once: #e6b5ff;
+        --c-port: #ff9f0a;
+        --c-host: #4da3ff;
+        --c-sub: #7fa8cc;
+        --c-path: #4fbf85;
+        --c-key: #b39ae8;
+        --c-frag: #3fb8b8;
+        --side: oklch(0.33 0.075 275);
+        --sheet: oklch(0.185 0.03 275);
+        --card-bg: oklch(0.3 0.045 275);
+        --sheet-shadow: 0 0 0 0.5px oklch(0.8 0.08 275 / 0.24), 0 0 6px rgba(0, 0, 0, 0.4), 0 0 44px rgba(0, 0, 0, 0.6);
+        --bg-2: #202024;
+        --text: #f5f5f7;
+        --text-secondary: rgba(235, 235, 245, 0.72);
+        --text-tertiary: rgba(235, 235, 245, 0.56);
+        --card-border: rgba(255, 255, 255, 0.1);
+        --card-highlight: rgba(255, 255, 255, 0.09);
+        --card-shadow: 0 28px 80px -24px rgba(0, 0, 0, 0.7), 0 10px 26px -16px rgba(0, 0, 0, 0.6);
+        --lift: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 20px -10px rgba(0, 0, 0, 0.9), inset 0 1px 0 var(--card-highlight);
+        --well: var(--card-bg);
+        --stripe-1: 10%;
+        --stripe-2: 20%;
+        --menu-bg: oklch(0.36 0.045 275);
+        --composer: oklch(0.36 0.045 275);
+        --composer-line: oklch(0.62 0.09 275);
+        --soft: oklch(0.42 0.065 275);
+        --ink-end: #fff;
+        --ink-keep: 58%;
+        --time-ink: oklch(0.8 0.09 275);
+        --field-bg: rgba(255, 255, 255, 0.06);
+        --field-border: rgba(255, 255, 255, 0.12);
+        --separator: rgba(255, 255, 255, 0.1);
+        --hc-solid: #2c2c2e;
+        --hc-gray: #8e8e93;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--sheet);color:var(--text);font:15px/1.45 var(--font);-webkit-font-smoothing:antialiased}
+main{max-width:1120px;margin:0 auto;padding:40px 24px 60px}
+h1{font-size:27px;letter-spacing:-.02em;margin:0 0 8px}h2{font-size:19px;letter-spacing:-.01em;margin:38px 0 4px}
+p{margin:0;max-width:66ch;color:var(--text-secondary)}p b,li b{color:var(--text)}
+.mode{position:fixed;top:14px;right:14px;z-index:5;border:0;border-radius:18px;min-height:36px;padding:0 15px;font:600 13.5px var(--font);color:var(--text);background:var(--soft);cursor:pointer}
+.card{background:var(--card-bg);border:.5px solid var(--card-border);border-radius:24px;box-shadow:var(--lift);padding:18px}
+::selection{background:color-mix(in srgb,var(--accent) 32%,transparent)}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.parts{display:flex;flex-wrap:wrap;gap:0;font:600 clamp(17px,4.4vw,34px)/1.2 var(--font-mono);letter-spacing:-.02em;margin:22px 0 0}
+.parts span{display:grid;align-content:start;gap:8px;padding-top:4px}.parts small{font:500 13px/1.35 var(--font);letter-spacing:0;color:var(--text-secondary);border-top:3px solid var(--k);padding:7px 14px 0 0;margin-right:3px;white-space:pre-line}
+.all{display:grid;grid-template-columns:repeat(auto-fit,minmax(50px,1fr));gap:7px;margin-top:16px}
+.all i{font:600 25px/50px var(--font-mono);text-align:center;border-radius:13px;font-style:normal}
+.in{background:color-mix(in srgb,var(--result) 24%,var(--card-bg));color:var(--text);box-shadow:inset 0 0 0 1.5px var(--result)}
+.no{color:var(--text-tertiary);text-decoration:line-through;text-decoration-thickness:2px;text-decoration-color:var(--danger)}
+.grps{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-top:16px}
+.grp{padding:12px 16px 14px;text-align:center}.big{font-size:52px;line-height:1.25;letter-spacing:.12em;margin-right:-.12em}.cap{font-size:13px;color:var(--text-secondary)}
+.scroll{overflow-x:auto;margin-top:14px}table{border-collapse:collapse;width:100%}th{text-align:left;font-weight:500;font-size:13px;color:var(--text-secondary);padding:6px 16px 6px 0;white-space:nowrap}
+td{font-size:29px;line-height:1.35;padding:4px 26px 4px 0;white-space:nowrap}thead th{font-weight:600;color:var(--text)}@media(max-width:600px){td{font-size:19px;padding-right:12px}th{padding-right:10px}.scroll{padding:14px}}tr+tr{border-top:.5px solid var(--separator)}
+</style></head><body>
+<button class="mode" type="button" onclick="document.documentElement.classList.toggle('dark')">Dark</button>
+<main><h1>Characters that don't get mixed up</h1>
+<p>Each shared file gets a random address. It is built from <b>twelve characters that don't look like any other letter or digit</b>, so it can be read off a screen, a printout or a photo.</p>
+<div class="parts"><span style="--k:var(--text-tertiary)">yuio.link/<small>the site</small></span><span style="--k:var(--accent)">marlin/<small>the link's name:
+a word, used again
+after it expires</small></span><span style="--k:var(--result)">77rjppxk443t<small>random, belongs to this one file:
+twelve picks from twelve characters,
+nine trillion possible addresses</small></span><span style="--k:var(--file-kind)">.png<small>its type</small></span></div>
+<h2>Start with all 36, keep 12</h2><p>Green stays. Everything struck out can be taken for something else, or is a vowel.</p>
+<div class="all"><i class="no">a</i><i class="no">b</i><i class="no">c</i><i class="in">d</i><i class="no">e</i><i class="no">f</i><i class="no">g</i><i class="no">h</i><i class="no">i</i><i class="in">j</i><i class="in">k</i><i class="no">l</i><i class="no">m</i><i class="no">n</i><i class="no">o</i><i class="in">p</i><i class="no">q</i><i class="in">r</i><i class="no">s</i><i class="in">t</i><i class="no">u</i><i class="no">v</i><i class="in">w</i><i class="in">x</i><i class="in">y</i><i class="no">z</i><i class="no">0</i><i class="no">1</i><i class="no">2</i><i class="in">3</i><i class="in">4</i><i class="no">5</i><i class="no">6</i><i class="in">7</i><i class="no">8</i><i class="no">9</i></div>
+<h2>When two look alike, both go</h2><p>Dropping only <b>l</b> isn't enough: someone who sees <b>1</b> could still type <b>l</b>. Each group is drawn in a font that makes it hard to tell apart.</p>
+<div class="grps"><div class="card grp"><div class="big" style="font-family:Rockwell,serif;">1li</div><div class="cap">one, L, I</div></div><div class="card grp"><div class="big" style="font-family:'Plantagenet Cherokee',Georgia,serif;">0o</div><div class="cap">zero, O</div></div><div class="card grp"><div class="big" style="font-family:'Helvetica Neue',sans-serif;font-weight:700;">2z</div><div class="cap">2 and z</div></div><div class="card grp"><div class="big" style="font-family:'Helvetica Neue',sans-serif;font-weight:700;">5s</div><div class="cap">5 and s</div></div><div class="card grp"><div class="big" style="font-family:Impact,sans-serif;">68b</div><div class="cap">6 and 8 and b</div></div><div class="card grp"><div class="big" style="font-family:'Silom',Helvetica,sans-serif;">9gq</div><div class="cap">9 and g and q</div></div><div class="card grp"><div class="big" style="font-family:Georgia,serif;font-style:italic;font-weight:700;">ce</div><div class="cap">c and e</div></div><div class="card grp"><div class="big" style="font-family:'Krungthep',Helvetica,sans-serif;">uv</div><div class="cap">u and v</div></div><div class="card grp"><div class="big" style="font-family:Impact,sans-serif;">hn</div><div class="cap">h and n</div></div><div class="card grp"><div class="big" style="font-family:'Times New Roman',serif;">m rn</div><div class="cap">m, and r beside n</div></div></div>
+<p style="margin-top:16px">Two more went. <b>f</b> looks like <b>t</b> in some fonts, and there <b>t</b> stayed. <b>a</b> went with the other vowels, so an address never spells a word.</p>
+<h2>The same address in seven fonts</h2><p>Left: the new characters. Right: the last version, with Kubernetes' characters. Look for its <b>l</b>, <b>q g</b>, <b>2 z</b> and <b>s</b>.</p>
+<div class="card scroll"><table><thead><tr><th>Font</th><th>New</th><th>Before</th></tr></thead><tbody><tr><th>Times</th><td style="font-family:'Times New Roman',serif;">77rjppxk443t</td><td style="font-family:'Times New Roman',serif;">lkbnq2gzsr7f</td></tr><tr><th>Courier</th><td style="font-family:'Courier New',monospace;">77rjppxk443t</td><td style="font-family:'Courier New',monospace;">lkbnq2gzsr7f</td></tr><tr><th>Helvetica</th><td style="font-family:Helvetica,Arial,sans-serif;">77rjppxk443t</td><td style="font-family:Helvetica,Arial,sans-serif;">lkbnq2gzsr7f</td></tr><tr><th>Georgia Italic</th><td style="font-family:Georgia,serif;font-style:italic;">77rjppxk443t</td><td style="font-family:Georgia,serif;font-style:italic;">lkbnq2gzsr7f</td></tr><tr><th>Rockwell</th><td style="font-family:Rockwell,serif;">77rjppxk443t</td><td style="font-family:Rockwell,serif;">lkbnq2gzsr7f</td></tr><tr><th>Impact</th><td style="font-family:Impact,sans-serif;">77rjppxk443t</td><td style="font-family:Impact,sans-serif;">lkbnq2gzsr7f</td></tr><tr><th>Comic Sans</th><td style="font-family:'Comic Sans MS',cursive;">77rjppxk443t</td><td style="font-family:'Comic Sans MS',cursive;">lkbnq2gzsr7f</td></tr></tbody></table></div>
+</main><script>
+if(matchMedia("(prefers-color-scheme: dark)").matches)document.documentElement.classList.add("dark");
+</script></body></html>
