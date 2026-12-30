@@ -20,6 +20,8 @@ pub const DEFAULT_REAP_SECS: u64 = 60;
 pub const DEFAULT_MAX_FILE_MB: u64 = 250;
 /// Default room for all files together, in percent of what the disk has for them.
 pub const DEFAULT_FILES_PERCENT: u8 = 50;
+/// Default free space files never take, in megabytes.
+pub const DEFAULT_FILES_SPARE_MB: u64 = 5000;
 /// Whose `X-Forwarded-For` is believed: a proxy on this machine.
 pub const DEFAULT_TRUSTED_PROXIES: &str = "127.0.0.0/8 ::1";
 
@@ -48,6 +50,9 @@ pub struct Config {
     /// Room for all of them, in percent of the disk's free space and what they
     /// already take (`YUIOLINK_FILES_PERCENT`).
     pub files_percent: u8,
+    /// Free space they leave whatever that says, in bytes
+    /// (`YUIOLINK_FILES_SPARE_MB`).
+    pub files_spare_bytes: u64,
     /// Who may share files without an invite, and which proxies say who is
     /// asking (`YUIOLINK_UPLOAD_IPS`, `YUIOLINK_TRUSTED_PROXIES`).
     pub networks: Networks,
@@ -126,6 +131,12 @@ impl Config {
                 100,
                 "percent",
             )? as u8,
+            files_spare_bytes: number(
+                "YUIOLINK_FILES_SPARE_MB",
+                DEFAULT_FILES_SPARE_MB,
+                1_000_000,
+                "megabytes",
+            )? * 1_000_000,
             networks: Networks {
                 trusted: networks("YUIOLINK_UPLOAD_IPS", "")?,
                 proxies: networks("YUIOLINK_TRUSTED_PROXIES", DEFAULT_TRUSTED_PROXIES)?,

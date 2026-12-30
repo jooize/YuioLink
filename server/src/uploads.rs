@@ -25,7 +25,9 @@ use crate::access::{MayUpload, Uploader, from_another_site};
 use crate::config::DEFAULT_TTL_SECS;
 use crate::db;
 use crate::error::AppError;
-use crate::files::{self, FileError, Image, Received, Receiving, disposition, human_size};
+use crate::files::{
+    self, FileError, Image, NotShown, Received, Receiving, disposition, human_size,
+};
 use crate::web::{self, AppState, CreateError, CreateResponse, FieldError};
 
 /// All fields but the file, together: a pasted text and some settings. The
@@ -229,6 +231,10 @@ pub struct FileInfo {
     /// may be in it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub details: Option<&'static str>,
+    /// Only on creation, for an image that was to be shown and is a file instead:
+    /// `too_large` or `unreadable`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_shown: Option<NotShown>,
     /// Where its bytes are, and its cleaned copy's: addresses that show this file
     /// or nothing, also after the link's name goes to someone else.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -241,9 +247,9 @@ pub struct FileInfo {
 /// a file's bare address.
 fn segment(id: &str, name: &str) -> String {
     let address = files::address(id);
-    match name.strip_prefix(address) {
+    match name.strip_prefix(&address) {
         Some(ext) if ext.starts_with('.') => name.to_owned(),
-        _ => address.to_owned(),
+        _ => address,
     }
 }
 
@@ -261,6 +267,7 @@ impl FileInfo {
             width: f.pixels.map(|(w, _)| w),
             height: f.pixels.map(|(_, h)| h),
             details: Some(f.details.as_str()),
+            not_shown: f.not_shown,
             path: Some(segment(&f.id, &f.name)),
             clean_path: f.copy.map(|(kind, _)| copy_segment(&f.id, kind)),
         }
@@ -295,6 +302,7 @@ impl FileInfo {
         Some(Self {
             path: Some(format!("/{}/{segment}", d.name)),
             clean_path: copy.map(|c| format!("/{}/{}", d.name, copy_segment(&d.content, c))),
+            not_shown: None,
             // An image's name is its address; only a file keeps its own.
             details: (segment != name).then_some("kept"),
             name,
@@ -735,6 +743,7 @@ mod tests {
             .json();
         assert_eq!(j["file"]["details"], "kept");
         assert_eq!(j["file"]["name"], "cut.jpg");
+        assert_eq!(j["file"]["not_shown"], "unreadable");
         assert!(j["file"].get("image").is_none());
     }
 
@@ -880,6 +889,22 @@ mod tests {
         .await;
         assert_eq!(a.status, StatusCode::OK);
         assert!(a.text().contains("File \u{b7} expires"), "{}", a.text());
+
+        // An image is on the page that made it, by an address that answers.
+        let a = from(
+            &st,
+            TRUSTED,
+            form("/", &[("content", "")], &[("a.png", &fixtures::png(&[]))]),
+        )
+        .await;
+        let html = a.text();
+        let src = html.split("<img src=\"").nth(1).unwrap();
+        let src = src.split('"').next().unwrap();
+        assert_eq!(
+            from(&st, STRANGER, get(src)).await.status,
+            StatusCode::OK,
+            "{src}"
+        );
 
         // The same form with no file chosen: the browser sends an empty part.
         let a = from(

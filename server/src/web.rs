@@ -542,25 +542,28 @@ pub async fn form_create(
         )
         .await
         {
-            Ok(link) => Html(
-                views::result_page(
-                    &views::CreatedLink {
-                        url: &format!("{}{}", state.base_url, link.name),
-                        content: &info.name,
-                        display: None,
-                        cast: None,
-                        kind_label: views::file_kind(info.image.is_some()),
-                        file: Some(&info),
-                        expires_at: &link.expires_at,
-                        max_uses,
-                        secret,
-                        words: link.words,
-                    },
-                    None,
+            Ok(link) => {
+                let info = info.at(&link.name, max_uses);
+                Html(
+                    views::result_page(
+                        &views::CreatedLink {
+                            url: &format!("{}{}", state.base_url, link.name),
+                            content: &info.name,
+                            display: None,
+                            cast: None,
+                            kind_label: views::file_kind(info.image.is_some()),
+                            file: Some(&info),
+                            expires_at: &link.expires_at,
+                            max_uses,
+                            secret,
+                            words: link.words,
+                        },
+                        None,
+                    )
+                    .into_string(),
                 )
-                .into_string(),
-            )
-            .into_response(),
+                .into_response()
+            }
             Err(CreateError::BadRequest(errors)) => form_error(&errors),
             Err(CreateError::Internal) => {
                 AppError::internal("file link not stored").into_response()

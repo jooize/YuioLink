@@ -493,6 +493,12 @@ components:
             Whether the place, time and camera details in it were `removed`,
             may still be there (`kept`, for every file), or were not found
             (`none`). When a link is read, only `kept` is said.
+        not_shown:
+          type: string
+          enum: [too_large, unreadable]
+          description: >-
+            Only on creation, for an image kept as a file because it could not
+            be cleaned: over 32 MB, or not understood.
         path:
           type: string
           description: >-

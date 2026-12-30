@@ -162,6 +162,16 @@ impl Details {
     }
 }
 
+/// Why an image became a file though its sender did not ask for one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotShown {
+    /// Over [`IMAGE_MAX`].
+    TooLarge,
+    /// Broken, or laid out in a way that is not understood.
+    Unreadable,
+}
+
 /// Why a file was not taken.
 #[derive(Debug)]
 pub enum FileError {
@@ -186,7 +196,8 @@ impl From<std::io::Error> for FileError {
 pub enum Room {
     /// This many percent of what the disk has for them: its free space and what
     /// files already take. It shrinks as anything else fills the disk.
-    Percent(u8),
+    /// Never into the last `spare` bytes, though.
+    Percent { percent: u8, spare: u64 },
     #[cfg(test)]
     Bytes(u64),
 }
@@ -218,6 +229,8 @@ pub struct Received {
     /// For an image kept as the file it was sent as: a copy of it cleaned, and
     /// that copy's size.
     pub copy: Option<(Image, u64)>,
+    /// Why an image sent to be shown is a file instead.
+    pub not_shown: Option<NotShown>,
     on_disk: Vec<OnDisk>,
     _arriving: Arriving,
 }
@@ -304,11 +317,11 @@ impl Store {
     /// How many bytes all files may take now, when links hold `kept`.
     fn room(&self, kept: u64) -> std::io::Result<u64> {
         match self.room {
-            Room::Percent(percent) => {
+            Room::Percent { percent, spare } => {
                 let disk = rustix::fs::statvfs(&*self.dir)?;
                 let ours = kept + self.arriving.load(Ordering::Relaxed);
                 let usable = disk.f_bavail.saturating_mul(disk.f_frsize) + ours;
-                Ok(usable / 100 * u64::from(percent))
+                Ok((usable / 100 * u64::from(percent)).min(usable.saturating_sub(spare)))
             }
             #[cfg(test)]
             Room::Bytes(n) => Ok(n),
@@ -427,7 +440,8 @@ impl Receiving {
         tokio::task::spawn_blocking(move || {
             let _turn = turn;
             let from = part.0.as_deref().expect("set until dropped");
-            let image = Image::sniff(&read_head(from)?).filter(|_| size <= IMAGE_MAX);
+            let sniffed = Image::sniff(&read_head(from)?);
+            let image = sniffed.filter(|_| size <= IMAGE_MAX);
             let clean = match image {
                 Some(kind) => {
                     let sent = Bytes::from(std::fs::read(from)?);
@@ -442,6 +456,11 @@ impl Receiving {
                 pixels: None,
                 details: Details::Kept,
                 copy: None,
+                not_shown: match (&clean, sniffed) {
+                    (None, Some(_)) if !original && image.is_none() => Some(NotShown::TooLarge),
+                    (None, Some(_)) if !original => Some(NotShown::Unreadable),
+                    _ => None,
+                },
                 on_disk: vec![OnDisk(Some(path.clone()))],
                 _arriving: arriving,
                 id,
@@ -559,12 +578,27 @@ fn file_of(name: &str) -> &str {
     name.split('.').next().unwrap_or_default()
 }
 
-/// What a file is called in its own address, `/NAME/ADDRESS`: the start of its
-/// id, so random and made once. A link's name goes back to be used again when it
+/// What a file is called in its own address, `/NAME/ADDRESS`: twelve characters
+/// made from its random id. A link's name goes back to be used again when it
 /// expires, and `/NAME` can then lead to something else. An address with this in
-/// it shows this file or nothing, for good.
-pub fn address(id: &str) -> &str {
-    id.get(..12).unwrap_or(id)
+/// it shows this file or nothing.
+///
+/// Nothing is kept to make sure of that, since a list of spent addresses would
+/// outlive the links it is about. Chance does it: 27^12 is 57 bits, so a later
+/// file under the same name has the same address once in 150 million billion.
+///
+/// The characters are the ones Kubernetes ends its names with: no vowels, so no
+/// words, and none of 0, 1 and 3, which look like letters.
+pub fn address(id: &str) -> String {
+    const CHARS: &[u8; 27] = b"bcdfghjklmnpqrstvwxz2456789";
+    let mut n = u128::from_str_radix(id, 16).unwrap_or_default();
+    (0..12)
+        .map(|_| {
+            let c = CHARS[(n % 27) as usize];
+            n /= 27;
+            char::from(c)
+        })
+        .collect()
 }
 
 fn is_id(s: &str) -> bool {
@@ -1045,11 +1079,18 @@ pub mod tests {
     #[test]
     fn room_follows_the_disk() {
         let mut store = test_store(1, 1);
-        store.room = Room::Percent(50);
+        let of = |percent, spare| Room::Percent { percent, spare };
+        store.room = of(50, 0);
         let half = store.room(0).unwrap();
         // What files take already counts as theirs to use.
         let more = store.room(1_000_000_000_000).unwrap();
         assert!(half > 0 && more >= half / 2 + 500_000_000_000);
+        // The spare is never touched: here it is all but a little of the disk,
+        // then more than all of it.
+        store.room = of(100, half);
+        assert!(store.room(0).unwrap() < half * 3 / 2);
+        store.room = of(50, u64::MAX);
+        assert_eq!(store.room(0).unwrap(), 0);
     }
 
     #[test]

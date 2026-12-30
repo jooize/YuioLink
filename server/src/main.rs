@@ -122,7 +122,10 @@ async fn main() -> anyhow::Result<()> {
     let files = files::Store::open(
         &config.files_dir,
         config.max_file_bytes,
-        files::Room::Percent(config.files_percent),
+        files::Room::Percent {
+            percent: config.files_percent,
+            spare: config.files_spare_bytes,
+        },
     )
     .map_err(|e| anyhow::anyhow!("cannot use {}: {e}", config.files_dir.display()))?;
 
