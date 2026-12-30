@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<!-- The front page as served (v0.16.1) with the real app.css and app.js; the concepts are in
+     the last style and script blocks. Creating and deleting are faked. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>Main Bubble</title><script>
+document.documentElement.classList.add("js", "has-history");
+{
+    const M = 60e3, H = 60 * M, D = 24 * H, now = Date.now();
+    const utc = (ms) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+    const url = (sub, reg, ...path) => [["sch", "https"], ["pn", "://"], ...(sub ? [["sub", sub]] : []), ["reg", reg], ...path.flatMap((p) => [["pn", "/"], ["wbr"], ["ps", p]])];
+    const row = (id, name, kind, snippet, ttl, left, more = {}) => ({
+        id, name, kind, snippet, url: `https://yuio.link/${name}`, token: "sample", uses: null, secret: false,
+        chars: snippet.length, lines: snippet.split("\n").length,
+        created: now + left - ttl, expires: utc(now + left), ...more,
+    });
+    // Sample links, newest first. Every reload puts them back.
+    window.SAMPLE = [
+        row("1", "maple", "redirect", "https://www.example.com/articles/2026/liquid-glass", 7 * D, 6.4 * D, { display: url("www.", "example.com", "articles", "2026", "liquid-glass") }),
+        row("2", "tulipRIVER", "text", "Oat milk\nTwo lemons\nThe good bread from the corner place", 1 * D, 19.5 * H),
+        row("3", "coralDESKviolinMOTH", "text", "Door code 4711\nWifi: sample-password\nAlarm: 0000", 7 * D, 2.6 * D, { secret: true }),
+        row("4", "pebble", "text", "Meet at platform 9, not 7", 10 * M, 4.4 * M),
+        row("5", "lanternOAKsaddleFIG", "redirect", "https://docs.example.org/q3/plan", 7 * D, 4.8 * D, { uses: 1, secret: true, display: url("docs.", "example.org", "q3", "plan") }),
+        row("6", "biscuit", "redirect", "https://example.net/tickets", 1 * H, -20 * M),
+    ].sort((a, b) => b.created - a.created);
+    try {
+        localStorage.setItem("yuiolink:history:persist", "1");
+        localStorage.setItem("yuiolink:history:open", "1");
+        localStorage.setItem("yuiolink:history", JSON.stringify(window.SAMPLE));
+    } catch { /* blocked: the page opens without rows */ }
+    // No server behind a file: creating and deleting answer from here.
+    const names = ["walnut", "harborKITE", "ginger", "velvetPOND", "acorn"];
+    let k = 0;
+    window.fetch = async (_url, opt = {}) => {
+        const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
+        if (opt.method === "DELETE") return new Response(null, { status: 204 });
+        if (opt.method !== "POST") return json({});
+        const q = JSON.parse(opt.body);
+        const name = q.secret || q.max_uses ? `meadowINKfalconRYE${k++ || ""}` : names[k++ % names.length] + (k > names.length ? k : "");
+        return json({ url: `https://yuio.link/${name}`, name, words: 1, expires_at: utc(Date.now() + q.ttl_seconds * 1000), creator_token: "sample" }, 201);
+    };
+}
+</script><script>document.documentElement.classList.add('js');try{if(localStorage.getItem('yuiolink:history:persist')==='1'){var d=document.documentElement;var w=Number(localStorage.getItem('yuiolink:window-width'));if(w>480)d.style.setProperty('--window-width-user',Math.min(720,Math.round(w))+'px');var s=JSON.parse(localStorage.getItem('yuiolink:history')||'[]');var n=Array.isArray(s)?s.filter(function(e){return e&&e.tombstone!=='cleared'}).length:0;var c=Array.isArray(s)?s.filter(function(e){return e&&e.tombstone!=='cleared'&&!e.tombstone}).length:0;var x=0;if(Array.isArray(s))s.forEach(function(e){if(e&&!e.tombstone&&e.kind==='text'&&typeof e.snippet==='string'&&!(e.expires&&new Date(e.expires)<=Date.now())&&!(e.cover!=null?e.cover:(e.secret||e.uses===1))){var k=e.snippet.split('\n').length,m=Math.min(10,k);x+=(m-1)*19+(k>10?23:0)}});if(n){d.classList.add('has-history');d.style.setProperty('--history-rows',n);d.style.setProperty('--history-live',c);d.style.setProperty('--history-extra',x);if(localStorage.getItem('yuiolink:history:open')==='0')d.classList.add('history-collapsed')}}}catch(e){}</script><link rel="stylesheet" href="../server/static/app.css"><meta name="description" content="Redirects and text snippets that always expire — never permanent, and every link shows where it leads before you go."><meta name="yuiolink-schemes" content="http https mailto tel sms ftp ftps magnet spotify xmpp irc ircs matrix"><meta name="yuiolink-chars" content="{&quot;emojiBases&quot;:[35,42,48,49,50,51,52,53,54,55,56,57,169,174,8252,8265,8482,8505,8596,8597,8598,8599,8600,8601,8617,8618,8986,8987,9000,9167,9193,9194,9195,9196,9197,9198,9199,9200,9201,9202,9203,9208,9209,9210,9410,9642,9643,9654,9664,9723,9724,9725,9726,9728,9729,9730,9731,9732,9742,9745,9748,9749,9752,9757,9760,9762,9763,9766,9770,9774,9775,9784,9785,9786,9792,9794,9800,9801,9802,9803,9804,9805,9806,9807,9808,9809,9810,9811,9823,9824,9827,9829,9830,9832,9851,9854,9855,9874,9875,9876,9877,9878,9879,9881,9883,9884,9888,9889,9895,9898,9899,9904,9905,9917,9918,9924,9925,9928,9934,9935,9937,9939,9940,9961,9962,9968,9969,9970,9971,9972,9973,9975,9976,9977,9978,9981,9986,9989,9992,9993,9994,9995,9996,9997,9999,10002,10004,10006,10013,10017,10024,10035,10036,10052,10055,10060,10062,10067,10068,10069,10071,10083,10084,10133,10134,10135,10145,10160,10175,10548,10549,11013,11014,11015,11035,11036,11088,11093,12336,12349,12951,12953,126980,127344,127345,127358,127359,127490,127514,127535,127543,127757,127758,127759,127765,127772,127777,127780,127781,127782,127783,127784,127785,127786,127787,127788,127798,127864,127869,127891,127894,127895,127897,127898,127899,127902,127903,127911,127916,127917,127918,127938,127940,127942,127946,127947,127948,127949,127950,127956,127957,127958,127959,127960,127961,127962,127963,127964,127965,127966,127967,127968,127981,127987,127989,127991,128008,128021,128031,128038,128063,128065,128066,128070,128071,128072,128073,128077,128078,128083,128106,128125,128163,128176,128179,128187,128191,128203,128218,128223,128228,128229,128230,128234,128235,128236,128237,128247,128249,128250,128251,128253,128264,128269,128274,128275,128329,128330,128336,128337,128338,128339,128340,128341,128342,128343,128344,128345,128346,128347,128348,128349,128350,128351,128352,128353,128354,128355,128356,128357,128358,128359,128367,128368,128371,128372,128373,128374,128375,128376,128377,128391,128394,128395,128396,128397,128400,128421,128424,128433,128434,128444,128450,128451,128452,128465,128466,128467,128476,128477,128478,128481,128483,128488,128495,128499,128506,128528,128647,128653,128657,128660,128664,128685,128690,128697,128698,128700,128715,128717,128718,128719,128736,128737,128738,128739,128740,128741,128745,128752,128755],&quot;hidden&quot;:[[0,31],[127,160],[173,173],[847,847],[1564,1564],[4447,4448],[6068,6069],[6155,6159],[8192,8207],[8232,8239],[8287,8303],[12288,12288],[12644,12644],[65024,65039],[65279,65279],[65440,65440],[65529,65531],[917504,917631],[917760,917999]],&quot;hostDrops&quot;:[[9,10],[13,13],[173,173],[847,847],[4447,4448],[6068,6069],[6155,6159],[8203,8203],[8288,8292],[8298,8303],[12644,12644],[65024,65039],[65279,65279],[65440,65440],[917760,917999]],&quot;joining&quot;:&quot;/static/joining.json?v=0.16.1-eaadd3c6a6e50297&quot;,&quot;meanings&quot;:[[&quot;Many programs stop reading at it, so the text after it can vanish&quot;,[[0,0]]],[&quot;It is a control code with no visible form&quot;,[[1,12],[14,31],[127,159]]],[&quot;In a terminal it returns to the start of the line, so the text after it can print over the text before it&quot;,[[13,13]]],[&quot;It looks like a space but is a different character&quot;,[[160,160],[8192,8202],[8239,8239],[8287,8287],[12288,12288]]],[&quot;It shows only where a line happens to break&quot;,[[173,173]]],[&quot;It draws nothing, so two texts that look the same can differ&quot;,[[847,847],[4447,4448],[6068,6069],[6155,6159],[8203,8205],[8288,8293],[8298,8303],[12644,12644],[65279,65279],[65440,65440],[65529,65531]]],[&quot;It changes the direction of the text around it, so the order you see can differ from the order stored&quot;,[[1564,1564],[8206,8207],[8234,8238],[8294,8297]]],[&quot;Some programs break the line here and others do not&quot;,[[8232,8233]]],[&quot;It changes how the character before it is drawn, and a run of them can carry hidden data&quot;,[[65024,65039],[917760,917999]]],[&quot;It is a tag character: it draws nothing, and a run of them can spell hidden text&quot;,[[917504,917631]]]],&quot;names&quot;:{&quot;0&quot;:[&quot;NUL&quot;,&quot;null&quot;],&quot;1&quot;:[&quot;SOH&quot;,&quot;start of heading&quot;],&quot;10&quot;:[&quot;LF&quot;,&quot;line feed&quot;],&quot;11&quot;:[&quot;VT&quot;,&quot;line tabulation&quot;],&quot;12&quot;:[&quot;FF&quot;,&quot;form feed&quot;],&quot;12288&quot;:[&quot;IDSP&quot;,&quot;ideographic space&quot;],&quot;12644&quot;:[&quot;HF&quot;,&quot;Hangul filler&quot;],&quot;127&quot;:[&quot;DEL&quot;,&quot;delete&quot;],&quot;128&quot;:[&quot;PAD&quot;,&quot;padding character&quot;],&quot;129&quot;:[&quot;HOP&quot;,&quot;high octet preset&quot;],&quot;13&quot;:[&quot;CR&quot;,&quot;carriage return&quot;],&quot;130&quot;:[&quot;BPH&quot;,&quot;break permitted here&quot;],&quot;131&quot;:[&quot;NBH&quot;,&quot;no break here&quot;],&quot;132&quot;:[&quot;IND&quot;,&quot;index&quot;],&quot;133&quot;:[&quot;NEL&quot;,&quot;next line&quot;],&quot;134&quot;:[&quot;SSA&quot;,&quot;start of selected area&quot;],&quot;135&quot;:[&quot;ESA&quot;,&quot;end of selected area&quot;],&quot;136&quot;:[&quot;HTS&quot;,&quot;character tabulation set&quot;],&quot;137&quot;:[&quot;HTJ&quot;,&quot;character tabulation with justification&quot;],&quot;138&quot;:[&quot;VTS&quot;,&quot;line tabulation set&quot;],&quot;139&quot;:[&quot;PLD&quot;,&quot;partial line forward&quot;],&quot;14&quot;:[&quot;SO&quot;,&quot;shift out&quot;],&quot;140&quot;:[&quot;PLU&quot;,&quot;partial line backward&quot;],&quot;141&quot;:[&quot;RI&quot;,&quot;reverse line feed&quot;],&quot;142&quot;:[&quot;SS2&quot;,&quot;single shift two&quot;],&quot;143&quot;:[&quot;SS3&quot;,&quot;single shift three&quot;],&quot;144&quot;:[&quot;DCS&quot;,&quot;device control string&quot;],&quot;145&quot;:[&quot;PU1&quot;,&quot;private use one&quot;],&quot;146&quot;:[&quot;PU2&quot;,&quot;private use two&quot;],&quot;147&quot;:[&quot;STS&quot;,&quot;set transmit state&quot;],&quot;148&quot;:[&quot;CCH&quot;,&quot;cancel character&quot;],&quot;149&quot;:[&quot;MW&quot;,&quot;message waiting&quot;],&quot;15&quot;:[&quot;SI&quot;,&quot;shift in&quot;],&quot;150&quot;:[&quot;SPA&quot;,&quot;start of guarded area&quot;],&quot;151&quot;:[&quot;EPA&quot;,&quot;end of guarded area&quot;],&quot;152&quot;:[&quot;SOS&quot;,&quot;start of string&quot;],&quot;153&quot;:[&quot;SGC&quot;,&quot;single graphic character introducer&quot;],&quot;154&quot;:[&quot;SCI&quot;,&quot;single character introducer&quot;],&quot;155&quot;:[&quot;CSI&quot;,&quot;control sequence introducer&quot;],&quot;156&quot;:[&quot;ST&quot;,&quot;string terminator&quot;],&quot;1564&quot;:[&quot;ALM&quot;,&quot;Arabic letter mark&quot;],&quot;157&quot;:[&quot;OSC&quot;,&quot;operating system command&quot;],&quot;158&quot;:[&quot;PM&quot;,&quot;privacy message&quot;],&quot;159&quot;:[&quot;APC&quot;,&quot;application program command&quot;],&quot;16&quot;:[&quot;DLE&quot;,&quot;data link escape&quot;],&quot;160&quot;:[&quot;NBSP&quot;,&quot;no-break space&quot;],&quot;17&quot;:[&quot;DC1&quot;,&quot;device control one&quot;],&quot;173&quot;:[&quot;SHY&quot;,&quot;soft hyphen&quot;],&quot;18&quot;:[&quot;DC2&quot;,&quot;device control two&quot;],&quot;19&quot;:[&quot;DC3&quot;,&quot;device control three&quot;],&quot;2&quot;:[&quot;STX&quot;,&quot;start of text&quot;],&quot;20&quot;:[&quot;DC4&quot;,&quot;device control four&quot;],&quot;21&quot;:[&quot;NAK&quot;,&quot;negative acknowledge&quot;],&quot;22&quot;:[&quot;SYN&quot;,&quot;synchronous idle&quot;],&quot;23&quot;:[&quot;ETB&quot;,&quot;end of transmission block&quot;],&quot;24&quot;:[&quot;CAN&quot;,&quot;cancel&quot;],&quot;25&quot;:[&quot;EOM&quot;,&quot;end of medium&quot;],&quot;26&quot;:[&quot;SUB&quot;,&quot;substitute&quot;],&quot;27&quot;:[&quot;ESC&quot;,&quot;escape character&quot;],&quot;28&quot;:[&quot;FS&quot;,&quot;information separator four&quot;],&quot;29&quot;:[&quot;GS&quot;,&quot;information separator three&quot;],&quot;3&quot;:[&quot;ETX&quot;,&quot;end of text&quot;],&quot;30&quot;:[&quot;RS&quot;,&quot;information separator two&quot;],&quot;31&quot;:[&quot;US&quot;,&quot;information separator one&quot;],&quot;4&quot;:[&quot;EOT&quot;,&quot;end of transmission&quot;],&quot;4447&quot;:[&quot;115F&quot;,&quot;Hangul choseong filler&quot;],&quot;4448&quot;:[&quot;1160&quot;,&quot;Hangul jungseong filler&quot;],&quot;5&quot;:[&quot;ENQ&quot;,&quot;enquiry&quot;],&quot;6&quot;:[&quot;ACK&quot;,&quot;acknowledge&quot;],&quot;6068&quot;:[&quot;17B4&quot;,&quot;Khmer vowel inherent AQ&quot;],&quot;6069&quot;:[&quot;17B5&quot;,&quot;Khmer vowel inherent AA&quot;],&quot;6155&quot;:[&quot;FVS1&quot;,&quot;Mongolian free variation selector one&quot;],&quot;6156&quot;:[&quot;FVS2&quot;,&quot;Mongolian free variation selector two&quot;],&quot;6157&quot;:[&quot;FVS3&quot;,&quot;Mongolian free variation selector three&quot;],&quot;6158&quot;:[&quot;MVS&quot;,&quot;Mongolian vowel separator&quot;],&quot;6159&quot;:[&quot;FVS4&quot;,&quot;Mongolian free variation selector four&quot;],&quot;65279&quot;:[&quot;BOM&quot;,&quot;byte order mark&quot;],&quot;65440&quot;:[&quot;FFA0&quot;,&quot;halfwidth Hangul filler&quot;],&quot;65529&quot;:[&quot;FFF9&quot;,&quot;interlinear annotation anchor&quot;],&quot;65530&quot;:[&quot;FFFA&quot;,&quot;interlinear annotation separator&quot;],&quot;65531&quot;:[&quot;FFFB&quot;,&quot;interlinear annotation terminator&quot;],&quot;7&quot;:[&quot;BEL&quot;,&quot;alert&quot;],&quot;8&quot;:[&quot;BS&quot;,&quot;backspace&quot;],&quot;8192&quot;:[&quot;NQSP&quot;,&quot;en quad&quot;],&quot;8193&quot;:[&quot;MQSP&quot;,&quot;em quad&quot;],&quot;8194&quot;:[&quot;ENSP&quot;,&quot;en space&quot;],&quot;8195&quot;:[&quot;EMSP&quot;,&quot;em space&quot;],&quot;8196&quot;:[&quot;3/MSP&quot;,&quot;three-per-em space&quot;],&quot;8197&quot;:[&quot;4/MSP&quot;,&quot;four-per-em space&quot;],&quot;8198&quot;:[&quot;6/MSP&quot;,&quot;six-per-em space&quot;],&quot;8199&quot;:[&quot;FSP&quot;,&quot;figure space&quot;],&quot;8200&quot;:[&quot;PSP&quot;,&quot;punctuation space&quot;],&quot;8201&quot;:[&quot;THSP&quot;,&quot;thin space&quot;],&quot;8202&quot;:[&quot;HSP&quot;,&quot;hair space&quot;],&quot;8203&quot;:[&quot;ZWSP&quot;,&quot;zero-width space&quot;],&quot;8204&quot;:[&quot;ZWNJ&quot;,&quot;zero-width non-joiner&quot;],&quot;8205&quot;:[&quot;ZWJ&quot;,&quot;zero-width joiner&quot;],&quot;8206&quot;:[&quot;LRM&quot;,&quot;left-to-right mark&quot;],&quot;8207&quot;:[&quot;RLM&quot;,&quot;right-to-left mark&quot;],&quot;8232&quot;:[&quot;LS&quot;,&quot;line separator&quot;],&quot;8233&quot;:[&quot;PS&quot;,&quot;paragraph separator&quot;],&quot;8234&quot;:[&quot;LRE&quot;,&quot;left-to-right embedding&quot;],&quot;8235&quot;:[&quot;RLE&quot;,&quot;right-to-left embedding&quot;],&quot;8236&quot;:[&quot;PDF&quot;,&quot;pop directional formatting&quot;],&quot;8237&quot;:[&quot;LRO&quot;,&quot;left-to-right override&quot;],&quot;8238&quot;:[&quot;RLO&quot;,&quot;right-to-left override&quot;],&quot;8239&quot;:[&quot;NNBSP&quot;,&quot;narrow no-break space&quot;],&quot;8287&quot;:[&quot;MMSP&quot;,&quot;medium mathematical space&quot;],&quot;8288&quot;:[&quot;WJ&quot;,&quot;word joiner&quot;],&quot;8289&quot;:[&quot;2061&quot;,&quot;function application&quot;],&quot;8290&quot;:[&quot;2062&quot;,&quot;invisible times&quot;],&quot;8291&quot;:[&quot;2063&quot;,&quot;invisible separator&quot;],&quot;8292&quot;:[&quot;2064&quot;,&quot;invisible plus&quot;],&quot;8294&quot;:[&quot;LRI&quot;,&quot;left-to-right isolate&quot;],&quot;8295&quot;:[&quot;RLI&quot;,&quot;right-to-left isolate&quot;],&quot;8296&quot;:[&quot;FSI&quot;,&quot;first strong isolate&quot;],&quot;8297&quot;:[&quot;PDI&quot;,&quot;pop directional isolate&quot;],&quot;8298&quot;:[&quot;206A&quot;,&quot;inhibit symmetric swapping&quot;],&quot;8299&quot;:[&quot;206B&quot;,&quot;activate symmetric swapping&quot;],&quot;8300&quot;:[&quot;206C&quot;,&quot;inhibit Arabic form shaping&quot;],&quot;8301&quot;:[&quot;206D&quot;,&quot;activate Arabic form shaping&quot;],&quot;8302&quot;:[&quot;206E&quot;,&quot;national digit shapes&quot;],&quot;8303&quot;:[&quot;206F&quot;,&quot;nominal digit shapes&quot;],&quot;847&quot;:[&quot;CGJ&quot;,&quot;combining grapheme joiner&quot;],&quot;9&quot;:[&quot;TAB&quot;,&quot;tab&quot;],&quot;917505&quot;:[&quot;E0001&quot;,&quot;language tag&quot;],&quot;917631&quot;:[&quot;E007F&quot;,&quot;cancel tag&quot;]},&quot;soft&quot;:[[160,160],[173,173],[8192,8202],[8239,8239],[8287,8287],[12288,12288]],&quot;spelling&quot;:&quot;It sets how the letters beside it join or combine. Persian, Hindi and many other languages write it inside words, and here it sits where that spelling puts it&quot;,&quot;variants&quot;:&quot;/static/variations.json?v=0.16.1-eaadd3c6a6e50297&quot;}"><style>
+/* ---- Shared by every concept, not by "Now" ---- */
+:root {
+    color-scheme: light dark;
+    --surface: light-dark(#fff, oklch(0.36 0.045 275));
+    --line: light-dark(oklch(0.62 0.11 275), oklch(0.62 0.09 275));
+    --hair: light-dark(oklch(0.87 0.035 275), oklch(0.43 0.045 275));
+    --soft: light-dark(oklch(0.915 0.045 275), oklch(0.39 0.06 275));
+    --ink: light-dark(oklch(0.47 0.19 275), oklch(0.56 0.18 275));
+}
+.x:not([hidden]) { display: none; }
+html:not([data-c="now"]) :is(.storage-pill, .storage-warning.at-pill, .type-picker) { display: none; }
+html:not([data-c="now"]) #create-form { margin-top: 22px; position: relative; }
+
+/* The field: a bubble like the ones it makes, in the page's own color. */
+html:not([data-c="now"]) .form-control { padding: 13px 18px; min-height: 50px; border: 1px solid var(--line); border-radius: 22px; background: var(--surface); box-shadow: none; }
+html:not([data-c="now"]) .form-control:focus { box-shadow: 0 0 0 4px color-mix(in srgb, var(--line) 28%, transparent); }
+html:not([data-c="now"]) .form-control:not(:placeholder-shown) { padding-right: 46px; }
+
+/* Clear: a small cross in the field, there only when there is something to clear. */
+html:not([data-c="now"]) #clear { position: absolute; z-index: 3; top: 12px; right: 12px; width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: 50%; background: var(--soft); box-shadow: none; color: var(--text-secondary); font-size: 0; gap: 0; }
+html:not([data-c="now"]) #clear::before { content: ""; width: 10px; height: 10px; background: currentColor; clip-path: polygon(14% 0, 50% 36%, 86% 0, 100% 14%, 64% 50%, 100% 86%, 86% 100%, 50% 64%, 14% 100%, 0 86%, 36% 50%, 0 14%); }
+html:not([data-c="now"]) .mb-box:has(#content:placeholder-shown) #clear { display: none; }
+
+/* ---- The button, three ways ---- */
+html:not([data-c="now"]) #submit { border-radius: 25px; min-height: 50px; background: #0068de; box-shadow: 0 1px 2px rgba(10, 30, 90, 0.18), 0 6px 16px -9px rgba(0, 70, 190, 0.7); }
+html:not([data-c="now"])[data-b="indigo"] #submit { background: var(--ink); box-shadow: 0 1px 2px rgba(30, 20, 90, 0.2), 0 6px 16px -9px rgba(60, 40, 170, 0.7); }
+html:not([data-c="now"])[data-b="tail"] #submit { border-radius: 25px 25px 6px 25px; }
+html:not([data-c="now"]) .split-btn { margin-top: 12px; }
+
+/* ---- A setting as a word you can tap ---- */
+.word { position: relative; display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 11px 0 12px; border: 0; border-radius: 16px; background: var(--soft); color: var(--text); font: 600 14.5px/1 var(--font); white-space: nowrap; cursor: pointer; }
+.word:hover, .word[aria-expanded="true"] { background: color-mix(in srgb, var(--line) 38%, var(--surface)); }
+.word:focus-visible, .choice:focus-visible, .rowhead:focus-visible, .way:focus-visible, .chip input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 2px; }
+.word svg { flex: none; opacity: 0.6; }
+
+/* ---- Its menu ---- */
+.pop { position: absolute; z-index: 9; width: 268px; max-width: calc(100vw - 40px); padding: 6px; border-radius: 18px; background: light-dark(#fff, oklch(0.36 0.045 275)); box-shadow: 0 0 0 0.5px light-dark(rgb(20 24 60 / 0.16), rgb(255 255 255 / 0.16)), 0 14px 40px -12px rgb(20 24 60 / 0.5); }
+.pop.narrow { width: 178px; }
+.choice { display: grid; grid-template-columns: 18px 1fr; align-items: center; column-gap: 8px; width: 100%; padding: 9px 10px; border: 0; border-radius: 12px; background: none; color: var(--text); font: 500 14.5px/1.25 var(--font); text-align: left; cursor: pointer; }
+.choice:hover { background: var(--soft); }
+.choice small { grid-column: 2; margin-top: 2px; font-size: 12.5px; line-height: 1.35; color: var(--text-secondary); }
+.choice svg { color: var(--accent-text); visibility: hidden; }
+.choice[aria-checked="true"] { font-weight: 600; }
+.choice[aria-checked="true"] svg { visibility: visible; }
+.choice small { font-weight: 400; }
+
+/* ---- The one line that says what you get ---- */
+#create-form .say { margin: 9px 0 0; max-width: none; font-size: 12.5px; line-height: 1.4; text-align: center; color: var(--text-secondary); text-wrap: balance; }
+.say a { color: var(--accent-text); }
+
+/* The slider, only once "Other" is chosen (or in its row). */
+html:not([data-c="now"]) #ttl-picker { display: none; }
+html:not([data-c="now"])[data-other] #ttl-picker { display: block; margin-top: 18px; }
+
+/* ---- Tidy: all in view, in two matching rows ---- */
+[data-c="tidy"] .x.tidy { display: block; margin-top: 18px; }
+.chips { display: flex; padding: 3px; border-radius: 20px; background: var(--soft); }
+.chip { flex: 1 1 auto; display: flex; }
+.chip input { position: absolute; opacity: 0; width: 0; height: 0; }
+.chip label { flex: 1; display: grid; place-items: center; min-height: 34px; padding: 0 5px; border-radius: 17px; font-size: 13.5px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.chip input:checked + label { background: light-dark(#fff, oklch(0.52 0.08 275)); font-weight: 600; box-shadow: 0 1px 2px rgb(20 24 60 / 0.16); }
+[data-c="tidy"] #create-form .say { margin: 7px 0 14px; }
+.tidy .when { margin: 7px 0 0; font-size: 12.5px; text-align: center; color: var(--text-secondary); }
+
+/* ---- Sentence ---- */
+[data-c="sentence"] .x.sentence { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 7px; margin-top: 16px; font-size: 14.5px; color: var(--text-secondary); }
+[data-c="sentence"] .x.say { display: block; }
+
+/* ---- List ---- */
+[data-c="list"] .x.list { display: block; margin-top: 14px; border-radius: 20px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; }
+.rowhead { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 46px; padding: 0 16px; border: 0; border-radius: 20px; outline-offset: -3px !important; background: none; color: var(--text); font: 500 14.5px/1.2 var(--font); text-align: left; cursor: pointer; }
+.rowhead b { margin-left: auto; font-weight: 600; }
+.rowhead small { font-size: 12.5px; color: var(--text-secondary); }
+.rowhead svg { opacity: 0.55; transition: transform 0.18s ease; }
+.rowhead[aria-expanded="true"] svg { transform: rotate(180deg); }
+.part + .part { border-top: 1px solid var(--hair); }
+.rowbody { padding: 0 8px 8px; }
+.rowbody[hidden] { display: none; }
+[data-c="list"] .rowbody #ttl-picker { display: block; margin: 0; padding: 0 12px; }
+[data-c="list"] #ttl-picker legend { display: none; }
+[data-c="list"] .ttl-readout { margin-top: 4px; }
+
+/* ---- Composer: the field, its settings and its button are one bubble ---- */
+.mb-bar { display: none; }
+[data-c="composer"] .mb-box { position: relative; border: 1px solid var(--line); border-radius: 26px; background: var(--surface); }
+[data-c="composer"] .mb-box:has(#content:focus) { box-shadow: 0 0 0 4px color-mix(in srgb, var(--line) 28%, transparent); }
+html[data-c="composer"] .form-control, html[data-c="composer"] .form-control:focus { border: 0; background: none; box-shadow: none; min-height: 84px; align-content: start; padding-top: 16px; }
+[data-c="composer"] .mb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 8px 8px; }
+[data-c="composer"] .split-btn { display: none; }
+html[data-c="composer"] #submit { flex: none; margin-left: auto; min-height: 40px; padding: 0 18px; font-size: 0; border-radius: 20px; }
+html[data-c="composer"] #submit::after { content: "Create Link"; font-size: 14.5px; }
+html[data-c="composer"][data-b="tail"] #submit { border-radius: 20px 20px 5px 20px; }
+[data-c="composer"] .word { min-height: 36px; border-radius: 18px; font-size: 13.5px; padding: 0 9px 0 11px; }
+[data-c="composer"] .x.say { display: block; }
+
+/* ---- Three ways: the button is the setting ---- */
+[data-c="ways"] .split-btn { display: block; }
+html[data-c="ways"] #submit { display: flex; flex-direction: column; gap: 1px; width: 100%; min-height: 60px; border-radius: 28px; }
+html[data-c="ways"][data-b="tail"] #submit { border-radius: 28px 28px 6px 28px; }
+html[data-c="ways"] #submit::after { content: "1 to 3 words, not for secrets"; font-size: 12.5px; font-weight: 500; letter-spacing: 0; }
+[data-c="ways"] .x.ways { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.way { min-height: 58px; padding: 8px 6px; border: 1px solid var(--hair); border-radius: 24px; background: var(--surface); color: var(--text); font: 600 15px/1.3 var(--font); cursor: pointer; }
+.way:hover { background: var(--soft); }
+.way small { display: block; font-size: 12.5px; font-weight: 400; color: var(--text-secondary); }
+[data-c="ways"] .x.expiry { display: flex; justify-content: center; align-items: center; gap: 7px; margin-top: 14px; font-size: 14.5px; color: var(--text-secondary); }
+
+/* ---- The options panel of this page ---- */
+.pick { position: fixed; z-index: 20; right: 16px; top: 16px; width: 218px; padding: 0 12px 6px; border-radius: 18px; background: #1d1d1f; color: #f5f5f7; box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.2), 0 12px 34px -10px rgba(0, 0, 0, 0.55); font-size: 13px; }
+.pick:not([open]) { width: auto; padding-bottom: 0; }
+.pick summary { padding: 11px 4px; font-weight: 600; cursor: pointer; }
+.pick fieldset { display: flex; flex-wrap: wrap; gap: 2px; margin: 0 0 9px; padding: 0; border: 0; }
+.pick legend { padding: 0 4px 3px; color: #a9a9b0; }
+.pick input { position: absolute; opacity: 0; }
+.pick label { padding: 6px 10px; border-radius: 9px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.pick input:checked + label { background: #f5f5f7; color: #1d1d1f; }
+.pick input:focus-visible + label { outline: 2px solid #7fb0ff; }
+@media (max-width: 1060px) { .pick { top: auto; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); } }
+html.shot .pick { display: none; }
+</style></head><body><main class="stack front"><div class="app-window"><div class="sheet-body"><header><h1>Yuio<span class="wm-link">Link</span></h1></header><p>Wieldy Ephemeral Links</p><button class="kbd-help" id="kbd-help" type="button" hidden aria-label="Keyboard shortcuts" title="Keyboard shortcuts">?</button><dialog class="kbd-dialog" id="kbd-dialog" aria-label="Keyboard shortcuts"><h2>Keyboard Shortcuts</h2><dl class="kbd-list"><dt><kbd>Enter</kbd></dt><dd>Create the link (when the input is a link)</dd><dt><kbd>Shift</kbd> <kbd>Enter</kbd></dt><dd>Insert a new line</dd><dt><kbd class="k-mod">⌘</kbd> <kbd>Enter</kbd></dt><dd>Create a text link</dd><dt>Hold <kbd class="k-alt">⌥</kbd></dt><dd>Share a link as text instead</dd><dt><kbd class="k-mod">⌘</kbd> <kbd>C</kbd></dt><dd>Copy the link you just created</dd><dt><kbd>?</kbd></dt><dd>Show this overview</dd><dt><kbd>Esc</kbd></dt><dd>Close this overview</dd></dl><form method="dialog"><button class="btn btn-block" type="submit">Done</button></form></dialog><div class="storage-pill"><a class="storage-status" id="storage-status" href="#history" hidden></a><button class="storage-toggle" id="storage-toggle" type="button" hidden></button></div><p class="storage-warning at-pill" id="storage-warning-pill" hidden>Local history is off — these links will be gone when you close this page.</p><output class="result" id="link-panel" tabindex="-1" hidden data-terms-version="2026-10-29T224500Z" data-terms-sha256="c54885062aaffb5355b8fb59d0b888662414a9d789b2d0e8b9518b2d74ffa9f9"><div class="result-id"><code class="result-word" id="link-word"></code><code class="result-url" id="link-element"></code><small class="result-note" id="result-note" hidden></small><small class="result-meta" id="link-expiry"></small></div><div class="result-foot"><div class="result-buttons"><a class="result-copy" id="copy-result" hidden><svg width="18" height="18" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M9.6 2.2H3.6c-.77 0-1.4.63-1.4 1.4v6.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path><rect x="4.9" y="4.7" width="7" height="7.2" rx="1.3" stroke="currentColor" stroke-width="1.6"></rect></svg><span class="label">Copy</span></a><div class="result-actions"><a class="result-preview" id="preview-result" target="_blank" rel="noopener noreferrer" hidden title="Open this link's preview in a new tab"><svg width="15" height="15" viewBox="0 0 13 13" fill="none" aria-hidden="true"><path d="M2.5 10.5 10.5 2.5M4 2.5h6.5V9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg><span>Preview</span></a><button class="result-delete" id="delete-result" type="button" hidden title="Stop this link working"><svg width="15" height="15" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M2.6 3.9h8.8M5.6 3.9V2.7c0-.4.3-.7.7-.7h1.4c.4 0 .7.3.7.7v1.2M4 3.9l.5 7c0 .5.4.9.9.9h3.2c.5 0 .9-.4.9-.9l.5-7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path></svg><span>Delete</span></button></div></div><img class="result-qr" id="link-qr" alt="" width="80" height="80" hidden><div class="result-confirm" id="result-confirm" hidden></div></div></output><form id="create-form" method="post" action="/"><label class="visually-hidden" for="content">Link or text to share</label><div class="hc-field" id="hc-field"><textarea class="form-control" id="content" name="content" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Link or text to share" autofocus></textarea></div><div class="split-btn"><button class="btn split-primary" id="submit" type="submit">Create Link</button><button class="btn split-clear" id="clear" type="button">Clear</button></div><p class="form-note" id="form-note" aria-live="polite" hidden></p><p class="form-error" id="form-error" role="alert" hidden></p><fieldset class="picker type-picker"><legend class="visually-hidden">Link Type</legend><div class="segmented"><input class="seg-radio" id="type-public" type="radio" name="link_type" value="public" checked><label class="seg-label dot t-public" for="type-public">Public</label><input class="seg-radio" id="type-secret" type="radio" name="link_type" value="secret"><label class="seg-label dot t-secret" for="type-secret">Secret</label><input class="seg-radio" id="type-once" type="radio" name="link_type" value="once"><label class="seg-label dot t-once" for="type-once">One-Time</label></div><details class="note"><summary><span class="summary-txt"><span class="for-public">Convenient link with 1 to 3 words. <span class="summary-sub">Not secret!</span></span><span class="for-secret">Secret link with 4 words. <span class="summary-sub">47-bit namespace.</span></span><span class="for-once">Single-use link with 4 words. <span class="summary-sub">47-bit namespace.</span></span></span><span class="summary-toggle">Security<svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 L5 6.5 L8 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></span></summary><div class="details-body for-public">Public links are short words from a public wordlist, so anyone can list every possible link and view the data/contents/destination. <strong>Ideal for convenience and easy sharing</strong>, but not for anything secret. <a href="/wordlist.txt">Browse the wordlist →</a></div><div class="details-body for-secret"><strong class="nowrap">The name is the secret</strong>, and it is reachable only until the link expires. Our server knows the data/contents/destination, but deletes it at the point of expiry. <a href="/help#types">Learn more →</a></div><div class="details-body for-once"><strong>Deleted from our server when revealed</strong>, and with the same security as a secret link. Recipient is shown a concealed preview with a button to reveal. <a href="/help#types">Learn more →</a></div></details></fieldset><fieldset class="picker" id="ttl-picker"><legend>Expires after</legend><button class="ttl-readout" id="ttl-readout" type="button" title="Set an exact expiry"></button><input class="ttl-slider" id="ttl-slider" type="range" name="ttl_stop" min="0" max="16" step="1" value="16" aria-label="Expires after"><div class="ttl-ticks" id="ttl-ticks"><button class="ttl-tick" type="button" data-stop="0">1 min</button><button class="ttl-tick" type="button" data-stop="3">10 min</button><button class="ttl-tick" type="button" data-stop="7">1 hour</button><button class="ttl-tick" type="button" data-stop="12">1 day</button><button class="ttl-tick" type="button" data-stop="16">7 days</button></div><div class="custom-field" id="ttl-custom-field"><input class="custom-num" id="ttl-custom-value" name="ttl_custom" type="number" min="1" step="1" inputmode="numeric" placeholder="1" aria-label="Custom expiry amount"><div class="segmented unit-segmented"><input class="seg-radio" id="ttl-unit-m" type="radio" name="ttl_unit" value="m"><label class="seg-label" for="ttl-unit-m">minutes</label><input class="seg-radio" id="ttl-unit-h" type="radio" name="ttl_unit" value="h" checked><label class="seg-label" for="ttl-unit-h">hours</label><input class="seg-radio" id="ttl-unit-d" type="radio" name="ttl_unit" value="d"><label class="seg-label" for="ttl-unit-d">days</label></div><small class="custom-hint" role="status">Up to 7 days</small></div></fieldset></form><footer class="foot"><nav aria-label="Site"><a href="/help">Help</a> · <a href="/stats">Statistics</a> · <a href="/legal">Legal</a></nav><span><a class="ext" href="https://github.com/jooize/YuioLink">GitHub<svg class="ext-mark" width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M7 1.5H10.5V5M10.5 1.5 6.75 5.25M9 7v3.5H1.5V3H5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path></svg></a> · v0.16.1 · <time datetime="2026-12-29" title="Released Dec 29, 2026">Dec 29</time></span></footer></div></div><section class="history" id="history"><div class="history-head"><button class="history-toggle" id="history-toggle" type="button"><span class="history-chevron" aria-hidden="true">›</span><span class="history-title">Local History</span></button><button class="history-persist" id="history-persist" type="button" hidden title="Save history on this device"></button><div class="history-head-actions"><button class="history-hide" id="history-hide" type="button" hidden></button><button class="history-clear-open" id="history-clear-open" type="button">Clear…</button><button class="history-clear" id="history-clear" type="button" hidden>Clear All</button><button class="history-clear-expired" id="history-clear-expired" type="button" hidden>Clear Expired</button></div></div><p class="storage-warning at-history" id="storage-warning-history" hidden>Local history is off — these links will be gone when you close this page.</p><div class="history-body"><ul class="history-list" id="history-list"></ul></div></section></main><script src="../server/static/app.js"></script><details class="pick" id="pick" open><summary>Options</summary><div id="pick-sets"></div></details><script>
+{
+    const root = document.documentElement, $ = (id) => document.getElementById(id);
+    const SETS = {
+        c: ["Main bubble", { now: "Now", tidy: "Tidy", sentence: "Sentence", list: "List", composer: "Composer", ways: "Three ways" }],
+        b: ["Button (not in Now)", { blue: "Blue", indigo: "Indigo", tail: "Blue with a tail" }],
+    };
+    const START = ["sentence", "blue"];
+    const TYPES = {
+        public: ["Public", "1 to 3 words. Easy to say, and possible to guess.", "1 to 3 words, not for secrets."],
+        secret: ["Secret", "4 words, too many to guess.", "4 words, too many to guess."],
+        once: ["One-Time", "4 words. Deleted once it is revealed.", "4 words, deleted once it is revealed."],
+    };
+    const TIMES = { 3: ["10 minutes", "10 min"], 7: ["1 hour", "1 hour"], 12: ["1 day", "1 day"], 16: ["7 days", "7 days"] };
+    const CHEV = '<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const CHECK = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5 5.5 10.5 11.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const form = $("create-form"), field = $("hc-field"), split = form.querySelector(".split-btn"), submit = $("submit"), clear = $("clear"), slider = $("ttl-slider"), readout = $("ttl-readout"), ttl = $("ttl-picker");
+    const home = { clear: [split, null], ttl: [ttl.parentNode, ttl.nextSibling] };
+
+    // --- the concepts' own markup; every control drives the page's real one ---
+    const box = document.createElement("div");
+    box.className = "mb-box";
+    field.replaceWith(box);
+    const bar = document.createElement("div");
+    bar.className = "mb-bar";
+    box.append(field, bar);
+    const word = (k) => `<button type="button" class="word" data-pop="${k}" aria-haspopup="menu" aria-expanded="false"><span data-v="${k}"></span>${CHEV}</button>`;
+    bar.innerHTML = word("type") + word("short");
+    const chips = (name, opts) => `<div class="chips" role="radiogroup">${opts.map(([v, n]) => `<span class="chip"><input type="radio" name="${name}" id="${name}-${v}" value="${v}"><label for="${name}-${v}">${n}</label></span>`).join("")}</div>`;
+    const choice = (kind, v, name, note) => `<button type="button" class="choice" role="menuitemradio" data-${kind}="${v}">${CHECK}<span>${name}</span>${note ? `<small>${note}</small>` : ""}</button>`;
+    const types = Object.entries(TYPES).map(([v, [n, note]]) => choice("type", v, n, note)).join("");
+    const times = Object.entries(TIMES).map(([v, [n]]) => choice("time", v, n)).join("") + choice("time", "other", "Other\u2026");
+    const add = (html) => { const t = document.createElement("template"); t.innerHTML = html; form.insertBefore(t.content, form.querySelector(".type-picker")); };
+    add(`<div class="x ways"><button type="button" class="way" data-way="secret">Secret<small>Too long to guess</small></button><button type="button" class="way" data-way="once">One-Time<small>Deleted once revealed</small></button></div>
+        <div class="x expiry">Expires after ${word("time")}</div>
+        <div class="x sentence">${word("type")}<span>link, expires after</span>${word("time")}</div>
+        <div class="x say"><span data-v="say"></span></div>
+        <div class="x tidy">${chips("tt", Object.entries(TYPES).map(([v, [n]]) => [v, n]))}<div class="say"><span data-v="say"></span></div>${chips("tm", [...Object.entries(TIMES).map(([v, [, n]]) => [v, n]), ["other", "Other"]])}<div class="when" data-v="when"></div></div>
+        <div class="x list"><div class="part"><button type="button" class="rowhead" aria-expanded="false">Who can open it<b data-v="type"></b>${CHEV}</button><div class="rowbody" hidden>${types}</div></div>
+        <div class="part"><button type="button" class="rowhead" aria-expanded="false">Expires after<b data-v="time"></b>${CHEV}</button><div class="rowbody" id="ttl-home" hidden></div></div></div>`);
+    form.querySelectorAll("div.say").forEach((e) => e.setAttribute("aria-live", "polite"));
+
+    // --- state, read from the real controls ---
+    let other = false;
+    const type = () => document.querySelector('input[name="link_type"]:checked').value;
+    const render = () => {
+        const dur = readout.querySelector(".ttl-dur")?.textContent ?? "", when = (readout.querySelector("small")?.textContent ?? "").replace("\u2248 deleted ", "");
+        const v = { type: TYPES[type()][0], time: dur, short: dur.replace(/ minutes?/, " min"), say: TYPES[type()][2], when: when ? `Deleted ${when}` : "" };
+        for (const el of document.querySelectorAll("[data-v]")) el.textContent = v[el.dataset.v];
+        const stop = !other && TIMES[slider.value] && !$("ttl-custom-value").value ? slider.value : "other";
+        for (const el of document.querySelectorAll("[data-type]")) el.setAttribute("aria-checked", el.dataset.type === type());
+        for (const el of document.querySelectorAll("[data-time]")) el.setAttribute("aria-checked", el.dataset.time === stop);
+        $(`tt-${type()}`).checked = true;
+        $(`tm-${stop}`).checked = true;
+        root.toggleAttribute("data-other", other && !["now", "list"].includes(root.dataset.c));
+    };
+    const setType = (v) => { const r = $(`type-${v}`); r.checked = true; r.dispatchEvent(new Event("change", { bubbles: true })); render(); };
+    const setTime = (v) => {
+        other = v === "other";
+        if (!other) { slider.value = v; slider.dispatchEvent(new Event("input", { bubbles: true })); }
+        render();
+        if (other) slider.focus({ preventScroll: true });
+    };
+    new MutationObserver(render).observe(readout, { childList: true });
+    form.addEventListener("change", (e) => {
+        if (e.target.name === "tt") setType(e.target.value);
+        if (e.target.name === "tm") setTime(e.target.value);
+    });
+    form.addEventListener("submit", (e) => { if (["tt", "tm"].includes(e.submitter?.name)) e.preventDefault(); }, true);
+
+    // --- menus ---
+    let pop = null, from = null;
+    const close = (refocus) => { pop?.remove(); from?.setAttribute("aria-expanded", "false"); if (refocus) from?.focus({ preventScroll: true }); pop = from = null; };
+    const open = (btn) => {
+        const was = from === btn;
+        close();
+        if (was) return;
+        from = btn;
+        btn.setAttribute("aria-expanded", "true");
+        pop = document.createElement("div");
+        pop.className = `pop${btn.dataset.pop === "type" ? "" : " narrow"}`;
+        pop.setAttribute("role", "menu");
+        pop.innerHTML = btn.dataset.pop === "type" ? types : times;
+        form.append(pop);
+        render();
+        const b = btn.getBoundingClientRect(), f = form.getBoundingClientRect();
+        pop.style.left = `${Math.max(0, Math.min(b.left - f.left - 6, f.width - pop.offsetWidth))}px`;
+        pop.style.top = `${b.bottom - f.top + 6}px`;
+        pop.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+    };
+    document.addEventListener("click", (e) => {
+        const w = e.target.closest(".word"), c = e.target.closest(".choice"), head = e.target.closest(".rowhead"), way = e.target.closest(".way");
+        if (w) return open(w);
+        if (c) { const inPop = !!c.closest(".pop"); if (c.dataset.type) setType(c.dataset.type); else setTime(c.dataset.time); if (inPop) close(c.dataset.time !== "other"); return; }
+        if (head) { const on = head.getAttribute("aria-expanded") !== "true"; for (const h of form.querySelectorAll(".rowhead")) { const me = h === head && on; h.setAttribute("aria-expanded", me); h.nextElementSibling.hidden = !me; } return; }
+        if (way) { setType(way.dataset.way); form.requestSubmit(); setTimeout(() => setType("public")); return; }
+        if (!e.target.closest(".pop")) close();
+    });
+    document.addEventListener("keydown", (e) => {
+        if (!pop) return;
+        const items = [...pop.querySelectorAll(".choice")], at = items.indexOf(document.activeElement);
+        if (e.key === "Escape" || e.key === "Tab") close(true);
+        else if (e.key === "ArrowDown") items[(at + 1) % items.length].focus();
+        else if (e.key === "ArrowUp") items.at(at > 0 ? at - 1 : -1).focus();
+        else return;
+        if (e.key !== "Tab") e.preventDefault();
+    });
+
+    // --- the options panel ---
+    const sets = $("pick-sets");
+    sets.innerHTML = Object.entries(SETS).map(([k, [name, opts]]) => `<fieldset><legend>${name}</legend>${Object.entries(opts).map(([v, n]) => `<input type="radio" name="${k}" id="${k}-${v}" value="${v}"><label for="${k}-${v}">${n}</label>`).join("")}</fieldset>`).join("");
+    const set = (k, v) => {
+        root.dataset[k] = v;
+        $(`${k}-${v}`).checked = true;
+        if (k !== "c") return;
+        close();
+        other = false;
+        if (v === "ways") setType("public");
+        (v === "now" ? split : field).append(clear);
+        (v === "composer" ? bar : split)[v === "composer" ? "append" : "prepend"](submit);
+        if (v === "list") $("ttl-home").append(ttl); else home.ttl[0].insertBefore(ttl, home.ttl[1]);
+        $("content").dispatchEvent(new Event("input", { bubbles: true })); // refit its height
+        render();
+    };
+    sets.addEventListener("change", (e) => {
+        set(e.target.name, e.target.value);
+        try { history.replaceState(null, "", `#${Object.keys(SETS).map((k) => root.dataset[k]).join("-")}`); } catch { /* file */ }
+    });
+    $("link-qr")?.addEventListener("error", (e) => { e.target.hidden = true; });
+    if (innerWidth <= 1060) $("pick").open = false;
+    const fromHash = () => {
+        const want = location.hash.slice(1).split("-");
+        Object.keys(SETS).forEach((k, i) => set(k, SETS[k][1][want[i]] ? want[i] : root.dataset[k] ?? START[i]));
+    };
+    addEventListener("hashchange", fromHash);
+    fromHash();
+}
+</script></body></html>
