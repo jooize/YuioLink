@@ -1673,11 +1673,11 @@
             const rowName = it.url.split("#")[0].split("/").pop();
 
             // How long it has, led by a single-use flame or a use limit. The kind
-            // needs no word: the bubble's mark and color carry it. A covered
-            // one-time link already says so on its bubble.
+            // needs no word: the bubble's mark and color carry it. The flame stays
+            // while the row is covered, so it is always found in the same place.
             const meta = document.createElement("small");
             meta.className = "history-meta";
-            if (it.uses === 1 && !(it.snippet && isCovered(it))) {
+            if (it.uses === 1) {
                 const once = document.createElement("span");
                 once.className = "history-once";
                 const word = document.createElement("span");
