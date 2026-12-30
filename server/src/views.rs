@@ -252,8 +252,8 @@ fn highlight_name(name: &str) -> Markup {
     }
 }
 
-/// The result panel's hero: the name's words in lowercase, alternating two
-/// blues, on one line. Mirrors app.js's `heroName`.
+/// The result panel's hero: the name's words in lowercase, in two blues that no
+/// neighbors share, on one line or, from three words, on two. Mirrors app.js's `heroName`.
 ///
 /// Lowercase because the capitals are only there to mark word boundaries in the
 /// URL, where nothing else can; here the color and the gap do that, and names
@@ -261,11 +261,15 @@ fn highlight_name(name: &str) -> Markup {
 /// under it keeps its capitals, since that is the text that gets pasted.
 fn hero_name(name: &str) -> Markup {
     let words = name_words(name);
-    let chars: usize = words.iter().map(|w| w.len()).sum();
-    // Monospace advance ~0.6em a letter, 0.3em a gap (see `.result-word`).
-    let width = fit_bucket(chars * 6 + (words.len().saturating_sub(1)) * 3 + 2);
+    // Up to two words stand on one line, more in two columns. Monospace advance
+    // ~0.6em a letter, 0.4em a gap (see `.result-word`).
+    let column = |n: usize| {
+        let lengths = words.iter().skip(n).step_by(2).map(|w| w.len());
+        lengths.max().unwrap_or_default()
+    };
+    let width = fit_bucket((column(0) + column(1)) * 6 + if words.len() > 1 { 4 } else { 0 } + 2);
     html! {
-        code.result-word #link-word data-w=(width) {
+        code.result-word #link-word.many[words.len() > 2] data-w=(width) {
             @for (i, word) in words.iter().enumerate() {
                 span class=(format!("nw nw-{}", i % 2)) { (word.to_lowercase()) }
             }
@@ -532,113 +536,151 @@ struct Snippet<'a> {
     file: Option<&'a FileInfo>,
 }
 
-/// The result `<output>` shown after a link is created (server-rendered on the
-/// no-JS path, populated in place by `app.js` otherwise). The memorable word (the
-/// link name) is the hero; the full URL sits small beneath it; a single meta line
-/// carries kind, expiry, and any use limit.
-fn result_output(
-    url: Option<&str>,
-    meta: Markup,
-    note: Option<&str>,
-    snippet: Option<Snippet<'_>>,
-    secret: bool,
-) -> Markup {
+/// A link just made, as the panel shows it. `None` is the empty panel the front
+/// page carries for app.js to fill.
+struct Made<'a> {
+    url: &'a str,
+    /// "Redirect", "Text", "File" or "Image".
+    kind: &'a str,
+    /// `public`, `secret` or `once`: the link's type, as the form posts it.
+    link_type: &'static str,
+    expires_at: &'a str,
+    note: Option<&'a str>,
+    snippet: Snippet<'a>,
+}
+
+/// What each type means for a link, under the composer and under the made link.
+fn type_says(link_type: &str) -> &'static str {
+    match link_type {
+        "secret" => "Four-word link, practically impossible to guess.",
+        "once" => "Unguessable link, deleted after one use.",
+        _ => "Short link, easy to say. Anyone can find it.",
+    }
+}
+
+fn type_label(link_type: &str) -> &'static str {
+    match link_type {
+        "secret" => "Secret",
+        "once" => "One-Time",
+        _ => "Public",
+    }
+}
+
+/// The mark of what a link holds, 26 pixels: app.js `kindIcon` draws the same.
+fn kind_icon(kind: &str) -> Markup {
+    match kind {
+        "Redirect" => html! {
+            svg width="26" height="26" viewBox="0 0 14 14" fill="none" aria-hidden="true" {
+                path d="M2 7h9.6M7.6 3l4 4-4 4" stroke="currentColor" stroke-width="1.7"
+                    stroke-linecap="round" stroke-linejoin="round" {}
+            }
+        },
+        "Text" => html! {
+            svg width="26" height="26" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true" {
+                path d="M2 8.6C2 6 3.3 4.2 5.6 3.3l.5.9C4.8 4.9 4.1 5.9 4 7h1.2c.8 0 1.4.6 1.4 1.4v1.8c0 .8-.6 1.4-1.4 1.4H3.4C2.6 11.6 2 11 2 10.2V8.6Zm5.4 0c0-2.6 1.3-4.4 3.6-5.3l.5.9C10.2 4.9 9.5 5.9 9.4 7h1.2c.8 0 1.4.6 1.4 1.4v1.8c0 .8-.6 1.4-1.4 1.4H8.8c-.8 0-1.4-.6-1.4-1.4V8.6Z" {}
+            }
+        },
+        _ => file_icon(26),
+    }
+}
+
+/// The result `<output>`: the composer's own bubble, holding the link instead of
+/// the field. It stands in the form's place (CSS hides the form while it shows),
+/// with Copy where Create Link was, and New brings the form back. app.js fills it
+/// in place; without script the page after `POST /` has it filled here.
+fn result_output(made: Option<&Made>) -> Markup {
     // The terms receipt for the no-JS path: the result page carries the version
     // and fingerprint of the terms this link was created under, and app.js (if
     // it later runs) copies them into the local-history entry. The JS create
     // path takes the same receipt from the API response instead.
     let terms = crate::legal::receipt();
+    let snippet = made.map(|m| &m.snippet);
+    let file = snippet.and_then(|s| s.file);
+    let link_type = made.map_or("public", |m| m.link_type);
     // Same-origin, so the CSP's `img-src 'self'` covers it; app.js points it at
     // the new name on the in-place path.
-    let qr = url.map(|u| format!("/{}/qr.svg", link_name(u)));
+    let qr = made.map(|m| format!("/{}/qr.svg", link_name(m.url)));
+    let stroke = |d: &'static str| {
+        html! {
+            svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true" {
+                path d=(d) stroke="currentColor" stroke-width="1.5" stroke-linecap="round"
+                    stroke-linejoin="round" {}
+            }
+        }
+    };
     html! {
-        output.result #link-panel tabindex="-1" hidden[url.is_none()]
+        output.result #link-panel tabindex="-1" hidden[made.is_none()]
             data-terms-version=(terms.version) data-terms-sha256=(terms.sha256)
+            data-kind=[made.map(|m| m.kind)] data-type=[made.map(|m| m.link_type)]
+            data-expires=[made.map(|m| m.expires_at)]
             data-snippet=[snippet.map(|s| s.text)] data-chars=[snippet.map(|s| s.chars)]
             data-lines=[snippet.map(|s| s.lines)] data-display=[snippet.and_then(|s| s.display)]
             data-cast=[snippet.and_then(|s| s.cast)]
-            data-size=[snippet.and_then(|s| s.file).map(|f| f.size)]
-            data-image=[snippet.and_then(|s| s.file).and_then(|f| f.image)]
-            data-secret=[secret.then_some("1")] {
-            // What was shared, small: the picture, or a sheet for a file. The page
-            // that made the link draws its own (app.js); without script it is
-            // the image itself.
-            @let file = snippet.and_then(|s| s.file);
-            span.result-thumb #result-thumb hidden[file.is_none()] {
-                @match file.and_then(|f| f.path.as_deref().filter(|_| f.image.is_some())) {
-                    Some(path) => { img src=(path) alt=""; }
-                    None => { (file_icon(26)) }
-                }
-            }
-            div.result-id {
-                @if let Some(u) = url {
-                    (hero_name(link_name(u)))
-                    // One line too, sized the same way: 0.6em a character, plus room for
-                    // the copy check that trails it.
-                    code.result-url #link-element data-w=(fit_bucket(u.chars().count() * 6 + 15)) { (u) }
-                } @else {
-                    code.result-word #link-word {}
-                    code.result-url #link-element {}
-                }
-                // Shown when a public link got more than one word because the short
-                // tiers are crowded; app.js fills this for the in-place result too.
-                small.result-note #result-note hidden[note.is_none()] { @if let Some(n) = note { (n) } }
-                small.result-meta #link-expiry { (meta) }
-            }
-            // The buttons and the QR code side by side, a hairline between: the
-            // code is the other way a link leaves this page, a phone held up to
-            // the screen.
-            div.result-foot {
-                div.result-buttons {
-                    // Copy is the one thing almost everyone came here to do, so it
-                    // leads, larger than the pair beneath it. A real link to the
-                    // created URL (right-click gives Copy Link); app.js fills the
-                    // href and turns a left click into a copy.
-                    a.result-copy #copy-result hidden {
-                        svg width="18" height="18" viewBox="0 0 14 14" fill="none" aria-hidden="true" {
-                            path d="M9.6 2.2H3.6c-.77 0-1.4.63-1.4 1.4v6.2"
-                                stroke="currentColor" stroke-width="1.6" stroke-linecap="round" {}
-                            rect x="4.9" y="4.7" width="7" height="7.2" rx="1.3"
-                                stroke="currentColor" stroke-width="1.6" {}
+            data-size=[file.map(|f| f.size)] data-image=[file.and_then(|f| f.image)] {
+            div.composer {
+                div.made-head {
+                    // What was shared, small: the picture, or its kind's mark.
+                    span.result-thumb #result-thumb
+                        data-kind=[made.map(|m| m.kind)] role="img" aria-label=[made.map(|m| m.kind)] {
+                        @if let Some(m) = made {
+                            @match file.and_then(|f| f.path.as_deref().filter(|_| f.image.is_some())) {
+                                Some(path) => { img src=(path) alt=""; }
+                                None => { (kind_icon(m.kind)) }
+                            }
                         }
-                        span.label { "Copy" }
                     }
-                    // The secondary pair, in the glyphs and colors the history rows
-                    // already use. Preview opens this link's own interstitial, so the
-                    // creator sees exactly what a recipient will see.
-                    div.result-actions {
-                        a.result-preview #preview-result href=[url] target="_blank"
-                            rel="noopener noreferrer" hidden[url.is_none()]
-                            title="Open this link's preview in a new tab" {
-                            svg width="15" height="15" viewBox="0 0 13 13" fill="none" aria-hidden="true" {
-                                path d="M2.5 10.5 10.5 2.5M4 2.5h6.5V9"
-                                    stroke="currentColor" stroke-width="1.8"
-                                    stroke-linecap="round" stroke-linejoin="round" {}
+                    div.result-id {
+                        @if let Some(m) = made { (hero_name(link_name(m.url))) }
+                        @else { code.result-word #link-word {} }
+                        // In full for whoever has no script to copy it with.
+                        code.result-url #link-element { @if let Some(m) = made { (m.url) } }
+                        small.result-meta #link-expiry {
+                            @if let Some(m) = made {
+                                (type_label(m.link_type)) " " (m.kind) " \u{b7} expires " (m.expires_at) " UTC"
                             }
-                            span { "Preview" }
-                        }
-                        // Withdrawing needs the creation token, which only the JavaScript
-                        // path holds — so this ships hidden and app.js reveals it.
-                        button.result-delete #delete-result type="button" hidden
-                            title="Stop this link working" {
-                            svg width="15" height="15" viewBox="0 0 14 14" fill="none" aria-hidden="true" {
-                                path d="M2.6 3.9h8.8M5.6 3.9V2.7c0-.4.3-.7.7-.7h1.4c.4 0 .7.3.7.7v1.2M4 3.9l.5 7c0 .5.4.9.9.9h3.2c.5 0 .9-.4.9-.9l.5-7"
-                                    stroke="currentColor" stroke-width="1.4"
-                                    stroke-linecap="round" stroke-linejoin="round" {}
-                            }
-                            span { "Delete" }
                         }
                     }
                 }
-                // Empty alt on purpose: the URL it encodes is printed right above it.
-                img.result-qr #link-qr src=[qr] alt="" width="80" height="80"
-                    hidden[url.is_none()];
+                // The other way a link leaves this page: a phone held up to it.
+                // Behind its button with script, in the open without.
+                div.result-code #result-code {
+                    img #link-qr src=[qr.as_deref()] alt="QR code of this link" width="200" height="200";
+                }
                 // Filled by app.js when Delete is pressed: a prompt and the two ways
                 // out. Deleting never frees the name — the row becomes a tombstone
                 // and the name stays reserved until the link would have expired — so
                 // the prompt promises only that the link stops working.
                 div.result-confirm #result-confirm hidden {}
+                div.composer-bar {
+                    a.setting #new-link href="/" title="Make another link" { "New" }
+                    button.made-act #show-qr type="button" aria-expanded="false"
+                        aria-controls="result-code" aria-label="QR Code" title="QR Code" {
+                        (stroke("M3.8 2.6h2.6c.7 0 1.2.5 1.2 1.2v2.6c0 .7-.5 1.2-1.2 1.2H3.8c-.7 0-1.2-.5-1.2-1.2V3.8c0-.7.5-1.2 1.2-1.2ZM11.6 2.6h2.6c.7 0 1.2.5 1.2 1.2v2.6c0 .7-.5 1.2-1.2 1.2h-2.6c-.7 0-1.2-.5-1.2-1.2V3.8c0-.7.5-1.2 1.2-1.2ZM3.8 10.4h2.6c.7 0 1.2.5 1.2 1.2v2.6c0 .7-.5 1.2-1.2 1.2H3.8c-.7 0-1.2-.5-1.2-1.2v-2.6c0-.7.5-1.2 1.2-1.2ZM10.6 10.6h1.6v1.6M15.2 10.6v1.2M10.6 15.2h1.2M15.2 14.4v.8h-1"))
+                    }
+                    // This link's own page, so the creator sees what a recipient will.
+                    a.made-act #preview-result href=[made.map(|m| m.url)] target="_blank"
+                        rel="noopener noreferrer" aria-label="Preview" title="Preview in a new tab" {
+                        (stroke("M1.8 9S4.4 4.2 9 4.2 16.2 9 16.2 9 13.6 13.8 9 13.8 1.8 9 1.8 9ZM11.1 9A2.1 2.1 0 1 1 6.9 9a2.1 2.1 0 0 1 4.2 0Z"))
+                    }
+                    // Withdrawing needs the creation token, which only the JavaScript
+                    // path holds — so this ships hidden and app.js reveals it.
+                    button.made-act #delete-result type="button" hidden
+                        aria-label="Delete" title="Stop this link working" {
+                        (stroke("M3.4 5h11.2M7 5V3.6c0-.5.4-.9.9-.9h2.2c.5 0 .9.4.9.9V5M5 5l.6 9c0 .6.5 1.1 1.1 1.1h4.6c.6 0 1.1-.5 1.1-1.1L13 5"))
+                    }
+                    // A real link to the created URL (right-click gives Copy Link);
+                    // app.js turns a left click into a copy.
+                    a.result-copy #copy-result href=[made.map(|m| m.url)] hidden {
+                        (stroke("M8.4 6h4.8c1.3 0 2.4 1.1 2.4 2.4v4.8c0 1.3-1.1 2.4-2.4 2.4H8.4c-1.3 0-2.4-1.1-2.4-2.4V8.4C6 7.1 7.1 6 8.4 6ZM3.6 12A2 2 0 0 1 2.4 10V4.4a2 2 0 0 1 2-2H10a2 2 0 0 1 1.9 1.2"))
+                        span.label { "Copy" }
+                    }
+                }
             }
+            // What became of it that the sender should know; app.js fills it too.
+            p.result-note #result-note hidden[made.is_none_or(|m| m.note.is_none())] {
+                @if let Some(n) = made.and_then(|m| m.note) { (n) }
+            }
+            p.type-say #result-say { (type_says(link_type)) }
         }
     }
 }
@@ -679,6 +721,7 @@ fn file_control(max: u64) -> Markup {
         span.attach {
             input #file type="file" name="file" data-max=(max) data-limit=(limit)
                 data-image-max=(files::IMAGE_MAX)
+                data-image-limit=(files::human_size(files::IMAGE_MAX))
                 aria-label={ "File or image to share, up to " (limit) };
             label for="file" title={ "Add a file or image, up to " (limit) } {
                 svg width="17" height="17" viewBox="0 0 17 17" fill="none" aria-hidden="true" {
@@ -735,7 +778,7 @@ pub fn index_page(max_ttl_secs: i64, max_file: Option<u64>) -> Markup {
 
         // The created link (latest), shown above the input. app.js fills it in place;
         // the no-JS path reloads to a result page.
-        (result_output(None, html! {}, None, None, false))
+        (result_output(None))
 
         // Multipart only where there is a file control, since a file travels in
         // no other form encoding.
@@ -794,9 +837,9 @@ pub fn index_page(max_ttl_secs: i64, max_file: Option<u64>) -> Markup {
             // What the chosen type means for the link, in its color. CSS shows the
             // one that is checked, so it follows the choice without script too.
             p.type-say aria-live="polite" {
-                span.for-public { "Short link, easy to say. Anyone can find it." }
-                span.for-secret { "Four-word link, practically impossible to guess." }
-                span.for-once { "Unguessable link, deleted after one use." }
+                span.for-public { (type_says("public")) }
+                span.for-secret { (type_says("secret")) }
+                span.for-once { (type_says("once")) }
             }
 
             // Hidden with script until the time menu's Specify… asks for it.
@@ -980,14 +1023,6 @@ pub fn result_page(link: &CreatedLink, redo: Option<&ResultRedo>) -> Markup {
         secret,
         words,
     } = link;
-    let meta = html! {
-        (kind_label) " · expires " (expires_at) " UTC"
-        @match max_uses {
-            Some(1) => { " · one-time" }
-            Some(max) => { " · max " (max) " uses" }
-            None => {}
-        }
-    };
     // A public link is normally one word; more means the short tiers are crowded.
     // Input that tried to be an address but could not be one became Text; say
     // why, as the form does with JavaScript before it is sent.
@@ -1005,10 +1040,10 @@ pub fn result_page(link: &CreatedLink, redo: Option<&ResultRedo>) -> Markup {
     let crowded = (max_uses.is_none() && !secret && words > 1).then(|| {
         format!("Short names are in high demand right now, so this link uses {words} words.")
     });
-    let details = file
-        .and_then(|f| f.details)
-        .and_then(details_note)
-        .map(str::to_owned);
+    let details = file.and_then(|f| match f.not_shown {
+        Some(why) => Some(not_shown_note(why)),
+        None => f.details.and_then(details_note).map(str::to_owned),
+    });
     let notes: Vec<String> = [refusal, details, crowded].into_iter().flatten().collect();
     let note = (!notes.is_empty()).then(|| notes.join(" "));
     let trimmed = content.trim();
@@ -1029,7 +1064,18 @@ pub fn result_page(link: &CreatedLink, redo: Option<&ResultRedo>) -> Markup {
         // What the link holds, for the local-history row app.js records from this
         // page. Cut here rather than there, so a long Text link is not sent back
         // twice; app.js trims it to the row's own ten lines.
-        (result_output(Some(url), meta, note.as_deref(), Some(snippet), secret))
+        (result_output(Some(&Made {
+            url,
+            kind: kind_label,
+            link_type: match (max_uses, secret) {
+                (Some(_), _) => "once",
+                (None, true) => "secret",
+                (None, false) => "public",
+            },
+            expires_at,
+            note: note.as_deref(),
+            snippet,
+        })))
         a.btn.btn-block href=(url) { "Open link" }
         // Only offered after a Redirect: a non-URL is already Text, so there is
         // no other kind to offer it as.
@@ -1300,6 +1346,22 @@ fn details_note(details: &str) -> Option<&'static str> {
         }
         "kept" => Some("Shared as the original file, with its name and anything hidden in it."),
         _ => None,
+    }
+}
+
+/// What it says instead when an image had to become a file.
+fn not_shown_note(why: files::NotShown) -> String {
+    match why {
+        files::NotShown::TooLarge => format!(
+            "This image is over {}, too large to clean here, so it was shared as the original \
+             file, with its name and hidden details, such as where it was taken.",
+            files::human_size(files::IMAGE_MAX)
+        ),
+        files::NotShown::Unreadable => {
+            "This image could not be cleaned, so it was shared as the original file, with its \
+             name and hidden details, such as where it was taken."
+                .to_owned()
+        }
     }
 }
 
@@ -4375,7 +4437,8 @@ pub fn help_page(base_url: &str) -> Markup {
         }
         p.help-p {
             "A file expires with its link, like everything here. An image shows on the link's "
-            "page, without its name and without the place, time and camera details saved in it. "
+            "page, without its name and without the place, time and camera details saved in it, as long "
+            "as it is no larger than " (files::human_size(files::IMAGE_MAX)) ". "
             "Anything else is a file to download, exactly as it was, with its name and whatever "
             "is hidden in it: a document can say who wrote it, and a video where it was made. To "
             "share a photo that way, open the menu beside its size and pick Original."
@@ -5093,14 +5156,17 @@ mod tests {
     }
 
     #[test]
-    fn the_result_hero_is_lowercase_on_one_line() {
+    fn the_result_hero_is_lowercase_in_two_columns() {
         let hero = hero_name("zombieWALRUSyodelJIGSAW").into_string();
         assert!(
             hero.contains(r#"<span class="nw nw-1">walrus</span>"#),
             "{hero}"
         );
-        // 23 letters and 3 gaps: 14.9em, stamped as 30 half-em steps.
-        assert!(hero.contains(r#"data-w="30""#), "{hero}");
+        // Six letters over five beside six over six, and a gap: 7.8em, stamped as
+        // 16 half-em steps.
+        assert!(hero.contains(r#"data-w="16""#), "{hero}");
+        assert!(hero.contains("many"), "{hero}");
+        assert!(!hero_name("zombieWALRUS").into_string().contains("many"));
     }
 
     #[test]

@@ -269,14 +269,6 @@
     const kindLabel = (k) => ({ redirect: "Redirect", file: "File", image: "Image" })[k] ?? "Text";
     // The kind's class name. An image is a file that has a picture.
     const kindClass = (k) => (k === "redirect" ? "redirect" : k === "file" || k === "image" ? "file" : "text");
-    // The kind as a color-coded word (Redirect blue, Text orange, File teal),
-    // shared by the history rows and the result meta.
-    const kindWord = (k) => {
-        const el = document.createElement("span");
-        el.className = `kind-word ${kindClass(k)}`;
-        el.textContent = kindLabel(k);
-        return el;
-    };
     const normalizeTarget = (s) => (hasScheme(s) ? s : `https://${s}`);
 
     // --- inline icons ---
@@ -328,11 +320,11 @@
         ]);
     // A right arrow: a redirect row's mark. Drawn rather than typed, since the
     // arrow glyph differs from font to font (Edge and Chrome pick different ones).
-    const arrowIcon = () =>
-        icon(14, "0 0 14 14", [["path", { ...round, d: "M2 7h9.6M7.6 3l4 4-4 4", "stroke-width": "1.7" }]]);
+    const arrowIcon = (size = 14) =>
+        icon(size, "0 0 14 14", [["path", { ...round, d: "M2 7h9.6M7.6 3l4 4-4 4", "stroke-width": "1.7" }]]);
     // A pair of opening quotes: a Text row's mark, as the arrow is a redirect's.
-    const quoteIcon = () =>
-        icon(13, "0 0 14 14", [
+    const quoteIcon = (size = 13) =>
+        icon(size, "0 0 14 14", [
             ["path", { fill: "currentColor", d: "M2 8.6C2 6 3.3 4.2 5.6 3.3l.5.9C4.8 4.9 4.1 5.9 4 7h1.2c.8 0 1.4.6 1.4 1.4v1.8c0 .8-.6 1.4-1.4 1.4H3.4C2.6 11.6 2 11 2 10.2V8.6Zm5.4 0c0-2.6 1.3-4.4 3.6-5.3l.5.9C10.2 4.9 9.5 5.9 9.4 7h1.2c.8 0 1.4.6 1.4 1.4v1.8c0 .8-.6 1.4-1.4 1.4H8.8c-.8 0-1.4-.6-1.4-1.4V8.6Z" }],
         ]);
     // A sheet with a folded corner, and a framed picture: a file's mark, and an
@@ -462,13 +454,6 @@
             if (label) label.textContent = "Copy";
         }, 1500);
     };
-    // Add `cls` to `el` for the same 1.5s as the button's "Copied" flash — used for the
-    // green copy check that trails the result URL.
-    const flashClass = (el, cls) => {
-        if (!el) return;
-        el.classList.add(cls);
-        setTimeout(() => el.classList.remove(cls), 1500);
-    };
     // `onCopied`, when given, runs on a successful copy (e.g. to flash a green check).
     // Resolves to whether the text was copied.
     const copyToClipboard = async (text, button, onCopied) => {
@@ -516,43 +501,13 @@
             s.textContent = w.toLowerCase();
             el.append(s);
         });
-        const chars = words.reduce((n, w) => n + w.length, 0);
-        el.dataset.w = fitBucket(chars * 6 + (words.length - 1) * 3 + 2);
-    };
-
-    // Render a URL into `el` as styled parts: a dim scheme, a standout host, and the
-    // memorable word (the link name) highlighted by word; any #fragment stays dim.
-    // textContent still returns the whole URL, so copy and ⌘C are unaffected.
-    const renderUrlInto = (el, url) => {
-        el.replaceChildren();
-        const m = url.match(/^([a-z][a-z0-9+.-]*:\/\/)([^/]+)(\/[^#]*)?(#.*)?$/i);
-        if (!m) { el.textContent = url; return; }
-        const [, scheme, host, path, frag] = m;
-        const add = (cls, text) => {
-            if (!text) return;
-            const s = document.createElement("span");
-            s.className = cls;
-            s.textContent = text;
-            el.append(s);
-        };
-        add("u-scheme", scheme);
-        add("u-host", host);
-        if (path) {
-            add("u-sep", "/");
-            const nm = document.createElement("span");
-            nm.className = "u-name";
-            nm.append(nameSpans(path.slice(1)));
-            el.append(nm);
-        }
-        add("u-frag", frag);
+        // Up to two words stand on one line, more in two columns (views.rs hero_name).
+        const column = (n) => Math.max(0, ...words.filter((_, k) => k % 2 === n).map((w) => w.length));
+        el.classList.toggle("many", words.length > 2);
+        el.dataset.w = fitBucket((column(0) + column(1)) * 6 + (words.length > 1 ? 4 : 0) + 2);
     };
 
     // --- expiry countdown (live; shared by the result and the history list) ---
-    const usesSuffix = (uses) => {
-        if (uses === 1) return " · one-time";
-        if (uses) return ` · max ${uses.toLocaleString()} uses`;
-        return "";
-    };
     // SQLite "YYYY-MM-DD HH:MM:SS" is UTC; make it explicit so Date parses correctly.
     const parseUtc = (s) => (s ? new Date(`${s.replace(" ", "T")}Z`) : null);
 
@@ -635,19 +590,21 @@
             }
         }
     };
-    // Build "<Kind> · <green time left><uses>" into `metaEl` (no innerHTML): the kind
-    // as a colored word, then the green countdown, then any use limit.
-    const buildMeta = (metaEl, kind, expiresIso, uses) => {
-        metaEl.replaceChildren();
-        metaEl.append(kindWord(kind), " · ");
+    // The types' marks and names, as the composer's menu has them.
+    const TYPE_MARKS = { public: ["Public", globeIcon], secret: ["Secret", lockIcon], once: ["One-Time", flameIcon] };
+    const typeOf = (uses, secret) => (uses === 1 ? "once" : secret ? "secret" : "public");
+    // The made link's line: its type's mark and name, and the time it has left.
+    const buildMeta = (metaEl, type, expiresIso) => {
+        const [name, drawMark] = TYPE_MARKS[type] ?? TYPE_MARKS.public;
+        const mark = document.createElement("span");
+        mark.className = `type-mark ${type}`;
+        mark.append(drawMark());
         const span = document.createElement("span");
         span.className = "countdown";
         span.dataset.expires = expiresIso ?? "";
         span.dataset.created = String(Date.now()); // the result is shown at creation; grace runs from now
         updateCountdown(span);
-        metaEl.append(span);
-        const suffix = usesSuffix(uses);
-        if (suffix) metaEl.append(suffix);
+        metaEl.replaceChildren(mark, name, " \u00b7 ", span);
     };
     const tickCountdowns = () => {
         for (const span of document.querySelectorAll(".countdown")) updateCountdown(span);
@@ -715,7 +672,7 @@
             btn.href = linkEl.textContent.trim();
             btn.addEventListener("click", (event) => {
                 event.preventDefault();
-                copyToClipboard(linkEl.textContent.trim(), btn, () => flashClass(linkEl, "copied"));
+                copyToClipboard(linkEl.textContent.trim(), btn);
             });
         }
     };
@@ -729,6 +686,21 @@
     // survives and the name stays reserved until the link would have expired — a
     // withdrawn name is never handed to someone else. The prompt therefore promises
     // only that the link stops working, and never a name released.
+    // The QR code opens under the name, and is only fetched then.
+    const setupCode = (name) => {
+        const button = document.getElementById("show-qr");
+        const tile = document.getElementById("result-code");
+        const img = document.getElementById("link-qr");
+        if (!button || !tile || !img) return;
+        const show = (open) => {
+            tile.classList.toggle("open", open);
+            button.setAttribute("aria-expanded", String(open));
+            // Served by this page's own origin (`/{name}/qr.svg`), whatever API_BASE says.
+            if (open) img.src = `/${encodeURIComponent(name)}/qr.svg`;
+        };
+        show(false);
+        button.onclick = () => show(!tile.classList.contains("open"));
+    };
     const setupResultActions = (entry) => {
         const preview = document.getElementById("preview-result");
         if (preview && entry.url) {
@@ -744,6 +716,7 @@
             heroPanel.dataset.name = entry.name ?? "";
             heroPanel.dataset.entry = entry.id ?? "";
         }
+        setupCode(entry.name);
         if (!del || !box) return;
         box.hidden = true;
         box.replaceChildren();
@@ -786,7 +759,7 @@
                     tombstone(entry, "deleted");
                 } else {
                     label.textContent = "Could not delete the link.";
-                    box.append(go);
+                    box.append(cancel, go);
                 }
             });
             box.replaceChildren(label, cancel, go);
@@ -837,7 +810,7 @@
             const url = linkEl.textContent.trim();
             if (!url) return;
             event.preventDefault();
-            copyToClipboard(url, document.getElementById("copy-result"), () => flashClass(linkEl, "copied"));
+            copyToClipboard(url, document.getElementById("copy-result"));
         });
     };
 
@@ -859,9 +832,9 @@
     // The history panel is open by default each visit; the open/closed choice is only
     // remembered across visits while Local History is on (persistOpen / setPersist).
     let historyOpen = true;
-    // The URL currently shown in the result panel — a flag for the "input out of sync"
-    // dimming. (The link itself still counts in the history list.)
-    let currentResultUrl = null;
+    // Fits the form again when it comes back into the made link's place: it had no
+    // size to measure while it was hidden (initCreate).
+    let formBack = () => {};
     // Set when the user turns persistence off while links exist, to show the warning.
     let warnArmed = false;
 
@@ -2169,6 +2142,8 @@
         const copyBtn = panel.querySelector(".result-copy");
         copyBtn?.classList.add("disabled");
         copyBtn?.removeAttribute("href");
+        // It has no time left to count, whatever its clock says.
+        document.getElementById("link-expiry")?.replaceChildren("Deleted");
         dropPanelDelete();
     };
     // Clearing a history row also clears the hero, when the hero is showing that same
@@ -2182,10 +2157,10 @@
         const id = panel?.dataset.entry;
         if (!panel || !id || !ids.includes(id)) return;
         panel.hidden = true;
-        panel.classList.remove("withdrawn", "expired", "stale");
+        panel.classList.remove("withdrawn", "expired");
         delete panel.dataset.entry;
         delete panel.dataset.name;
-        currentResultUrl = null;
+        formBack();
         dropPanelDelete();
         const box = document.getElementById("result-confirm");
         if (box) { box.hidden = true; box.replaceChildren(); }
@@ -3075,9 +3050,6 @@
         const clearFormError = () => { if (formError) formError.hidden = true; };
 
         const UNIT_SECS = { m: 60, h: 3600, d: 86400 };
-        // The input value that produced the current result; the result dims when the
-        // input drifts away from it.
-        let resultSourceValue = null;
         // The hidden-character marks over the field (setupFieldMarks).
         let fieldMarks = null;
         // What the form says of a chosen file (setupFiles).
@@ -3157,8 +3129,6 @@
             autosize();
             updateSubmitLabel();
             clearFormError();
-            content.classList.remove("submitted"); // editing re-activates the field
-            if (currentResultUrl) panel.classList.toggle("stale", content.value !== resultSourceValue);
         });
 
         // Redirect: Enter submits (Shift-Enter inserts a newline). Text: Enter = newline,
@@ -3175,40 +3145,60 @@
             }
         });
 
-        // Focusing the field un-grays it and places the caret at the end.
+        // Focusing the field places the caret at the end.
         content.addEventListener("focus", () => {
-            content.classList.remove("submitted");
             const n = content.value.length;
             content.setSelectionRange(n, n);
         });
 
-        const showReady = (url, kind, expiresIso, uses, thumb) => {
+        formBack = () => {
+            autosize();
+            updateSubmitLabel();
+            fieldMarks?.render();
+        };
+        // The form in the made link's place, for the next one.
+        const startNew = () => {
+            if (panel.hidden) return;
+            panel.hidden = true;
+            formBack();
+        };
+        document.getElementById("new-link")?.addEventListener("click", (event) => {
+            event.preventDefault();
+            startNew();
+            content.focus();
+        });
+
+        // Puts the made link where the form was.
+        const showReady = (entry, thumb, notes) => {
+            closeMenu();
+            const type = typeOf(entry.uses, entry.secret);
             const thumbEl = document.getElementById("result-thumb");
-            if (thumbEl) {
-                thumbEl.hidden = kind !== "file" && kind !== "image";
-                thumbEl.replaceChildren(kind === "image" ? imageIcon(26) : fileIcon(26));
-                if (thumb) paintThumb(thumb, thumbEl);
-            }
-            const name = url.split("#")[0].split("/").pop();
-            if (linkWordEl) fillHero(linkWordEl, name);
-            renderUrlInto(linkEl, url);
-            linkEl.dataset.w = fitBucket([...url].length * 6 + 15); // + the copy check
-            // Served by this page's own origin (`/{name}/qr.svg`), whatever API_BASE says.
-            const qr = document.getElementById("link-qr");
-            if (qr) { qr.src = `/${encodeURIComponent(name)}/qr.svg`; qr.hidden = false; }
+            const kind = kindLabel(entry.image ? "image" : entry.kind);
+            thumbEl.dataset.kind = kind;
+            thumbEl.setAttribute("aria-label", kind);
+            thumbEl.replaceChildren(({ Redirect: arrowIcon, Text: quoteIcon, Image: imageIcon }[kind] ?? fileIcon)(26));
+            if (thumb) paintThumb(thumb, thumbEl);
+            fillHero(linkWordEl, entry.name);
+            linkEl.textContent = entry.url;
             // `withdrawn` is sticky by design (see markPanelWithdrawn) and this is a
             // different link, so the hero starts alive again — otherwise the link just
-            // created inherited the strike-through of the one deleted before it.
+            // created inherited the look of the one deleted before it.
             panel.classList.remove("withdrawn", "expired");
             const copyBtn = document.getElementById("copy-result");
-            if (copyBtn) { copyBtn.href = url; copyBtn.classList.remove("disabled"); }
-            buildMeta(metaEl, kind, expiresIso, uses);
-            if (resultNoteEl) resultNoteEl.hidden = true; // reset; create path re-shows if crowded
+            copyBtn.href = entry.url;
+            copyBtn.classList.remove("disabled");
+            buildMeta(metaEl, type, entry.expires);
+            // A public link is normally one word; more means the short tiers are
+            // crowded right now — say so, since the name is longer than expected.
+            if (type === "public" && entry.words > 1) notes.push(`Short names are in high demand right now, so this link uses ${entry.words} words.`);
+            resultNoteEl.textContent = notes.join(" ");
+            resultNoteEl.hidden = !notes.length;
+            document.getElementById("result-say").textContent = form.querySelector(`.type-say .for-${type}`).textContent;
+            setupResultActions(entry);
             panel.hidden = false;
-            // Focus the panel (it precedes the form in the DOM) so the next Tab lands
-            // on the input — no visible text selection, which looks tidier. ⌘C works
-            // page-wide regardless (the quiet-copy handler listens on the document).
-            panel.focus({ preventScroll: true });
+            // On Copy, so the key that made the link copies it too. ⌘C works
+            // page-wide regardless (the quiet-copy handler is on the document).
+            copyBtn.focus({ preventScroll: true });
         };
 
         // forceText (Option held) overrides detection so a URL is stored as Text.
@@ -3252,15 +3242,6 @@
                     throw new Error(msgs.length ? msgs.join("\n") : (err.error || "Request failed"));
                 }
                 const data = await resp.json();
-                const url = data.url;
-                currentResultUrl = url;
-                showReady(url, kind, data.expires_at, uses);
-                // A public link is normally one word; more means the short tiers are
-                // crowded right now — say so, since the name is longer than expected.
-                if (resultNoteEl && !priv && !uses && data.words > 1) {
-                    resultNoteEl.textContent = `Short names are in high demand right now, so this link uses ${data.words} words.`;
-                    resultNoteEl.hidden = false;
-                }
                 // Keep the name + creator token so the history row can offer a real
                 // server delete (token is undefined if the backend didn't send one).
                 // `terms` is the creation receipt: the version + SHA-256 fingerprint
@@ -3273,14 +3254,12 @@
                 // preview's dress, or Text with hidden characters marked, whose
                 // `cast` names them. Such Text keeps the tree's own text as its
                 // snippet, so the two never differ.
-                const entry = { url, name: data.name, kind, uses, secret: priv, snippet: snippetFor(kind, payload, data.display), display: data.display, cast: data.cast, ...sizeOf(payload), expires: data.expires_at, token: data.creator_token, terms: data.terms, created: Date.now() };
+                const entry = { url: data.url, name: data.name, kind, uses, secret: priv, snippet: snippetFor(kind, payload, data.display), display: data.display, cast: data.cast, ...sizeOf(payload), expires: data.expires_at, token: data.creator_token, terms: data.terms, created: Date.now() };
                 addHistory(entry); // stamps entry.id, which the result's Delete needs
                 renderHistory();
-                setupResultActions(entry);
-                // The input grays (still clickable); the result is in sync with it.
-                resultSourceValue = raw;
-                content.classList.add("submitted");
-                panel.classList.remove("stale");
+                // What was sent is the link's now. New brings back an empty field.
+                content.value = "";
+                showReady({ ...entry, words: data.words }, null, []);
                 scheduleTick();
             } catch (e) {
                 showFormError(e.message || "Could not create the link.");
@@ -3319,8 +3298,8 @@
         const originalBox = document.getElementById("original");
         const HEIC = /^image\/hei[cf]$/;
         const isHeic = (file) => HEIC.test(file.type) || /\.hei[cf]$/i.test(file.name);
-        const cleanable = (file) => file.size <= Number(fileInput.dataset.imageMax)
-            && (isHeic(file) || /^image\/(png|jpeg|gif|webp|avif)$/.test(file.type));
+        const isPicture = (file) => isHeic(file) || /^image\/(png|jpeg|gif|webp|avif)$/.test(file.type);
+        const cleanable = (file) => isPicture(file) && file.size <= Number(fileInput.dataset.imageMax);
         // The chosen file made ready: { file, jpeg, picture }. `jpeg` is a HEIC photo
         // turned into one, where the browser can read it, since few others can;
         // `picture` is its small picture.
@@ -3354,6 +3333,7 @@
             const file = chosenFile();
             if (!file || (ready?.file !== file && cleanable(file))) return "";
             if (goesAsImage()) return "";
+            if (isPicture(file) && !cleanable(file)) return `This image is over ${fileInput.dataset.imageLimit}, too large to clean here. It will be shared as the original file, with its name and hidden details, such as where it was taken.`;
             if (cleanable(file) && !originalBox.checked) return "This browser can\u2019t turn a HEIC photo into a JPEG, so it will be a file to download, without its name or hidden details.";
             return cleanable(file)
                 ? "Shared as the original file, with its name and hidden details, such as where it was taken."
@@ -3441,6 +3421,7 @@
         const takeFiles = (files) => {
             clearFormError();
             if (sending || files.length === 0) return;
+            startNew();
             if (files.length > 1) { showFormError("Share one file at a time."); return; }
             if (!fits(files[0])) return;
             originalBox.checked = false;
@@ -3495,26 +3476,18 @@
                     size.textContent = part < 1 ? `${Math.floor(part * 100)}% of ${humanSize(sent.size)}` : "Finishing\u2026";
                 });
                 if (!data) return; // taken back while it was being sent
-                currentResultUrl = data.url;
                 const image = !!data.file.image;
                 const thumb = image && ready?.picture ? packThumb(ready.picture) : undefined;
-                showReady(data.url, image ? "image" : "file", data.expires_at, uses, thumb);
-                const notes = [];
-                // The same words as views.rs `details_note`.
-                notes.push(data.file.details === "kept"
-                    ? "Shared as the original file, with its name and anything hidden in it."
-                    : "Shared without its name, or any place, time and camera details.");
-                if (!priv && !uses && data.words > 1) notes.push(`Short names are in high demand right now, so this link uses ${data.words} words.`);
-                if (resultNoteEl && notes.length) {
-                    resultNoteEl.textContent = notes.join(" ");
-                    resultNoteEl.hidden = false;
-                }
+                // The same words as views.rs `details_note` and `not_shown_note`.
+                const note = data.file.not_shown
+                    ? `${data.file.not_shown === "too_large" ? `This image is over ${fileInput.dataset.imageLimit}, too large to clean here` : "This image could not be cleaned"}, so it was shared as the original file, with its name and hidden details, such as where it was taken.`
+                    : data.file.details === "kept"
+                        ? "Shared as the original file, with its name and anything hidden in it."
+                        : "Shared without its name, or any place, time and camera details.";
                 const entry = { url: data.url, name: data.name, kind: "file", uses, secret: priv, snippet: file.name, size: data.file.size, image: image || undefined, thumb, expires: data.expires_at, token: data.creator_token, terms: data.terms, created: Date.now() };
                 addHistory(entry);
                 renderHistory();
-                setupResultActions(entry);
-                resultSourceValue = content.value;
-                panel.classList.remove("stale");
+                showReady({ ...entry, words: data.words }, thumb, [note]);
                 scheduleTick();
                 fileInput.value = "";
             } catch (e) {
@@ -3539,7 +3512,8 @@
             // leave the page to open the file.
             const carriesFiles = (event) => event.dataTransfer?.types.includes("Files");
             let depth = 0; // enter and leave come for every element crossed
-            const over = (on) => composer.classList.toggle("drop", on);
+            // The made link's bubble too, while it stands where the form was.
+            const over = (on) => { for (const c of document.querySelectorAll(".composer")) c.classList.toggle("drop", on); };
             window.addEventListener("dragenter", (event) => { if (carriesFiles(event)) { depth += 1; over(true); } });
             window.addEventListener("dragleave", (event) => { if (carriesFiles(event)) { depth -= 1; if (depth <= 0) { depth = 0; over(false); } } });
             window.addEventListener("dragover", (event) => { if (carriesFiles(event)) event.preventDefault(); });
@@ -3557,6 +3531,12 @@
                 if (!data?.files.length || data.types.includes("text/plain")) return;
                 event.preventDefault();
                 takeFiles(data.files);
+            });
+            // Pasted while the made link stands in the form's place.
+            document.addEventListener("paste", (event) => {
+                if (panel.hidden || !event.clipboardData?.files.length || event.clipboardData.types.includes("text/plain")) return;
+                event.preventDefault();
+                takeFiles(event.clipboardData.files);
             });
             showChosen(); // a file the browser kept over a reload
         };
@@ -3581,6 +3561,17 @@
                 content.focus();
             });
         }
+
+        // The next thing to share, pasted while a made link is in the way of the field.
+        document.addEventListener("paste", (event) => {
+            const text = event.clipboardData?.getData("text/plain");
+            if (panel.hidden || !text) return;
+            event.preventDefault();
+            startNew();
+            content.value = text;
+            formBack();
+            content.focus();
+        });
 
         setupResultCopy(linkEl);
         enableQuietCopy(panel, linkEl);
@@ -3678,17 +3669,13 @@
     const recordResultPage = (linkEl) => {
         const url = linkEl.textContent.trim();
         if (!url) return null;
-        const metaText = document.getElementById("link-expiry")?.textContent ?? "";
-        const when = metaText.match(/expires (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) UTC/);
-        const usesMatch = metaText.match(/max (\d+) uses/);
         // The terms receipt the server stamped on the result panel: version +
         // SHA-256 fingerprint of the terms this link was created under.
         const panel = document.getElementById("link-panel");
         const terms = panel?.dataset.termsVersion
             ? { version: panel.dataset.termsVersion, sha256: panel.dataset.termsSha256 }
             : null;
-        const file = panel?.dataset.size !== undefined;
-        const kind = file ? "file" : /^Text/.test(metaText) ? "text" : "redirect";
+        const kind = { Redirect: "redirect", Text: "text" }[panel?.dataset.kind] ?? "file";
         // What the form posted, as the server echoed it onto the panel (already
         // cut short there); a redirect gets the scheme the server stored it with.
         const raw = panel?.dataset.snippet ?? "";
@@ -3699,8 +3686,8 @@
             // no-JS path, so this row can only be forgotten on device, not server-deleted.
             name: url.split("#")[0].split("/").pop(),
             kind,
-            uses: /one-time/.test(metaText) ? 1 : (usesMatch ? Number.parseInt(usesMatch[1], 10) : null),
-            secret: panel?.dataset.secret === "1",
+            uses: panel?.dataset.type === "once" ? 1 : null,
+            secret: panel?.dataset.type === "secret",
             snippet: raw ? snippetFor(kind, kind === "redirect" ? normalizeTarget(raw) : raw, display) : undefined,
             // The size of the whole contents, counted by the server, since the
             // snippet it echoed is cut short.
@@ -3710,7 +3697,7 @@
             image: panel?.dataset.image !== undefined || undefined,
             display,
             cast: readDisplay(panel?.dataset.cast),
-            expires: when ? when[1] : null,
+            expires: panel?.dataset.expires ?? null,
             token: null,
             terms,
             created: Date.now(), // the result page loads at ~creation; grace runs from now
@@ -3781,9 +3768,8 @@
             if (resultLink) {
                 const entry = recordResultPage(resultLink);
                 if (entry) {
-                    renderUrlInto(resultLink, entry.url); // re-style after reading its text
                     const metaEl = document.getElementById("link-expiry");
-                    if (metaEl) buildMeta(metaEl, entry.image ? "image" : entry.kind, entry.expires, entry.uses);
+                    if (metaEl) buildMeta(metaEl, typeOf(entry.uses, entry.secret), entry.expires);
                     setupResultCopy(resultLink);
                     setupResultActions(entry); // Preview only: the page carries no token
                     // Quiet ⌘C: focus the panel and copy on ⌘C without a visible selection.

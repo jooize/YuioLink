@@ -431,11 +431,6 @@ form {
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--purple) 26%, transparent);
 }
 
-/* Grayed after a successful submit; focusing or editing the field restores it. */
-.form-control.submitted {
-    opacity: 0.55;
-}
-
 /* Auto-growing textarea: wrap long lines instead of scrolling sideways, and keep
    pasted newlines. JS sets the height; CSS bounds it. */
 textarea.form-control {
@@ -1288,10 +1283,6 @@ html.js .attach input:focus-visible + label {
     unicode-bidi: normal;
 }
 
-.form-control.submitted + .hc-overlay {
-    opacity: 0.55;
-}
-
 /* With the caret beside it, a run's bar pulls up into its wedge, which
    points down at the caret, so the caret is never hidden. */
 .hc-overlay .hid.flagged::after {
@@ -1546,42 +1537,35 @@ html.js .attach input:focus-visible + label {
     margin-top: 18px;
 }
 
-/* Result panel — a semantic <output> holding the created/previewed link. */
+/* The link just made: the composer's bubble in the form's place, holding the link
+   (views.rs result_output). The form is out of sight until New brings it back. */
 .result {
     display: block;
-    margin: 18px 0 0;
-    padding: 15px 16px 8px;
-    border-radius: 14px;
-    background: color-mix(in srgb, var(--result) 13%, var(--field-bg));
-    border: 0.5px solid color-mix(in srgb, var(--result) 38%, transparent);
-    transition: opacity 0.18s ease;
-}
-
-/* Dim the result when the input no longer matches the link it produced. */
-.result.stale {
-    opacity: 0.5;
-}
-
-/* The created-link result drops the green box: the URL is the hero (colored),
-   centered, with its meta and a Copy pill beneath and an optional note last. The
-   preview page keeps the plain .result box above. */
-#link-panel {
-    margin: 24px 0 4px;
-    padding: 0;
-    background: none;
-    border: 0;
-    /* Focused programmatically (for ⌘C) — suppress the browser focus ring, which
-       inherits .result's 14px radius and renders a notched outline around the hero. */
+    margin-top: 24px; /* the form's own */
+    /* Focused by script only when it has nothing better to focus. */
     outline: none;
-    text-align: center;
 }
 
+.result[hidden] { display: none; }
+#link-panel:not([hidden]) ~ #create-form { display: none; }
 
-/* The name and the URL are sized to fit their line: each is one line whatever
-   its length, measured against this block's width. */
-#link-panel .result-id {
-    container-type: inline-size;
+/* As tall as the field and the attached file, so Copy is where Create Link was. */
+.made-head {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    min-height: 84px;
+    padding: 9px 14px 9px 16px;
+    text-align: left;
 }
+
+.result-id {
+    flex: 1;
+    min-width: 0;
+}
+
+/* The name and the URL are sized to fit this block's width. */
+.result-id { container-type: inline-size; }
 
 /* A one-line text's width in em, from the half-em step views.rs and app.js
    stamp on it (`fit_bucket` / `fitBucket`). The CSP allows no inline style, so
@@ -1632,33 +1616,39 @@ html.js .attach input:focus-visible + label {
 [data-w="59"] { --w: 29.5; }
 [data-w="60"] { --w: 30; }
 
-/* The link name as the hero: lowercase words in two alternating blues with a
-   gap between, on one line. 30px unless the name is too wide for that, in
-   which case it shrinks to fit exactly (four six-letter words on a phone land
-   near 20px). */
+/* The link's name in lowercase words, in two alternating blues: one line for up to
+   two words, and two by two from three, a checkerboard. It shrinks where the
+   bubble is too narrow for it. */
 .result-word {
     display: flex;
-    justify-content: center;
+    column-gap: 0.4em;
     white-space: nowrap;
     font-family: var(--font-mono);
     font-size: min(30px, calc(100cqi / var(--w, 8)));
     font-weight: 700;
     line-height: 1.1;
     letter-spacing: -0.01em;
-    margin-bottom: 4px;
     color: var(--accent-text);
     user-select: text;
 }
 
-.result-word .nw + .nw { margin-left: 0.3em; }
-.result-word .nw-0 { color: var(--accent-text); }
-.result-word .nw-1 { color: var(--name-alt); }
+.result-word.many {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: start;
+    font-size: min(20px, calc(100cqi / var(--w, 8)));
+}
 
-/* The full URL beneath the hero word: small but legible — dim scheme, standout
-   host — rendered in parts by app.js. One line, shrinking to fit like the hero,
-   so the whole link stays visible and copyable. Full text color: this IS the
-   created link, and on the no-JS result page it renders as plain text with no
-   spans, so the base color must carry it. */
+.result-word .nw + .nw { margin-left: 0; }
+.result-word .nw-0,
+.result-word .nw:nth-child(4) { color: var(--accent-text); }
+.result-word .nw-1:not(:nth-child(4)),
+.result-word .nw:nth-child(3) { color: var(--name-alt); }
+
+/* The full URL, for whoever has no script to copy it with. With script it is only
+   what Copy reads. One line, shrinking to fit like the name. */
+html.js .result-url { display: none; }
+
 .result-url {
     display: block;
     margin-top: 0;
@@ -1668,22 +1658,6 @@ html.js .attach input:focus-visible + label {
     white-space: nowrap;
     color: var(--text);
     user-select: text;
-}
-
-/* Copy confirmation: a green check trails the URL on copy (the Copy button or ⌘C),
-   showing the whole link was copied; clears with the button's "Copied" after 1.5s.
-   Opacity-toggled (space reserved) so the centered line never reflows. */
-.result-url::after {
-    content: "\2713";
-    margin-left: 0.4em;
-    font-weight: 700;
-    color: var(--switch-on-text);
-    opacity: 0;
-    transition: opacity 0.18s ease;
-}
-
-.result-url.copied::after {
-    opacity: 1;
 }
 
 /* A dead result goes gray: the name, the URL and the QR code lose their color,
@@ -1697,32 +1671,9 @@ html.js .attach input:focus-visible + label {
 }
 
 .result.expired .result-url,
-.result.expired .result-url *,
-.result.withdrawn .result-url,
-.result.withdrawn .result-url * {
+.result.withdrawn .result-url {
     color: var(--text-tertiary);
 }
-
-.result-url .u-scheme,
-.result-url .u-sep,
-.result-url .u-frag {
-    color: var(--text-secondary);
-}
-
-.result-url .u-host {
-    color: var(--text);
-}
-
-/* The giant hero above already carries the name, so the sub-URL stays quiet: every
-   name word is the same secondary gray as the scheme — no bold, no per-word tone —
-   so nothing here competes with the hero. Only the domain lifts a step (see
-   .u-host) to gently mark "yuio.link". */
-.result-url .u-name {
-    color: var(--text-secondary);
-    font-weight: 400;
-}
-.result-url .nw-0,
-.result-url .nw-1 { color: inherit; }
 
 /* Shoutkey name words (the result hero, the URL name, history rows, and the
    interstitial). One color per context with a hairline of air at each case
@@ -1736,104 +1687,81 @@ html.js .attach input:focus-visible + label {
 .nw + .nw,
 .nwg + .nwg { margin-left: 0.09em; }
 
-/* The preview page uses a plainer inline code (no box). Must exclude the result
-   hero word — this selector (0,2,1) otherwise outweighs `.result-word` (0,1,0) and
-   would shrink the hero to 13px in `var(--text)` instead of the 30px accent. */
-.result > code:not(.result-url):not(.result-word) {
-    display: block;
-    font-family: var(--font-mono);
-    font-size: 13px;
-    word-break: break-all;
-    color: var(--text);
-    user-select: text;
-}
-
-/* Beneath the link: the buttons, a hairline, then the QR code, together in
-   the middle of the panel; the prompt Delete opens spans the whole row under
-   both. */
-.result-foot {
-    display: grid;
-    grid-template-columns: auto auto;
-    justify-content: center;
-    align-items: center;
-    margin-top: 16px;
-}
-
-.result-buttons {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    padding-right: 16px;
-    border-right: 0.5px solid var(--separator);
-}
-
-/* No code (the landing page's empty panel): no hairline to draw either. */
-.result-foot:has(.result-qr[hidden]) .result-buttons {
-    border-right: 0;
-    padding-right: 0;
-}
-
-.result-foot .result-confirm {
-    grid-column: 1 / -1;
-    margin-top: 12px;
-}
-
 /* The code is blue ink on a white tile whatever the theme: an inverted code is
-   the one phone cameras miss. A hairline edge, so in dark mode the tile sits in
-   the glass as a card rather than a hole. */
-.result-qr {
+   the one phone cameras miss. */
+.result-code {
+    padding: 2px 16px 14px;
+}
+
+html.js .result-code:not(.open) { display: none; }
+html:not(.js) :is(#show-qr, #preview-result) { display: none; }
+html:not(.js) #new-link { display: inline-flex; }
+
+/* A deleted link has nothing left to show, scan or explain. */
+.result.withdrawn :is(#show-qr, #preview-result, .result-code, .result-note, .type-say) { display: none; }
+
+.result-code img {
     display: block;
-    width: 80px;
-    height: 80px;
-    margin-left: 16px;
-    border-radius: 9px;
+    width: min(200px, 100%);
+    height: auto;
+    aspect-ratio: 1;
+    margin: 0 auto;
+    border-radius: 16px;
     background: #fff;
     box-shadow: 0 0 0 0.5px var(--separator);
-    transition: filter 0.18s ease, opacity 0.18s ease;
 }
 
-/* A dead link's code still scans to a page that says so; gray, it stops
-   inviting anyone to try. */
-.result.expired .result-qr,
-.result.withdrawn .result-qr {
-    filter: grayscale(1);
-    opacity: 0.45;
-}
-
-/* What the link holds: the picture itself, or a sheet for a file. */
+/* What the link holds: the picture itself, or its kind's mark in its color. */
 .result-thumb {
+    --k: var(--file-kind);
     display: grid;
     place-items: center;
-    width: 64px;
-    height: 64px;
-    margin: 0 auto 12px;
-    border-radius: 15px;
+    flex: none;
+    width: 56px;
+    height: 56px;
+    border-radius: 13px;
     overflow: hidden;
-    color: var(--file-kind);
-    background: color-mix(in srgb, var(--file-kind) 12%, transparent);
+    color: var(--k);
+    background: color-mix(in srgb, var(--k) 12%, transparent);
 }
 
-.result-thumb[hidden] { display: none; }
+.result-thumb[data-kind="Redirect"] { --k: var(--accent-text); }
+.result-thumb[data-kind="Text"] { --k: var(--text-kind); }
 .result-thumb :is(canvas, img) { width: 100%; height: 100%; object-fit: cover; }
 
-.result:is(.expired, .withdrawn) .result-thumb {
+/* A dead link's code still scans, to a page that says so; gray, it stops inviting
+   anyone to try. */
+.result:is(.expired, .withdrawn) :is(.result-thumb, .result-code img) {
     filter: grayscale(1);
     opacity: 0.45;
 }
 
 .result-meta {
-    display: block;
-    margin-top: 6px;
-    font-size: 12.5px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 5px;
+    margin-top: 4px;
+    font-size: 13px;
+    line-height: 18px;
     color: var(--text-secondary);
 }
 
-/* Shown when a public link got more than one word because the short tiers are
-   crowded — explains why the name is longer than the usual single word. */
-.result-note {
-    margin: 8px 0 0;
-    font-size: 12.5px;
+/* The type's mark, in the type's color; the words have the one color. */
+.type-mark { display: grid; place-items: center; width: 15px; }
+.type-mark svg { display: block; width: 14px; height: 14px; }
+.type-mark.public { color: var(--c-public); }
+.type-mark.secret { color: var(--c-secret); }
+.type-mark.once { color: var(--c-once); }
+.result-meta .countdown:not(.expiring-soon, .expiring-now) { font-weight: inherit; color: inherit; }
+
+/* What the sender should know: how a file went, or why a public name is longer
+   than the usual one word. */
+main p.result-note {
+    max-width: 44ch;
+    margin: 12px auto 0;
+    font-size: 13px;
+    text-align: center;
     line-height: 1.4;
     text-wrap: balance;
     color: var(--text-secondary);
@@ -1857,134 +1785,117 @@ html.js .attach input:focus-visible + label {
     font-weight: 600;
 }
 
-/* The secondary pair under Copy — Preview and Delete, in the glyphs and colors
-   the history rows use, with their words kept: on the result there is room, and
-   two unexplained symbols under a labeled button read as decoration. */
-.result-actions {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-}
-
-.result-preview,
-.result-delete {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 8px 10px;
-    font-family: inherit;
-    font-size: 12.5px;
-    font-weight: 600;
-    text-decoration: none;
-    background: none;
+/* The line's own buttons: a round one each. */
+.made-act {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    padding: 0;
     border: 0;
+    border-radius: 50%;
+    color: var(--text);
+    background: var(--soft);
     cursor: pointer;
-    opacity: 0.85;
-    transition: opacity 0.15s ease, color 0.15s ease;
+    transition: background 0.15s ease;
 }
 
-.result-preview svg,
-.result-delete svg {
-    display: block;
+.made-act[hidden] { display: none; }
+.made-act svg { display: block; }
+
+a.setting,
+a.setting:hover,
+a.made-act:hover { color: var(--text); text-decoration: none; }
+a.setting { padding: 0 14px; }
+
+.made-act:is(:hover, [aria-expanded="true"]),
+a.setting:hover { background: color-mix(in srgb, var(--composer-line) 38%, var(--composer)); }
+#delete-result:hover { color: var(--danger); }
+
+:is(.made-act, .result-copy):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 
-.result-preview:hover,
-.result-delete:hover {
-    text-decoration: none;
-    opacity: 1;
-}
-
-.result-preview {
-    color: var(--purple-text);
-}
-
-.result-delete {
-    color: var(--text-secondary);
-}
-
-.result-delete:hover {
-    color: var(--danger);
-}
-
-/* Confirm for a withdrawal, in flow beneath the actions (the history rows overlay
-   theirs, but the result panel has no row to cover). */
+/* The question Delete asks takes the line's place; its answer stands above it. */
 .result-confirm {
     display: flex;
     align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 8px 10px 8px 13px;
-    background: var(--bg-2);
-    border: 0.5px solid var(--separator);
-    border-radius: 10px;
-    box-shadow: 0 2px 10px -4px rgba(0, 0, 0, 0.35);
+    gap: 6px;
+    min-height: 48px;
+    padding: 0 8px 8px 16px;
 }
+
+.result-confirm[hidden] { display: none; }
+.composer:has(.result-confirm:not([hidden]) button) .composer-bar { display: none; }
 
 .result-confirm-label {
     flex: 1;
     min-width: 0;
     text-align: left;
-    font-size: 12px;
+    font-size: 13px;
     color: var(--text-secondary);
 }
 
 .result-confirm button {
     flex: none;
-    font-family: inherit;
-    font-size: 12px;
-    font-weight: 600;
-    padding: 6px 11px;
+    min-height: 40px;
+    padding: 0 16px;
     border: 0;
-    border-radius: 8px;
+    border-radius: 20px;
+    font: 600 14px/1 var(--font);
     cursor: pointer;
 }
 
 .result-confirm .cancel {
-    color: var(--text-secondary);
-    background: color-mix(in srgb, var(--text) 8%, transparent);
+    color: var(--text);
+    background: var(--soft);
 }
 
 .result-confirm .delete {
-    color: #fff;
+    color: var(--on-danger);
     background: var(--danger);
 }
 
-/* Copy beneath the URL — an anchor to the created URL styled as a button, so the
-   context menu offers Copy Link while a left click copies via JS. Full width and
-   in words: it is what nearly every visit to this panel is for. */
+/* Copy, where Create Link was and as it looked. An anchor to the created URL, so
+   the context menu offers Copy Link while a left click copies. */
 .result-copy {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 7px;
-    padding: 6px 12px;
-    text-decoration: none;
-    font-family: inherit;
-    font-size: 18px;
+    min-width: 104px;
+    min-height: 40px;
+    margin-left: auto;
+    padding: 0 16px;
+    border-radius: 20px;
+    font-size: 14.5px;
     font-weight: 600;
-    color: var(--accent-text);
+    white-space: nowrap;
+    color: #fff;
+    background: #0068de;
+    box-shadow: 0 1px 2px rgba(10, 30, 90, 0.18), 0 6px 16px -9px rgba(0, 70, 190, 0.7);
     cursor: pointer;
-    transition: color 0.15s ease, opacity 0.15s ease;
+    transition: background 0.15s ease;
 }
 
-.result-copy svg {
-    display: block;
-}
+.result-copy[hidden] { display: none; }
+.result-copy svg { display: block; }
+.result-copy:hover { color: #fff; text-decoration: none; }
+.result-copy.copied { background: #0a7854; }
 
-/* An anchor, so the global `a:hover` underline applies unless refused. */
-.result-copy:hover {
-    text-decoration: none;
-    color: var(--accent-hover);
-}
-
-.result-copy.copied {
-    color: var(--switch-on-text);
+@media (max-width: 389px) {
+    .result-copy { min-width: 0; padding: 0 14px; }
+    .result-copy svg { display: none; }
 }
 
 /* Expired link: nothing to copy, so the button goes inert and gray. */
 .result-copy.disabled {
     pointer-events: none;
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
+    background: var(--soft);
+    box-shadow: none;
     cursor: not-allowed;
 }
 
@@ -4411,12 +4322,6 @@ html.history-collapsed .history-body {
 
 .history-clear-expired:hover {
     text-decoration: underline;
-}
-
-/* The kind as a word before the time on the meta line. Its color is its mark's. */
-.kind-word {
-    flex: none;
-    font-weight: 600;
 }
 
 /* What the link holds: a plain bubble, as wide as its contents, whose tail corner
