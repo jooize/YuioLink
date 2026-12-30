@@ -2757,6 +2757,7 @@ dependencies = [
  "infer",
  "ipnet",
  "maud",
+ "nu-ansi-term",
  "phonenumber",
  "psl",
  "qrcode",

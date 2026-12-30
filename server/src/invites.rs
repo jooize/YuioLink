@@ -23,6 +23,7 @@ use crate::config::Config;
 use crate::db;
 use crate::error::AppError;
 use crate::files::human_size;
+use crate::paint::Paint;
 use crate::security::OWN_FORMS;
 use crate::views::{self, document_short, home_chip, humanize_duration, humanize_expires_in};
 use crate::web::{AppState, parse_duration};
@@ -85,6 +86,11 @@ fn set_pass(res: &mut Response, state: &AppState, pass: &str, seconds: i64) {
 // Pages
 // --------------------------------------------------------------------------
 
+/// A number and its unit, kept on one line.
+fn whole(amount: &str) -> String {
+    amount.replace(' ', "\u{a0}")
+}
+
 fn page(title: &str, body: Markup) -> Markup {
     document_short(
         &format!("YuioLink \u{2014} {title}"),
@@ -99,12 +105,12 @@ fn page(title: &str, body: Markup) -> Markup {
 
 /// `GET /invite` — whether this browser may share files, why, and until when.
 pub async fn status(State(state): State<AppState>, MayUpload(who): MayUpload) -> Response {
-    let limit = human_size(state.files.max_file);
+    let limit = whole(&human_size(state.files.max_file));
     let body = match &who {
         Some(Uploader::Invited { until, .. }) => html! {
-            p.meta {
+            p.meta.block-text {
                 "This browser can share files and images up to " (limit) ". "
-                "That ends in " strong { (humanize_expires_in(until)) } "."
+                "That ends in " strong { (whole(&humanize_expires_in(until))) } "."
             }
             a.btn.btn-block href="/" { "Share Something" }
             form method="post" action="/invite/leave" {
@@ -112,14 +118,14 @@ pub async fn status(State(state): State<AppState>, MayUpload(who): MayUpload) ->
             }
         },
         Some(Uploader::Network) => html! {
-            p.meta {
+            p.meta.block-text {
                 "You are on a network this site trusts, so you can share files and images up to "
                 (limit) "."
             }
             a.btn.btn-block href="/" { "Share Something" }
         },
         None => html! {
-            p.meta {
+            p.meta.block-text {
                 "Anyone can share links and text here. Files and images take an invite from "
                 "whoever runs this site. If you have one, open its link in this browser."
             }
@@ -142,16 +148,16 @@ pub async fn show(State(state): State<AppState>, Path(token): Path<String>) -> R
         Err(e) => return AppError::internal(e).into_response(),
     };
     let body = html! {
-        p.meta {
+        p.meta.block-text {
             "Accept, and this browser can share files and images here for "
-            strong { (humanize_duration(seconds)) } ", up to "
-            (human_size(state.files.max_file)) " each. Every one still expires within "
-            (humanize_duration(state.max_ttl_secs)) "."
+            strong { (whole(&humanize_duration(seconds))) } ", up to "
+            (whole(&human_size(state.files.max_file))) " each. Every one still expires within "
+            (whole(&humanize_duration(state.max_ttl_secs))) "."
         }
         form method="post" action={ "/invite/" (token) } {
             button.btn.btn-block type="submit" { "Accept Invite" }
         }
-        p.meta {
+        p.meta.block-text {
             "It is kept as a cookie in this browser only, so accept it where you will use it. "
             "An invite usually works once."
         }
@@ -164,7 +170,7 @@ pub async fn show(State(state): State<AppState>, Path(token): Path<String>) -> R
 /// tell them apart, and does not need this page to.
 fn over() -> Response {
     let body = html! {
-        p.meta {
+        p.meta.block-text {
             "It was already accepted, it expired, or it was taken back. "
             "Ask whoever sent it for a new one."
         }
@@ -343,6 +349,7 @@ pub async fn run(command: Command, config: &Config) -> anyhow::Result<()> {
         );
     }
     let pool = db::connect(&config.db_path).await?;
+    let (out, err) = (Paint::stdout(), Paint::stderr());
     match command {
         Command::Help => print!("{USAGE}"),
         Command::Create {
@@ -353,32 +360,30 @@ pub async fn run(command: Command, config: &Config) -> anyhow::Result<()> {
             let token = yuiolink_core::generate_token();
             let (id, accept_by) =
                 db::insert_invite(&pool, &label, &token, OPEN_SECS, access, devices).await?;
-            println!("{}invite/{token}", config.base_url);
+            println!("{}", out.id(format!("{}invite/{token}", config.base_url)));
             // Beside the link, not in it: `| pbcopy` takes the link alone.
-            eprintln!(
-                "\nInvite {id} for {label}: {} may accept it until {accept_by} UTC,\n\
-                 then share files for {}. The link is not shown again.",
-                if devices == 1 {
-                    "one browser".to_owned()
-                } else {
-                    format!("{devices} browsers")
-                },
-                humanize_duration(access),
-            );
+            eprint!("\n{}", made(id, &label, devices, access, &accept_by, err));
         }
         Command::List => {
             let invites = db::list_invites(&pool).await?;
             if invites.is_empty() {
-                println!("No invites. Make one with: yuiolink-server invite create LABEL");
-            }
-            for i in &invites {
-                println!("{}", list_line(i));
+                println!(
+                    "{} No invites. `create LABEL` makes one.",
+                    out.dim("\u{2205}")
+                );
+            } else {
+                print!("{}", table(&invites, out));
             }
         }
         Command::Revoke { id, files } => match db::revoke_invite(&pool, id, files).await? {
-            None => anyhow::bail!("There is no invite {id}. `invite list` shows them."),
+            None => anyhow::bail!("There is no invite {id}. `list` shows them."),
             Some((label, withdrawn)) => {
-                println!("Revoked invite {id} for {label}. Nobody can share files with it now.");
+                println!(
+                    "{} revoked invite {}: {label}",
+                    out.good("\u{2713}"),
+                    out.id(id)
+                );
+                println!("Nobody can share files with it now.");
                 match (files, withdrawn) {
                     (true, 0) => println!("It had no files left."),
                     (true, n) => println!(
@@ -394,27 +399,62 @@ pub async fn run(command: Command, config: &Config) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn list_line(i: &db::Invite) -> String {
-    let mut facts = vec![format!("accepted {} of {}", i.accepted, i.devices)];
-    if i.open {
-        facts.push(format!("open until {} UTC", i.accept_by));
-    }
-    match (&i.passes_until, i.passes) {
-        (Some(until), n) if n > 0 => facts.push(format!(
-            "{n} browser{} until {until} UTC",
-            if n == 1 { "" } else { "s" }
-        )),
-        _ if !i.open => facts.push("over".into()),
-        _ => facts.push(format!("gives {}", humanize_duration(i.access_seconds))),
-    }
-    if i.files > 0 {
-        facts.push(format!(
-            "{} file{}",
+/// What `create` says beside the link.
+fn made(id: i64, label: &str, devices: i64, access: i64, accept_by: &str, p: Paint) -> String {
+    let browsers = if devices == 1 {
+        "1 browser".to_owned()
+    } else {
+        format!("{devices} browsers")
+    };
+    let row = |name: &str, value: &str| format!("{}{value}\n", p.label(format!("{name:<12}")));
+    [
+        format!("{} made invite {}: {label}\n", p.good("\u{2713}"), p.id(id)),
+        row("for:", &browsers),
+        row("accept by:", &format!("{accept_by} UTC")),
+        row(
+            "gives:",
+            &format!("{} of sharing files", humanize_duration(access)),
+        ),
+        format!("{}\n", p.note("The link is not shown again.")),
+    ]
+    .concat()
+}
+
+/// The invites, one to a row. The label comes last: it is the one thing here
+/// whose length and words someone chose.
+fn table(invites: &[db::Invite], p: Paint) -> String {
+    const NONE: &str = "\u{2205}";
+    let head = format!(
+        "{:>4}  {:<13}  {:<10}  {:<10}  {:<16}  {:<18}  {:>5}  label",
+        "id", "state", "accepted", "gives", "accept by (UTC)", "shares until (UTC)", "files"
+    );
+    let mut lines = vec![p.label(head)];
+    for i in invites {
+        let (mark, state) = if i.passes > 0 {
+            (p.good("\u{2713}"), format!("{} sharing", i.passes))
+        } else if i.open {
+            ("\u{25CC}".to_owned(), "waiting".to_owned())
+        } else {
+            (p.dim(NONE), "over".to_owned())
+        };
+        // Widths go on before the color, whose bytes would count as columns.
+        let when = |t: Option<&str>| match t {
+            // To the minute: 2027-01-06 19:22.
+            Some(t) => t.get(..16).unwrap_or(t).to_owned(),
+            None => p.dim(format!("{NONE:<16}")),
+        };
+        lines.push(format!(
+            "{}  {mark} {state:<11}  {:<10}  {:<10}  {}  {}    {:>5}  {}",
+            p.id(format!("{:>4}", i.id)),
+            format!("{} of {}", i.accepted, i.devices),
+            humanize_duration(i.access_seconds),
+            when(i.open.then_some(i.accept_by.as_str())),
+            when(i.passes_until.as_deref().filter(|_| i.passes > 0)),
             i.files,
-            if i.files == 1 { "" } else { "s" }
+            i.label,
         ));
     }
-    format!("{:>4}  {}  ({})", i.id, i.label, facts.join(", "))
+    lines.join("\n") + "\n"
 }
 
 #[cfg(test)]
@@ -475,5 +515,62 @@ mod tests {
         assert!(
             matches!(read("create -- -Anna"), Ok(Command::Create { label, .. }) if label == "-Anna")
         );
+    }
+
+    #[test]
+    fn what_is_printed_lines_up_with_and_without_color() {
+        let invite = |id, label: &str, open, passes| db::Invite {
+            id,
+            label: label.into(),
+            accept_by: "2027-01-06 19:22:10".into(),
+            access_seconds: 366 * DAY,
+            devices: 3,
+            accepted: passes,
+            open,
+            passes,
+            passes_until: (passes > 0).then(|| "2027-12-31 19:30:00".into()),
+            files: 2,
+        };
+        let rows = [
+            invite(1, "Me", true, 1),
+            invite(2, "Anna", true, 0),
+            invite(12, "Bo", false, 0),
+        ];
+        let plain = table(&rows, Paint::always(false));
+        assert!(!plain.contains('\u{1b}'));
+        let column = |line: &str, word: &str| line[..line.rfind(word).unwrap()].chars().count();
+        let lines: Vec<&str> = plain.lines().collect();
+        let at = column(lines[0], "label");
+        for (line, label) in lines[1..].iter().zip(["Me", "Anna", "Bo"]) {
+            assert_eq!(column(line, label), at, "{plain}");
+        }
+        assert!(lines[1].contains("\u{2713} 1 sharing"), "{plain}");
+        assert!(lines[2].contains("\u{25CC} waiting"), "{plain}");
+        assert!(lines[3].contains("\u{2205} over"), "{plain}");
+
+        // The color changes nothing but the color.
+        let bare = |s: &str| {
+            let mut out = String::new();
+            let mut parts = s.split('\u{1b}');
+            out.push_str(parts.next().unwrap());
+            for part in parts {
+                out.push_str(part.split_once('m').unwrap().1);
+            }
+            out
+        };
+        let colored = table(&rows, Paint::always(true));
+        assert_ne!(colored, plain);
+        assert_eq!(bare(&colored), plain);
+        let said = |on| {
+            made(
+                1,
+                "Me",
+                3,
+                366 * DAY,
+                "2027-01-06 19:22:10",
+                Paint::always(on),
+            )
+        };
+        assert_eq!(bare(&said(true)), said(false));
     }
 }

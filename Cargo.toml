@@ -12,6 +12,10 @@ license = "MIT OR Apache-2.0"
 authors = ["jooize"]
 
 [workspace.dependencies]
+# Color in what `yuiolink-server invite` prints. Already in the lock through
+# tracing-subscriber.
+nu-ansi-term = "0.50"
+
 # Crypto (client-side end-to-end encryption)
 aes-gcm = "0.10"
 rand = "0.8"

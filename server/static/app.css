@@ -401,6 +401,15 @@ main p.meta {
     font-size: 12.5px;
 }
 
+/* Sentences that take several lines: a block in the middle of the page, each
+   line starting at the same place. Blocks of one page are equally wide, so they
+   start at the same place too. */
+main p.block-text {
+    max-width: 34ch;
+    text-align: left;
+    text-wrap: pretty;
+}
+
 form {
     margin: 24px 0 0;
 }

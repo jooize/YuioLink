@@ -50,7 +50,8 @@ yuiolink-server invite revoke 3 --files                     # and what was share
 ```
 
 On the droplet, `yuiolink-invite` runs this as the service's user with its
-settings. The link it prints is shown once and is open for seven days.
+settings. The link it prints is shown once and is open for seven days. Over ssh,
+`ssh -t` gives it color; leave the `-t` out to pipe the link somewhere.
 
 Opening the link shows a page. Its button accepts the invite for that browser,
 which gets a pass in a cookie. Fetching the page accepts nothing, so a chat

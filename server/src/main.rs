@@ -11,6 +11,7 @@ mod invites;
 mod joining;
 mod legal;
 mod licenses;
+mod paint;
 mod phone;
 mod qr;
 mod ratelimit;
@@ -75,9 +76,17 @@ async fn main() -> anyhow::Result<()> {
                     print!("{}", invites::USAGE);
                     Ok(())
                 }
-                Ok(command) => invites::run(command, &config::Config::from_env()?).await,
+                Ok(command) => {
+                    let config = config::Config::from_env()?;
+                    if let Err(why) = invites::run(command, &config).await {
+                        eprintln!("{} {why:#}", paint::Paint::stderr().refused("\u{2717}"));
+                        std::process::exit(1);
+                    }
+                    Ok(())
+                }
                 Err(why) => {
-                    eprint!("{why}\n\n{}", invites::USAGE);
+                    let mark = paint::Paint::stderr().refused("\u{2717}");
+                    eprint!("{mark} {why}\n\n{}", invites::USAGE);
                     std::process::exit(2);
                 }
             };
