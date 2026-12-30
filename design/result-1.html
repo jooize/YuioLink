@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<!-- Round 1: what a new link looks like once it is made. Tokens are app.css's; nothing is live. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The new link, round 1</title><style>
+:root{color-scheme:light;
+    --window-width: 480px;
+    --accent: #007aff;
+    --accent-hover: #2b90ff;
+    --accent-press: #0066d6;
+    --accent-text: #0062d8;
+    --name-alt: #0b2f6b;
+    --result-text: #0a7854;
+    --purple-text: #9546bd;
+    --switch-on: #34c759;
+    --switch-on-text: #289945;
+    --switch-off: rgba(120, 120, 128, 0.32);
+    --result: #10b981;
+    --warn: #8a5400;
+    --danger: #d70015;
+    --on-danger: #fff;
+    --forget: #ff9500;
+    --forget-text: #a34a00;
+    --text-kind: #ad5200;
+    --file-kind: #0c6a70;
+    --purple: #af52de;
+    --c-public: #c11574;
+    --c-secret: #14702f;
+    --c-once: #8b2fc9;
+    --c-port: #995c00;
+    --c-host: #0062cc;
+    --c-sub: #416785;
+    --c-path: #197143;
+    --c-key: #6f4fc3;
+    --c-frag: #0b6e6e;
+    --side: oklch(0.865 0.072 275);
+    --sheet: oklch(0.94 0.026 275);
+    --card-bg: oklch(0.965 0.029 275);
+    --sheet-shadow: 0 0 0 0.5px oklch(0.55 0.1 275 / 0.16), 0 0 6px oklch(0.42 0.12 275 / 0.14), 0 0 44px oklch(0.42 0.12 275 / 0.3);
+    --bg-2: #f6f7f9;
+    --text: #1d1d1f;
+    --text-secondary: rgba(60, 60, 67, 0.74);
+    --text-tertiary: rgba(60, 60, 67, 0.58);
+    --card-border: rgba(255, 255, 255, 0.7);
+    --card-highlight: rgba(255, 255, 255, 0.9);
+    --card-shadow: 0 24px 70px -22px rgba(20, 24, 40, 0.42), 0 8px 22px -14px rgba(20, 24, 40, 0.28);
+    --lift: 0 1px 2px rgba(20, 24, 40, 0.07), 0 5px 14px -8px rgba(20, 24, 40, 0.22), inset 0 1px 0 var(--card-highlight);
+    --well: #fff;
+    --stripe-1: 6%;
+    --stripe-2: 13%;
+    --menu-bg: #fff;
+    --composer: #fff;
+    --composer-line: oklch(0.62 0.11 275);
+    --soft: oklch(0.915 0.045 275);
+    --ink-end: #000;
+    --ink-keep: 82%;
+    --time-ink: oklch(0.5 0.15 275);
+    --field-bg: rgba(255, 255, 255, 0.72);
+    --field-border: rgba(0, 0, 0, 0.1);
+    --separator: rgba(0, 0, 0, 0.08);
+    --radius-window: 28px;
+    --radius-control: 12px;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", "Segoe UI", Roboto, system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Monaco, "Cascadia Code", monospace;
+    --hc-solid: #fff;
+    --hc-gray: #6e6e73;}
+html.dark{color-scheme:dark;
+        --accent: #0a84ff;
+        --accent-hover: #3d9bff;
+        --accent-press: #0a6fd6;
+        --accent-text: #48a3ff;
+        --name-alt: #a9c8ff;
+        --result-text: #34d399;
+        --purple-text: #c770f5;
+        --switch-on-text: #34c759;
+        --switch-off: rgba(120, 120, 128, 0.5);
+        --result: #34d399;
+        --warn: #ffd60a;
+        --danger: #ff5d54;
+        --on-danger: #1c0505;
+        --forget: #ff9f0a;
+        --forget-text: #ff9f0a;
+        --text-kind: #ff9f0a;
+        --file-kind: #5ccfd6;
+        --purple: #bf5af2;
+        --c-public: #ff6fb5;
+        --c-secret: #4ade74;
+        --c-once: #e6b5ff;
+        --c-port: #ff9f0a;
+        --c-host: #4da3ff;
+        --c-sub: #7fa8cc;
+        --c-path: #4fbf85;
+        --c-key: #b39ae8;
+        --c-frag: #3fb8b8;
+        --side: oklch(0.33 0.075 275);
+        --sheet: oklch(0.185 0.03 275);
+        --card-bg: oklch(0.3 0.045 275);
+        --sheet-shadow: 0 0 0 0.5px oklch(0.8 0.08 275 / 0.24), 0 0 6px rgba(0, 0, 0, 0.4), 0 0 44px rgba(0, 0, 0, 0.6);
+        --bg-2: #202024;
+        --text: #f5f5f7;
+        --text-secondary: rgba(235, 235, 245, 0.72);
+        --text-tertiary: rgba(235, 235, 245, 0.56);
+        --card-border: rgba(255, 255, 255, 0.1);
+        --card-highlight: rgba(255, 255, 255, 0.09);
+        --card-shadow: 0 28px 80px -24px rgba(0, 0, 0, 0.7), 0 10px 26px -16px rgba(0, 0, 0, 0.6);
+        --lift: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 20px -10px rgba(0, 0, 0, 0.9), inset 0 1px 0 var(--card-highlight);
+        --well: var(--card-bg);
+        --stripe-1: 10%;
+        --stripe-2: 20%;
+        --menu-bg: oklch(0.36 0.045 275);
+        --composer: oklch(0.36 0.045 275);
+        --composer-line: oklch(0.62 0.09 275);
+        --soft: oklch(0.42 0.065 275);
+        --ink-end: #fff;
+        --ink-keep: 58%;
+        --time-ink: oklch(0.8 0.09 275);
+        --field-bg: rgba(255, 255, 255, 0.06);
+        --field-border: rgba(255, 255, 255, 0.12);
+        --separator: rgba(255, 255, 255, 0.1);
+        --hc-solid: #2c2c2e;
+        --hc-gray: #8e8e93;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--sheet);color:var(--text);font:15px/1.45 var(--font);-webkit-font-smoothing:antialiased}
+.top{max-width:1580px;margin:0 auto;padding:44px 28px 6px}
+h1{font-size:26px;letter-spacing:-.02em;margin:0 0 8px}
+.top p{margin:0;max-width:66ch;color:var(--text-secondary)}
+.mode{position:fixed;top:16px;right:16px;z-index:5;border:0;border-radius:18px;min-height:36px;padding:0 15px;font:600 13.5px var(--font);color:var(--text);background:var(--soft);cursor:pointer}
+section{max-width:1580px;margin:0 auto;padding:34px 28px 26px}
+h2{margin:0;font-size:19px;letter-spacing:-.01em}
+section>p{margin:4px 0 18px;max-width:70ch;color:var(--text-secondary)}
+.row{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:18px;align-items:start}
+.win{background:var(--card-bg);border:.5px solid var(--card-border);border-radius:28px;box-shadow:var(--lift);padding:18px}
+button,a{font:inherit;color:inherit;text-decoration:none}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg{display:block}
+.name{font:700 30px/1.1 var(--font-mono);letter-spacing:-.02em;color:var(--accent-text);white-space:nowrap}
+.name i{font-style:normal}.name i+i{margin-left:.28em}.name i:nth-child(even){color:var(--name-alt)}
+.name.long{font-size:18.5px}
+.url{font:13px/1.4 var(--font-mono);color:var(--text-secondary);white-space:nowrap}
+.url b{font-weight:500;color:var(--text)}
+.meta{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-secondary);white-space:nowrap}
+.ink{color:var(--k)}
+.k-image,.k-file{--k:var(--file-kind)}.k-link{--k:var(--accent-text)}.k-text{--k:var(--text-kind)}
+.t-public{--t:var(--c-public)}.t-secret{--t:var(--c-secret)}.t-once{--t:var(--c-once)}.tmark{color:var(--t)}
+.copy{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 20px;border:0;border-radius:22px;font-weight:600;font-size:15px;color:#fff;background:#0068de;white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 13px;border:0;border-radius:18px;font-weight:600;font-size:13.5px;background:var(--soft);white-space:nowrap}
+.dot{display:grid;place-items:center;width:40px;height:40px;flex:none;border:0;border-radius:50%;background:var(--soft)}
+.tile{display:grid;place-items:center;overflow:hidden;color:var(--k);background:color-mix(in srgb,var(--k) 12%,transparent)}
+.tile.k-image{background:none}
+.tile svg.scene{width:100%;height:100%}
+.qrbox{background:#fff;overflow:hidden}
+.qr{width:100%;height:100%}
+.note{font-size:12.5px;line-height:1.4;color:var(--text-secondary)}
+.say{margin:0;text-align:center;font-size:13px;font-weight:500;color:var(--text-secondary);padding-top:12px}
+
+/* A: the composer turns into the link */
+.a .box{border:1px solid var(--composer-line);border-radius:26px;background:var(--composer)}
+.a .head{display:flex;gap:14px;align-items:center;padding:15px 16px 13px}
+.a .tile{width:64px;height:64px;border-radius:15px;flex:none}
+.a .words{min-width:0;display:grid;gap:3px}
+:is(.a,.d) .name.long{display:grid;grid-template-columns:auto auto;justify-content:start;column-gap:.4em;font-size:19px;line-height:1.2}
+:is(.a,.d) .name.long i+i{margin-left:0}.d .line .name.long i:nth-child(3),.a .name.long i:nth-child(3){color:var(--name-alt)}
+.d .line .name.long i:nth-child(4),.a .name.long i:nth-child(4){color:var(--accent-text)}
+.a .bar{display:flex;gap:6px;align-items:center;padding:0 8px 8px}
+.a .bar .dot{width:36px;height:36px}
+.a .bar .copy{margin-left:auto;min-height:40px;border-radius:20px;font-size:14.5px;padding:0 18px}
+
+/* B: what you shared, as a message; the link signs it */
+.b .msg{position:relative;overflow:hidden;border-radius:22px 22px 22px 6px;background:var(--well);border:.5px solid var(--card-border);box-shadow:var(--lift)}
+html.dark .b .msg{background:var(--composer)}
+.b .msg.k-image{width:100%;aspect-ratio:16/10}
+.b .msg.words{padding:14px 17px;font-size:16px;line-height:1.4;width:fit-content;max-width:100%;overflow-wrap:anywhere}
+.b .msg.filed{display:flex;align-items:center;gap:13px;padding:12px 18px 12px 12px;width:fit-content}
+.b .msg .tile{width:46px;height:46px;border-radius:12px}
+.b .sign{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:16px 2px 15px}
+.b .acts{display:flex;gap:8px}.b .copy{flex:1}
+.b .dot{width:44px;height:44px}
+
+/* C: two tiles: what goes in, and the way out */
+.c{text-align:center}
+.c .tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.c .tile,.c .qrbox{aspect-ratio:1;border-radius:22px}
+.c .tile:not(.k-image){padding:16px;align-content:center;gap:9px;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+.c .tile span{color:var(--text)}
+.c .qrbox{padding:9px;box-shadow:0 0 0 .5px var(--separator)}
+.c .name{margin-top:18px}.c .url{margin:3px 0 8px}.c .meta{justify-content:center;margin-bottom:14px}
+.c .copy{width:100%}
+.c .less{display:flex;justify-content:center;gap:26px;padding-top:13px;font-weight:600;font-size:13.5px;color:var(--text-secondary)}
+
+/* D: only the name */
+.d .line{display:flex;align-items:center;gap:12px}
+.d .line .name{flex:1;font-size:34px}.d .line .name.long{font-size:19px}
+.d .copy{padding:0 18px}
+.d .under{display:flex;align-items:center;gap:10px;margin-top:13px;padding-top:13px;border-top:.5px solid var(--separator)}
+.d .tile{width:34px;height:34px;border-radius:9px;flex:none}
+.d .under .meta{flex:1}
+.d .under .dot{width:34px;height:34px;background:none}
+</style></head><body>
+<button class="mode" type="button">Dark</button>
+<div class="top"><h1>The new link, round 1</h1>
+<p>Four ways to show a link once it is made, each with an image, a file, a link and a text. In all of them words have one color, and only the marks are colored: teal for files and images, blue for links, orange for text.</p></div>
+<div id="out"></div>
+<script>
+const QR=`<svg class="qr" viewBox="-2 -2 29 29" role="img" aria-label="QR code"><path fill="#0a4fc4" d="M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM8 0h1v1h-1zM9 0h1v1h-1zM10 0h1v1h-1zM12 0h1v1h-1zM14 0h1v1h-1zM15 0h1v1h-1zM18 0h1v1h-1zM19 0h1v1h-1zM20 0h1v1h-1zM21 0h1v1h-1zM22 0h1v1h-1zM23 0h1v1h-1zM24 0h1v1h-1zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM9 1h1v1h-1zM10 1h1v1h-1zM16 1h1v1h-1zM18 1h1v1h-1zM24 1h1v1h-1zM0 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM6 2h1v1h-1zM8 2h1v1h-1zM10 2h1v1h-1zM11 2h1v1h-1zM14 2h1v1h-1zM16 2h1v1h-1zM18 2h1v1h-1zM20 2h1v1h-1zM21 2h1v1h-1zM22 2h1v1h-1zM24 2h1v1h-1zM0 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM8 3h1v1h-1zM9 3h1v1h-1zM11 3h1v1h-1zM13 3h1v1h-1zM14 3h1v1h-1zM16 3h1v1h-1zM18 3h1v1h-1zM20 3h1v1h-1zM21 3h1v1h-1zM22 3h1v1h-1zM24 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM6 4h1v1h-1zM14 4h1v1h-1zM15 4h1v1h-1zM16 4h1v1h-1zM18 4h1v1h-1zM20 4h1v1h-1zM21 4h1v1h-1zM22 4h1v1h-1zM24 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM8 5h1v1h-1zM11 5h1v1h-1zM12 5h1v1h-1zM13 5h1v1h-1zM18 5h1v1h-1zM24 5h1v1h-1zM0 6h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM19 6h1v1h-1zM20 6h1v1h-1zM21 6h1v1h-1zM22 6h1v1h-1zM23 6h1v1h-1zM24 6h1v1h-1zM9 7h1v1h-1zM12 7h1v1h-1zM14 7h1v1h-1zM0 8h1v1h-1zM1 8h1v1h-1zM4 8h1v1h-1zM5 8h1v1h-1zM6 8h1v1h-1zM11 8h1v1h-1zM15 8h1v1h-1zM19 8h1v1h-1zM21 8h1v1h-1zM22 8h1v1h-1zM23 8h1v1h-1zM24 8h1v1h-1zM0 9h1v1h-1zM1 9h1v1h-1zM3 9h1v1h-1zM4 9h1v1h-1zM5 9h1v1h-1zM9 9h1v1h-1zM10 9h1v1h-1zM12 9h1v1h-1zM13 9h1v1h-1zM14 9h1v1h-1zM15 9h1v1h-1zM16 9h1v1h-1zM17 9h1v1h-1zM20 9h1v1h-1zM21 9h1v1h-1zM23 9h1v1h-1zM0 10h1v1h-1zM4 10h1v1h-1zM5 10h1v1h-1zM6 10h1v1h-1zM8 10h1v1h-1zM11 10h1v1h-1zM12 10h1v1h-1zM15 10h1v1h-1zM19 10h1v1h-1zM21 10h1v1h-1zM22 10h1v1h-1zM1 11h1v1h-1zM4 11h1v1h-1zM7 11h1v1h-1zM8 11h1v1h-1zM10 11h1v1h-1zM11 11h1v1h-1zM14 11h1v1h-1zM15 11h1v1h-1zM16 11h1v1h-1zM20 11h1v1h-1zM22 11h1v1h-1zM23 11h1v1h-1zM0 12h1v1h-1zM3 12h1v1h-1zM6 12h1v1h-1zM7 12h1v1h-1zM8 12h1v1h-1zM10 12h1v1h-1zM12 12h1v1h-1zM15 12h1v1h-1zM17 12h1v1h-1zM18 12h1v1h-1zM21 12h1v1h-1zM22 12h1v1h-1zM23 12h1v1h-1zM24 12h1v1h-1zM0 13h1v1h-1zM1 13h1v1h-1zM2 13h1v1h-1zM3 13h1v1h-1zM4 13h1v1h-1zM5 13h1v1h-1zM7 13h1v1h-1zM13 13h1v1h-1zM15 13h1v1h-1zM16 13h1v1h-1zM20 13h1v1h-1zM23 13h1v1h-1zM2 14h1v1h-1zM6 14h1v1h-1zM8 14h1v1h-1zM9 14h1v1h-1zM15 14h1v1h-1zM16 14h1v1h-1zM17 14h1v1h-1zM18 14h1v1h-1zM19 14h1v1h-1zM20 14h1v1h-1zM21 14h1v1h-1zM22 14h1v1h-1zM4 15h1v1h-1zM5 15h1v1h-1zM7 15h1v1h-1zM9 15h1v1h-1zM10 15h1v1h-1zM12 15h1v1h-1zM15 15h1v1h-1zM19 15h1v1h-1zM20 15h1v1h-1zM22 15h1v1h-1zM23 15h1v1h-1zM0 16h1v1h-1zM1 16h1v1h-1zM2 16h1v1h-1zM4 16h1v1h-1zM6 16h1v1h-1zM7 16h1v1h-1zM11 16h1v1h-1zM15 16h1v1h-1zM16 16h1v1h-1zM17 16h1v1h-1zM18 16h1v1h-1zM19 16h1v1h-1zM20 16h1v1h-1zM21 16h1v1h-1zM22 16h1v1h-1zM8 17h1v1h-1zM10 17h1v1h-1zM12 17h1v1h-1zM14 17h1v1h-1zM16 17h1v1h-1zM20 17h1v1h-1zM0 18h1v1h-1zM1 18h1v1h-1zM2 18h1v1h-1zM3 18h1v1h-1zM4 18h1v1h-1zM5 18h1v1h-1zM6 18h1v1h-1zM11 18h1v1h-1zM12 18h1v1h-1zM14 18h1v1h-1zM16 18h1v1h-1zM18 18h1v1h-1zM20 18h1v1h-1zM0 19h1v1h-1zM6 19h1v1h-1zM8 19h1v1h-1zM11 19h1v1h-1zM16 19h1v1h-1zM20 19h1v1h-1zM21 19h1v1h-1zM22 19h1v1h-1zM24 19h1v1h-1zM0 20h1v1h-1zM2 20h1v1h-1zM3 20h1v1h-1zM4 20h1v1h-1zM6 20h1v1h-1zM8 20h1v1h-1zM12 20h1v1h-1zM16 20h1v1h-1zM17 20h1v1h-1zM18 20h1v1h-1zM19 20h1v1h-1zM20 20h1v1h-1zM21 20h1v1h-1zM22 20h1v1h-1zM23 20h1v1h-1zM24 20h1v1h-1zM0 21h1v1h-1zM2 21h1v1h-1zM3 21h1v1h-1zM4 21h1v1h-1zM6 21h1v1h-1zM9 21h1v1h-1zM13 21h1v1h-1zM14 21h1v1h-1zM16 21h1v1h-1zM17 21h1v1h-1zM18 21h1v1h-1zM19 21h1v1h-1zM22 21h1v1h-1zM23 21h1v1h-1zM24 21h1v1h-1zM0 22h1v1h-1zM2 22h1v1h-1zM3 22h1v1h-1zM4 22h1v1h-1zM6 22h1v1h-1zM9 22h1v1h-1zM10 22h1v1h-1zM14 22h1v1h-1zM17 22h1v1h-1zM18 22h1v1h-1zM21 22h1v1h-1zM23 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM8 23h1v1h-1zM12 23h1v1h-1zM14 23h1v1h-1zM15 23h1v1h-1zM18 23h1v1h-1zM19 23h1v1h-1zM20 23h1v1h-1zM21 23h1v1h-1zM22 23h1v1h-1zM23 23h1v1h-1zM0 24h1v1h-1zM1 24h1v1h-1zM2 24h1v1h-1zM3 24h1v1h-1zM4 24h1v1h-1zM5 24h1v1h-1zM6 24h1v1h-1zM8 24h1v1h-1zM11 24h1v1h-1zM12 24h1v1h-1zM13 24h1v1h-1zM14 24h1v1h-1zM17 24h1v1h-1zM22 24h1v1h-1zM23 24h1v1h-1zM24 24h1v1h-1z"/></svg>`;
+const S=(d,w=18,sw=1.5,vb="0 0 18 18")=>`<svg width="${w}" height="${w}" viewBox="${vb}" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I={
+ copy:S('<rect x="6" y="6" width="9.6" height="9.6" rx="2.4"/><path d="M3.6 12A2 2 0 0 1 2.4 10V4.4a2 2 0 0 1 2-2H10a2 2 0 0 1 1.9 1.2"/>',17,1.6),
+ eye:S('<path d="M1.8 9S4.4 4.2 9 4.2 16.2 9 16.2 9 13.6 13.8 9 13.8 1.8 9 1.8 9Z"/><circle cx="9" cy="9" r="2.1"/>'),
+ bin:S('<path d="M3.4 5h11.2M7 5V3.6c0-.5.4-.9.9-.9h2.2c.5 0 .9.4.9.9V5M5 5l.6 9c0 .6.5 1.1 1.1 1.1h4.6c.6 0 1.1-.5 1.1-1.1L13 5"/>'),
+ qr:S('<rect x="2.6" y="2.6" width="5" height="5" rx="1.2"/><rect x="10.4" y="2.6" width="5" height="5" rx="1.2"/><rect x="2.6" y="10.4" width="5" height="5" rx="1.2"/><path d="M10.6 10.6h1.6v1.6M15.2 10.6v1.2M10.6 15.2h1.2M15.2 14.4v.8h-1"/>'),
+ dots:'<svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle cx="3" cy="9" r="1.8"/><circle cx="9" cy="9" r="1.8"/><circle cx="15" cy="9" r="1.8"/></svg>',
+ file:(w)=>S('<path d="M4 3.4c0-1 .8-1.8 1.8-1.8h4.6L14 5.2v9.4c0 1-.8 1.8-1.8 1.8H5.8c-1 0-1.8-.8-1.8-1.8Z"/><path d="M10.2 1.8v3.6h3.6"/>',w),
+ link:(w)=>S('<path d="M2.6 9h12.2M9.8 4l5 5-5 5"/>',w,1.9),
+ text:(w)=>`<svg width="${w}" height="${w}" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 8.6C2 6 3.3 4.2 5.6 3.3l.5.9C4.8 4.9 4.1 5.9 4 7h1.2c.8 0 1.4.6 1.4 1.4v1.8c0 .8-.6 1.4-1.4 1.4H3.4C2.6 11.6 2 11 2 10.2V8.6Zm5.4 0c0-2.6 1.3-4.4 3.6-5.3l.5.9C10.2 4.9 9.5 5.9 9.4 7h1.2c.8 0 1.4.6 1.4 1.4v1.8c0 .8-.6 1.4-1.4 1.4H8.8c-.8 0-1.4-.6-1.4-1.4V8.6Z"/></svg>`,
+ image:(w)=>S('<rect x="1.8" y="2.8" width="14.4" height="12.4" rx="2.4"/><circle cx="6" cy="6.8" r="1.2"/><path d="m2.6 13 3.9-3.3 2.4 2 3.4-3.4 3.6 3.4"/>',w),
+ public:S('<circle cx="9" cy="9" r="6.6"/><path d="M2.6 9h12.8M9 2.4c1.9 1.8 2.9 4 2.9 6.6S10.900 13.800 9 15.600C7.100 13.800 6.100 11.600 6.100 9S7.100 4.200 9 2.400Z"/>',14,1.6),
+ secret:S('<rect x="4" y="8" width="10" height="7.200" rx="1.700"/><path d="M6.300 8V5.900a2.700 2.700 0 0 1 5.400 0V8"/>',14,1.7),
+ once:'<svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M7.200 1c.5 2.600 3.800 4 3.800 7.600A4 4 0 0 1 3 8.600c0-2 1.200-3.300 2.200-4 0 1.400.5 2.500 1.500 3C6.400 5.400 6.800 3.200 7.200 1Z"/></svg>'};
+const scene=`<svg class="scene" viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Sample picture: a lake at dusk"><rect width="320" height="200" fill="#f6b48f"/><rect width="320" height="74" fill="#7f86c9"/><rect y="50" width="320" height="42" fill="#d897a8"/><circle cx="222" cy="88" r="19" fill="#fff0cf"/><path d="M0 112 52 66l38 32 46-52 62 66 40-26 82 40v20H0Z" fill="#4a4f86"/><path d="M0 122h320v78H0Z" fill="#35406f"/><path d="M192 122h60l-14 12h-32ZM204 142h36l-8 8h-20ZM212 158h20l-5 6h-10Z" fill="#f6c6a0"/><path d="M0 200v-34l18-26 16 26 12-20 20 54Z" fill="#1d2344"/></svg>`;
+const X=[
+ {kind:"image",type:"public",name:["maple"],left:"7 days left",what:"59 KB",label:"Image",tname:"Public"},
+ {kind:"file",type:"once",name:["vague","roping","blur","violin"],left:"1 day left",what:"Quarterly plan.pdf",size:"1.2 MB",label:"File",tname:"One-Time"},
+ {kind:"link",type:"public",name:["pebble"],left:"7 days left",what:"example.com/articles/2026/lake-guide",label:"Link",tname:"Public"},
+ {kind:"text",type:"secret",name:["coral","desk","violin","moth"],left:"1 hour left",what:"Door code 4711. The good bread is on the top shelf, help yourself.",label:"Text",tname:"Secret"}];
+const name=(x)=>`<div class="name ${x.name.length>1?"long":""}">${x.name.map((n)=>`<i>${n}</i>`).join("")}</div>`;
+const url=(x)=>`<div class="url"><b>yuio.link</b>${x.name.length>1?"":"/"+x.name[0]}</div>`;
+const tile=(x,w)=>`<div class="tile k-${x.kind}">${x.kind==="image"?scene:I[x.kind](w)}</div>`;
+const meta=(x,k=true)=>`<div class="meta"><span class="tmark t-${x.type}">${I[x.type]}</span>${x.tname}${k?` \u00b7 ${x.label}`:""} \u00b7 ${x.left}</div>`;
+const b=(c,label,ic,word="")=>`<button type="button" class="${c}" aria-label="${label}" title="${label}">${ic}${word}</button>`;
+const D=[
+ ["a","A. The composer becomes the link","The same bubble, in the same place, with the same shape as when you wrote in it. Create Link turns into Copy Link under your pointer, so making and copying is two presses without moving. New puts the empty field back.",(x)=>`<div class="box"><div class="head">${tile(x,28)}<div class="words">${name(x)}${meta(x,false)}</div></div><div class="bar">${b("pill","New link","","New")}${b("dot","QR code",I.qr)}${b("dot","Preview",I.eye)}${b("dot","Delete",I.bin)}${b("copy","Copy Link",I.copy,"Copy")}</div></div><p class="say">${{public:"Short link, easy to say. Anyone can find it.",secret:"Four-word link, practically impossible to guess.",once:"Unguessable link, deleted after one use."}[x.type]}</p>`],
+ ["b","B. Your message, signed by its link","What you shared comes first and large, as in the history below it: a picture is a picture. The link signs it, and Copy runs along the bottom. It reads as something you sent.",(x)=>`${x.kind==="image"?`<div class="msg k-image">${scene}</div>`:x.kind==="file"?`<div class="msg filed k-file">${tile(x,24)}<div><b>${x.what}</b><div class="note">${x.size}</div></div></div>`:`<div class="msg words">${x.what}</div>`}<div class="sign"><div>${name(x)}<div style="height:5px"></div>${meta(x)}</div></div><div class="acts">${b("copy","Copy Link",I.copy,"Copy Link")}${b("dot","QR code",I.qr)}${b("dot","More: preview, delete",I.dots)}</div>`],
+ ["c","C. Two tiles: what is in it, and the way out","The picture and the QR code stand side by side at the same size. Best for handing a link to a phone across the table, and the tallest of the four.",(x)=>`<div class="tiles">${x.kind==="image"?tile(x):`<div class="tile k-${x.kind}">${I[x.kind](30)}<span>${x.what}</span></div>`}<div class="qrbox">${QR}</div></div>${name(x)}${url(x)}${meta(x)}${b("copy","Copy Link",I.copy,"Copy Link")}<div class="less"><a href="#">Preview</a><a href="#">Delete</a></div>`],
+ ["d","D. The name and nothing else","One line: the name, large, and Copy. What it holds is a small tile under it, and the rest waits behind the dots. The quietest, and the smallest.",(x)=>`<div class="line">${name(x)}${b("copy","Copy Link",I.copy,"Copy")}</div><div class="under">${tile(x,18)}${meta(x)}${b("dot","QR code",I.qr)}${b("dot","More: preview, delete",I.dots)}</div>`]];
+document.getElementById("out").innerHTML=D.map(([c,t,p,f])=>`<section><h2>${t}</h2><p>${p}</p><div class="row">${X.map((x)=>`<div class="win ${c}">${f(x)}</div>`).join("")}</div></section>`).join("");
+const m=document.querySelector(".mode"),set=(d)=>{document.documentElement.classList.toggle("dark",d);m.textContent=d?"Light":"Dark"};
+set(matchMedia("(prefers-color-scheme: dark)").matches);m.onclick=()=>set(!document.documentElement.classList.contains("dark"));
+document.addEventListener("click",(e)=>{if(e.target.closest("a"))e.preventDefault()});
+</script></body></html>
