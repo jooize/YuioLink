@@ -19,6 +19,9 @@ pub enum Holds {
     Document,
     Archive,
     WebPage,
+    /// Readable text of any sort. Nothing is warned of by it, since keys, exports
+    /// and drawings are text under many names.
+    Text,
 }
 
 /// What the page says of a file beside the usual.
@@ -38,7 +41,7 @@ const RUN: [&str; 32] = [
 ];
 
 impl Holds {
-    const ALL: [Holds; 7] = [
+    const ALL: [Holds; 8] = [
         Holds::Program,
         Holds::Picture,
         Holds::Recording,
@@ -46,10 +49,16 @@ impl Holds {
         Holds::Document,
         Holds::Archive,
         Holds::WebPage,
+        Holds::Text,
     ];
 
     /// By a file's first few thousand bytes.
     pub fn sniff(head: &[u8]) -> Option<Self> {
+        Self::signed(head).or_else(|| is_text(head).then_some(Holds::Text))
+    }
+
+    /// By a signature.
+    fn signed(head: &[u8]) -> Option<Self> {
         let found = infer::get(head)?;
         // Some signatures are two letters long, which words can start with too.
         // What they stand for has a zero byte soon after, and text has none.
@@ -112,6 +121,7 @@ impl Holds {
             Holds::Document => "document",
             Holds::Archive => "archive",
             Holds::WebPage => "web_page",
+            Holds::Text => "text",
         }
     }
 
@@ -130,8 +140,24 @@ impl Holds {
             Holds::Document => "a document",
             Holds::Archive => "an archive",
             Holds::WebPage => "a web page",
+            Holds::Text => "text",
         }
     }
+}
+
+/// Whether it all reads as UTF-8, but for a character cut off at the end, with
+/// none of the control characters that text does not hold.
+fn is_text(head: &[u8]) -> bool {
+    let whole = match std::str::from_utf8(head) {
+        Ok(_) => head.len(),
+        Err(e) if e.error_len().is_none() => e.valid_up_to(),
+        Err(_) => return false,
+    };
+    let text = &head[..whole];
+    !text.is_empty()
+        && !text
+            .iter()
+            .any(|b| matches!(b, 0..=8 | 14..=26 | 28..=31 | 127))
 }
 
 /// What to warn of in a file called `name` that holds `holds`, if anything.
@@ -140,7 +166,7 @@ pub fn warning(name: &str, holds: Option<Holds>) -> Option<Warning> {
     match (said, holds) {
         (Some(Holds::Program), _) => Some(Warning::Program),
         (None, Some(Holds::Program)) => Some(Warning::Program),
-        (Some(said), Some(holds)) if said != holds => {
+        (Some(said), Some(holds)) if said != holds && holds != Holds::Text => {
             // Office files are archives inside, and spreadsheets are often
             // exported as a web page or an archive under an office name.
             let usual = matches!(
@@ -176,12 +202,14 @@ mod tests {
             (b"<!DOCTYPE html><p>", Some(Holds::WebPage)),
             // Words that start like a program, a picture, a library's bytecode
             // and a song.
-            (b"MZ is where the header starts", None),
-            (b"BMW, or a bus", None),
-            (b"BC is a province", None),
-            (b"ID3 tags, explained", None),
-            (b"-----BEGIN CERTIFICATE-----\n", None),
-            (b"plain words", None),
+            (b"MZ is where the header starts", Some(Holds::Text)),
+            (b"BMW, or a bus", Some(Holds::Text)),
+            (b"BC is a province", Some(Holds::Text)),
+            (b"ID3 tags, explained", Some(Holds::Text)),
+            (b"-----BEGIN CERTIFICATE-----\n", Some(Holds::Text)),
+            (b"cut inside a letter \xC3", Some(Holds::Text)),
+            (b"\x01\x02 no text", None),
+            (b"latin \xE5 one", None),
             (b"", None),
         ] {
             assert_eq!(Holds::sniff(head), holds, "{}", head.escape_ascii());
@@ -209,6 +237,7 @@ mod tests {
             ("sales.xls", Some(Holds::WebPage), None),
             ("book.zip", Some(Holds::Document), None),
             ("notes.txt", None, None),
+            ("server.key", Some(Holds::Text), None),
             ("drawing.sketch", Some(Holds::Archive), None),
         ] {
             assert_eq!(warning(name, holds), said, "{name} {holds:?}");

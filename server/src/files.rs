@@ -34,6 +34,7 @@ use img_parts::png::Png;
 use img_parts::webp::{CHUNK_XMP, WebP};
 use img_parts::{Bytes, ImageEXIF};
 use rand::RngCore;
+use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -167,6 +168,36 @@ impl Details {
     }
 }
 
+/// How what is kept compares with what the sender had.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fidelity {
+    /// Byte for byte the same.
+    Original,
+    /// Without its hidden details, or with only the place written back. The
+    /// picture itself is as it was.
+    Cleaned,
+    /// Made anew in another format by the sender's browser, which says so.
+    Converted,
+}
+
+impl Fidelity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Fidelity::Original => "original",
+            Fidelity::Cleaned => "cleaned",
+            Fidelity::Converted => "converted",
+        }
+    }
+
+    /// Back from the stored column, which only ever holds one of these.
+    pub fn from_stored(s: &str) -> Option<Self> {
+        [Fidelity::Original, Fidelity::Cleaned, Fidelity::Converted]
+            .into_iter()
+            .find(|k| k.as_str() == s)
+    }
+}
+
 /// Why an image became a file though its sender did not ask for one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -242,6 +273,9 @@ pub struct Received {
     pub location: Option<Location>,
     /// For a file kept as it was sent: what is in it, where that is known.
     pub holds: Option<Holds>,
+    pub state: Fidelity,
+    /// The SHA-256 of what is kept, in hex.
+    pub sha256: String,
     on_disk: Vec<OnDisk>,
     _arriving: Arriving,
 }
@@ -299,6 +333,7 @@ pub struct Receiving {
     file: tokio::fs::File,
     part: OnDisk,
     arriving: Arriving,
+    sum: Sha256,
     _place: OwnedSemaphorePermit,
 }
 
@@ -365,6 +400,7 @@ impl Store {
                 all: Arc::clone(&self.arriving),
                 mine: 0,
             },
+            sum: Sha256::new(),
             _place: place,
         })
     }
@@ -426,6 +462,7 @@ impl Receiving {
         if self.kept + arriving > self.room {
             return Err(FileError::Full);
         }
+        self.sum.update(chunk);
         self.file.write_all(chunk).await?;
         Ok(())
     }
@@ -436,9 +473,11 @@ impl Receiving {
         let Said {
             naming,
             original,
+            converted,
             caption,
             location,
         } = said;
+        let sum = self.sum;
         let size = self.arriving.mine;
         if size == 0 {
             return Err(FileError::Empty);
@@ -482,6 +521,8 @@ impl Receiving {
                 caption,
                 location,
                 holds: None,
+                state: Fidelity::Original,
+                sha256: hex(&sum.finalize()),
                 on_disk: vec![OnDisk(Some(path.clone()))],
                 _arriving: arriving,
                 id,
@@ -505,6 +546,11 @@ impl Receiving {
                     };
                     if changed || located.is_some() {
                         std::fs::write(from, &clean)?;
+                        received.sha256 = hex(&Sha256::digest(&clean));
+                        received.state = Fidelity::Cleaned;
+                    }
+                    if converted {
+                        received.state = Fidelity::Converted;
                     }
                     received.cleaned = Some(kind);
                     received.size = clean.len() as u64;
@@ -600,6 +646,10 @@ async fn sweep_orphans(pool: &SqlitePool, store: &Store) -> anyhow::Result<()> {
 fn new_id() -> String {
     let mut bytes = [0u8; 16];
     rand::rngs::OsRng.fill_bytes(&mut bytes);
+    hex(&bytes)
+}
+
+fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -888,6 +938,8 @@ pub struct Said {
     pub naming: Naming,
     /// Keep an image as the file it was sent as.
     pub original: bool,
+    /// The sender's browser made it from another format, a HEIC photo.
+    pub converted: bool,
     pub caption: Option<String>,
     pub location: Option<Location>,
 }

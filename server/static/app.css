@@ -1863,7 +1863,7 @@ html:not(.js) :is(#show-qr, #preview-result) { display: none; }
 html:not(.js) #new-link { display: inline-flex; }
 
 /* A deleted link has nothing left to show, scan or explain. */
-.result.withdrawn :is(#show-qr, #preview-result, .result-code, .result-note, .type-say) { display: none; }
+.result.withdrawn :is(#show-qr, #preview-result, .result-code, .result-note, .file-facts, .type-say) { display: none; }
 
 .result-code img {
     display: block;
@@ -5328,58 +5328,107 @@ html.js .history-cast.pv-cast {
 
 .file-clean {
     display: block;
-    margin-top: 12px;
+    margin-top: 14px;
     font-size: 13.5px;
     font-weight: 600;
     text-align: center;
 }
 
-main p.file-name {
+main p.file-less {
     max-width: none;
-    margin: 18px 0 0;
-    font-size: 17px;
-    font-weight: 600;
+    margin: 2px 0 0;
+    font-size: 12.5px;
     text-align: center;
-    color: var(--text);
-    overflow-wrap: anywhere;
+    color: var(--text-secondary);
 }
 
-.file-shot + p.file-facts { margin-top: 14px; }
-
-/* The sender's words, as they broke them. */
-main p.file-caption {
+/* The sender's words, as they broke them, under a label of their own. */
+.file-caption {
     max-width: 60ch;
-    margin: 16px auto 0;
-    font-size: 16px;
-    line-height: 1.45;
+    margin: 18px auto 0;
     text-align: center;
+}
+
+.file-caption figcaption {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+main .file-caption p {
+    max-width: none;
+    margin: 2px 0 0;
+    font-size: 17px;
+    line-height: 1.45;
     color: var(--text);
     white-space: pre-line;
     overflow-wrap: anywhere;
 }
 
-main p.file-name + p.file-caption { margin-top: 6px; }
+/* What there is to know of a file: a label and a value a row. */
+.file-facts {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    margin: 20px 0;
+    padding: 4px 16px;
+    border-radius: 16px;
+    font-size: 13.5px;
+    line-height: 1.4;
+    text-align: left;
+    background: color-mix(in srgb, var(--file-kind) 7%, transparent);
+}
 
-main p.file-place {
-    max-width: none;
-    margin: -12px 0 18px;
-    font-size: 13px;
+.file-facts[hidden] { display: none; }
+
+.file-facts > * {
+    margin: 0;
+    padding: 7px 0;
+    border-top: 0.5px solid var(--separator);
+}
+
+.file-facts > :is(dt:first-of-type, dd:first-of-type) { border-top: 0; }
+.file-facts dt { padding-right: 16px; color: var(--text-secondary); }
+
+.file-facts dd {
+    color: var(--text);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+#result-facts { margin: 14px 0 0; }
+
+.file-sum {
+    margin-top: 14px;
+    font-size: 12.5px;
     text-align: center;
     color: var(--text-secondary);
 }
 
-.file-place svg {
-    display: inline-block;
-    margin-right: 5px;
-    vertical-align: -2px;
+.file-sum summary {
+    width: fit-content;
+    margin: 0 auto;
+    padding: 4px 8px;
+    border-radius: 8px;
+    font-weight: 600;
+    cursor: pointer;
 }
 
-main p.file-facts {
-    max-width: none;
-    margin: 4px 0 18px;
-    font-size: 13px;
-    text-align: center;
-    color: var(--text-secondary);
+.file-sum summary:focus-visible { outline: 2px solid var(--accent); }
+
+main .file-sum p {
+    max-width: 44ch;
+    margin: 6px auto 0;
+    font-size: inherit;
+    color: inherit;
+}
+
+.file-sum code {
+    display: block;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text);
+    overflow-wrap: anywhere;
+    user-select: all;
 }
 
 .page-title {

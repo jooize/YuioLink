@@ -71,7 +71,7 @@ give the pass up.
 | An uploaded page or script running as this site | Only PNG, JPEG, GIF, WebP and AVIF, told by their bytes, are served as what they are. All else is `application/octet-stream` with `nosniff`, as an attachment. SVG counts as a file. | A flaw in a browser's image decoder. |
 | A harmful download | Nothing. The page says that files are not checked. | The recipient has to trust the sender. |
 | A name that shows one extension and has another | Hidden and control characters are taken out on arrival, and the shown name is the saved one. A sender can choose the name but not its extension. | Letters that look like others. |
-| A name that says something else than the file holds | The first bytes are compared with the extension, and the page says when they disagree, or when it is a program (`server/src/holds.rs`). | Only common types are known, and only by how they begin. It is silent when unsure. This is no check for harm. |
+| A name that says something else than the file holds | The first bytes are compared with the extension, and the page says when they disagree, or when it appears to be a program (`server/src/holds.rs`). | Only common types are known, and only by how they begin. It is silent when unsure. This is no check for harm. |
 | An image telling where it was taken, or by whom | Its name goes unless the sender picks it. JPEG, PNG, WebP, GIF, HEIC and AVIF keep a list of what stays (picture, color, which way up), and all else goes, with anything appended after the picture. An image this cannot be done to becomes a file. | What the picture itself shows, and a caption or place the sender chose to share. |
 | A file telling more than its sender knows | It is kept as it was sent, and both the sender and the recipient are told so. | Whatever is in it: a document's author, a video's place. |
 | An address that comes to show something else | A link's name is used again once it has expired, so nothing on another site may lean on it. A file's own address holds a random part made for it, and shows that file or nothing. | |
@@ -91,6 +91,20 @@ download, since few browsers draw one.
 Everything else is a **file**. So is an image sent with `original=true`, which
 the form's menu calls File. A cleaned copy is then kept beside it, and its
 page offers both.
+
+A file's page says which **version** it is, since a recipient cannot tell:
+
+| `file.state` | The page says | It is |
+|---|---|---|
+| `original` | Original, exactly as sent | Byte for byte what the sender had. An image that held no hidden details is one too. |
+| `cleaned` | Cleaned copy | Without its hidden details. The picture is not re-encoded. |
+| `converted` | Converted | Made from a HEIC photo by the sender's browser, which says so with `converted=true`. |
+
+A photo kept as a file offers both, and says that the cleaned copy is not the
+original. The page also has the **checksum** (SHA-256) of the main download.
+It shows that a download arrived whole, and that two people have the same file. It
+proves nothing against this server, which gives out both. It is blanked with the
+file, since it names the contents to whoever has a copy.
 
 The **name** a file is shown and saved under is the sender's to choose: `name` gives
 one, `random_name=true` a random one. Unless they say, a cleaned image gets a

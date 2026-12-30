@@ -130,6 +130,12 @@ paths:
                   type: boolean
                   default: false
                   description: Give any file a random name. Not with `name`.
+                converted:
+                  type: boolean
+                  default: false
+                  description: >-
+                    Say that the image was made from another format before it was
+                    sent, so that its page does not call it the original.
                 caption:
                   type: string
                   maxLength: 500
@@ -536,11 +542,31 @@ components:
           type: string
           example: "59.32930,18.06860"
           description: Where it was taken, when its sender chose to say.
+        state:
+          type: string
+          enum: [original, cleaned, converted]
+          description: >-
+            Whether what is at `path` is byte for byte what was sent, has lost its
+            hidden details, or was made from another format before it was sent.
+        sha256:
+          type: string
+          description: The SHA-256 of what is at `path`, in hex.
+        facts:
+          type: array
+          description: >-
+            What its page tells a person of it: a label and a value each, in
+            English, to show and not to parse.
+          items:
+            type: array
+            items:
+              type: string
+            minItems: 2
+            maxItems: 2
         warning:
           type: string
           enum: [program, misnamed]
           description: >-
-            What its page warns of: that it is a program, or that it holds
+            What its page warns of: that it appears to be a program, or to hold
             something else than its name says. Absent when neither is known. This
             is no check for harm.
 

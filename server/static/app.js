@@ -3185,7 +3185,7 @@
         });
 
         // Puts the made link where the form was.
-        const showReady = (entry, thumb, notes) => {
+        const showReady = (entry, thumb, notes, file) => {
             closeMenu();
             const type = typeOf(entry.uses, entry.secret);
             const thumbEl = document.getElementById("result-thumb");
@@ -3207,6 +3207,17 @@
             // A public link is normally one word; more means the short tiers are
             // crowded right now — say so, since the name is longer than expected.
             if (type === "public" && entry.words > 1) notes.push(`Short names are in high demand right now, so this link uses ${entry.words} words.`);
+            // What people will find there, in the server's words: views.rs `file_facts`.
+            const factsEl = document.getElementById("result-facts");
+            const facts = [...(file?.caption ? [["Caption", file.caption]] : []), ...(file?.facts ?? [])];
+            factsEl.replaceChildren(...facts.flatMap(([label, value]) => {
+                const [dt, dd] = [document.createElement("dt"), document.createElement("dd")];
+                dt.textContent = label;
+                dd.textContent = value;
+                if (label === "Caption") dd.dir = "auto";
+                return [dt, dd];
+            }));
+            factsEl.hidden = !facts.length;
             resultNoteEl.textContent = notes.join(" ");
             resultNoteEl.hidden = !notes.length;
             document.getElementById("result-say").textContent = form.querySelector(`.type-say .for-${type}`).textContent;
@@ -3729,6 +3740,8 @@
             const caption = captionInput().value.trim();
             if (caption) fields.caption = caption;
             if (located && canLocate()) fields.location = ready.location;
+            // Its page then says it is not the original.
+            if (sent !== file) fields.converted = "true";
             const bar = document.createElement("progress");
             bar.max = 1;
             bar.value = 0;
@@ -3752,14 +3765,12 @@
                     ? `${data.file.not_shown === "too_large" ? `This image is over ${fileInput.dataset.imageLimit}, too large to clean here` : "This image could not be cleaned"}, so it was shared as the original file, with hidden details, such as where it was taken.`
                     : data.file.details === "kept"
                         ? "Shared as the original file, with anything hidden in it."
-                        : data.file.location
-                            ? "Shared with its location, and without any time and camera details."
-                            : "Shared without any place, time and camera details.";
-                const warned = { program: "Whoever opens the link is told that it is a program.", misnamed: "Its name does not match what is in it, and whoever opens the link is told so." }[data.file.warning];
+                        : "";
+                const warned = { program: "Whoever opens the link is told that it appears to be a program.", misnamed: "Its name does not match what is in it, and whoever opens the link is told so." }[data.file.warning];
                 const entry = { url: data.url, name: data.name, kind: "file", uses, secret: priv, snippet: name ? data.file.name : file.name, size: data.file.size, image: image || undefined, thumb, expires: data.expires_at, token: data.creator_token, terms: data.terms, created: Date.now() };
                 addHistory(entry);
                 renderHistory();
-                showReady({ ...entry, words: data.words }, thumb, [note, warned].filter(Boolean));
+                showReady({ ...entry, words: data.words }, thumb, [note, warned].filter(Boolean), data.file);
                 scheduleTick();
                 fileInput.value = "";
             } catch (e) {

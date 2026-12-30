@@ -36,6 +36,11 @@ CREATE TABLE links_new (
     -- For a file kept as it was sent: what its first bytes say it is, where that
     -- is known (server/src/holds.rs). Its page warns by it.
     file_holds   TEXT,
+    -- Whether what is kept is byte for byte what the sender had: 'original',
+    -- 'cleaned' or 'converted'. And its SHA-256, blanked with the file, since it
+    -- names the contents to whoever has a copy.
+    file_state   TEXT,
+    file_sha256  TEXT,
     -- For an image kept as the file it was sent as: the type and size of the
     -- cleaned copy beside it.
     copy_type    TEXT,

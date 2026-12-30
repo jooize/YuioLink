@@ -10,11 +10,11 @@ use maud::{DOCTYPE, Markup, PreEscaped, html};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::emoji;
-use crate::files::{self, Image};
+use crate::files::{self, Fidelity, Image};
 use crate::holds::Warning;
 use crate::joining;
 use crate::phone;
-use crate::uploads::FileInfo;
+use crate::uploads::{FileInfo, TAKEN_AT};
 use crate::urlview::{self, Hazard, IdnWarning, Piece, Role, Tier, UriView};
 use crate::variation;
 
@@ -677,6 +677,10 @@ fn result_output(made: Option<&Made>) -> Markup {
                     }
                 }
             }
+            // What people will find there, for a file.
+            dl.file-facts #result-facts hidden[file.is_none()] {
+                @if let Some(f) = file { (file_facts(f, true)) }
+            }
             // What became of it that the sender should know; app.js fills it too.
             p.result-note #result-note hidden[made.is_none_or(|m| m.note.is_none())] {
                 @if let Some(n) = made.and_then(|m| m.note) { (n) }
@@ -708,17 +712,6 @@ fn file_icon(size: u8) -> Markup {
             stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" {
             path d="M3 2.6c0-.8.6-1.4 1.4-1.4h3.7L11 4.1v7.3c0 .8-.6 1.4-1.4 1.4H4.4c-.8 0-1.4-.6-1.4-1.4Z" {}
             path d="M7.9 1.4v2.8h2.9" {}
-        }
-    }
-}
-
-/// A map pin, a location's mark: app.js `pinIcon`.
-fn pin_icon() -> Markup {
-    html! {
-        svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true" {
-            path d="M7 12.6S2.9 9.1 2.9 5.6a4.1 4.1 0 0 1 8.2 0C11.1 9.1 7 12.6 7 12.6Z"
-                stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" {}
-            circle cx="7" cy="5.6" r="1.4" fill="currentColor" {}
         }
     }
 }
@@ -1064,10 +1057,7 @@ pub fn result_page(link: &CreatedLink, redo: Option<&ResultRedo>) -> Markup {
     });
     let details = file.and_then(|f| match f.not_shown {
         Some(why) => Some(not_shown_note(why)),
-        None => f
-            .details
-            .and_then(|d| details_note(d, f.location.is_some()))
-            .map(str::to_owned),
+        None => f.details.and_then(details_note).map(str::to_owned),
     });
     let warned = file
         .and_then(|f| f.warning)
@@ -1368,23 +1358,40 @@ pub fn file_kind(image: bool) -> &'static str {
     if image { "Image" } else { "File" }
 }
 
-/// What the sender is told became of what the file says beside its contents
+/// What the sender is told when hidden details went along
 /// (`FileInfo::details`); app.js says the same.
-fn details_note(details: &str, located: bool) -> Option<&'static str> {
-    match details {
-        "removed" | "none" if located => {
-            Some("Shared with its location, and without any time and camera details.")
+fn details_note(details: &str) -> Option<&'static str> {
+    (details == "kept").then_some("Shared as the original file, with anything hidden in it.")
+}
+
+/// What there is to know of a file, a label and a value a row; app.js draws the
+/// same from the API's `file.facts`. The caption leads in the sender's own view;
+/// the file's page has it above, in full size.
+fn file_facts(f: &FileInfo, caption: bool) -> Markup {
+    html! {
+        @if let Some(caption) = f.caption.as_deref().filter(|_| caption) {
+            dt { "Caption" }
+            dd dir="auto" { (caption) }
         }
-        "removed" | "none" => Some("Shared without any place, time and camera details."),
-        "kept" => Some("Shared as the original file, with anything hidden in it."),
-        _ => None,
+        @for (label, value) in &f.facts {
+            dt { (label) }
+            @match f.location.as_deref().and_then(files::Location::parse) {
+                Some(at) if *label == TAKEN_AT => {
+                    dd {
+                        a href=(at.map_url()) target="_blank" rel="noopener noreferrer"
+                            title="Open the map at openstreetmap.org" { (value) }
+                    }
+                }
+                _ => { dd { (value) } }
+            }
+        }
     }
 }
 
 /// What the sender is told of a file its page warns of; app.js says the same.
 fn warned_note(warning: Warning) -> &'static str {
     match warning {
-        Warning::Program => "Whoever opens the link is told that it is a program.",
+        Warning::Program => "Whoever opens the link is told that it appears to be a program.",
         Warning::Misnamed => {
             "Its name does not match what is in it, and whoever opens the link is told so."
         }
@@ -1396,11 +1403,11 @@ fn file_warning(f: &FileInfo) -> Option<String> {
     let end = files::extension(&f.name);
     match (f.warning?, end, f.holds) {
         (Warning::Misnamed, Some(end), Some(holds)) => Some(format!(
-            "Its name ends in .{end}, but it holds {}. ",
+            "Its name ends in .{end}, but it appears to be {}. ",
             holds.words()
         )),
         _ => Some(
-            "This is a program. Once you run it, it can do anything you can on your device. "
+            "This appears to be a program. Once you run it, it can do anything you can on your device. "
                 .into(),
         ),
     }
@@ -1443,8 +1450,7 @@ pub fn file_page(v: &FileView) -> Markup {
         Kind::File
     };
     let src = v.file.path.as_deref().unwrap_or_default();
-    // A made-up name tells nobody anything, but for a file's type at its end.
-    let named = v.file.named || v.file.details.is_some();
+    let original = v.file.state == Fidelity::Original;
     let body = html! {
         (link_heading(kind, v.name, v.base_host, home_chip("/", "Go to YuioLink")))
         @if image.is_some() {
@@ -1456,29 +1462,20 @@ pub fn file_page(v: &FileView) -> Markup {
         } @else {
             span.file-mark { (file_icon(44)) }
         }
-        @if named { p.file-name { (v.file.name) } }
         @if let Some(caption) = v.file.caption.as_deref() {
-            p.file-caption dir="auto" { (caption) }
-        }
-        p.file-facts {
-            @if let Some(image) = image { (image.label()) " image \u{b7} " }
-            (crate::files::human_size(v.file.size))
-            @if let (Some(w), Some(h)) = (v.file.width, v.file.height) {
-                " \u{b7} " (w) " \u{d7} " (h)
+            // Said to be one, or it could pass for the file's name.
+            figure.file-caption {
+                figcaption { "Caption" }
+                p dir="auto" { (caption) }
             }
         }
-        @if let Some(at) = v.file.location.as_deref().and_then(files::Location::parse) {
-            // Said in the open, since the picture may carry it too.
-            p.file-place {
-                (pin_icon())
-                "Taken at "
-                a href=(at.map_url()) target="_blank" rel="noopener noreferrer"
-                    title="Open the map at openstreetmap.org" { (at.words()) }
-            }
+        dl.file-facts { (file_facts(v.file, false)) }
+        a.btn.btn-block href=(src) download=(v.file.name) {
+            @if original { "Download Original" } @else { "Download" }
         }
-        a.btn.btn-block href=(src) download=(v.file.name) { "Download" }
         @if let Some(clean) = v.file.clean_path.as_deref() {
-            a.file-clean href=(clean) download { "Download Without Hidden Details" }
+            a.file-clean href=(clean) download { "Download Cleaned Copy" }
+            p.file-less { "Not the original: its name and hidden details are removed." }
         }
         @if let Some(gone_at) = v.gone_at {
             p.pv-revealed {
@@ -1487,6 +1484,16 @@ pub fn file_page(v: &FileView) -> Markup {
             }
         } @else {
             p.pv-meta { "Expires in " (humanize_expires_in(v.expires_at)) }
+        }
+        details.file-sum {
+            summary { "Checksum" }
+            p { "SHA-256" }
+            code { (v.file.sha256) }
+            p {
+                "A download with the same checksum arrived whole and unchanged. "
+                @if original { "The sender\u{2019}s own file has the same one." }
+                @else { "The sender\u{2019}s own file has another, since this is not the original." }
+            }
         }
         @if image.is_none() {
             span.pv-caution.single {
@@ -4517,8 +4524,9 @@ pub fn help_page(base_url: &str) -> Markup {
         p.help-p {
             "Any file can have a caption, which shows on the link's page. If a photo already "
             "carries one, it stands in the form for you to change or remove. A file\u{2019}s page "
-            "says when it is a program, and when its name says something else than what is in it. "
-            "That is not a check for harm."
+            "says when it appears to be a program, or something else than its name says. "
+            "That is not a check for harm. It also says whether you get the original, exactly as "
+            "the sender had it, and has a checksum to compare a download with."
         }
         p.help-p {
             "A HEIC photo becomes a JPEG where your browser can turn it into one, as Safari can. "

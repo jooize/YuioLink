@@ -27,8 +27,8 @@ use crate::config::DEFAULT_TTL_SECS;
 use crate::db;
 use crate::error::AppError;
 use crate::files::{
-    self, FileError, Image, Location, Naming, NotShown, Received, Receiving, Said, disposition,
-    human_size,
+    self, Fidelity, FileError, Image, Location, Naming, NotShown, Received, Receiving, Said,
+    disposition, human_size,
 };
 use crate::holds::{self, Holds, Warning};
 use crate::web::{self, AppState, CreateError, CreateResponse, FieldError};
@@ -192,6 +192,15 @@ pub async fn read(
         arrived = Some((receiving, sent_name));
     }
     // Only now, since the field may come after the file.
+    let converted = match fields.remove("converted").as_deref() {
+        None | Some("false") => false,
+        Some("true") => true,
+        Some(_) => {
+            return Err(UploadError::Malformed(
+                "`converted` must be `true` or `false`.",
+            ));
+        }
+    };
     let original = match fields.remove("original").as_deref() {
         None | Some("false") => false,
         Some("true") => true,
@@ -234,6 +243,7 @@ pub async fn read(
     let said = Said {
         naming,
         original,
+        converted,
         caption,
         location,
     };
@@ -289,6 +299,17 @@ pub struct FileInfo {
     /// something its name does not say.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<Warning>,
+    /// Whether it is byte for byte what the sender had: `original`, `cleaned` or
+    /// `converted`.
+    pub state: Fidelity,
+    /// The SHA-256 of what is at `path`.
+    pub sha256: String,
+    /// What a person is told of it, as a label and a value each, so that its page
+    /// and the form say the same.
+    pub facts: Vec<(&'static str, String)>,
+    /// Its type, for an image that was cleaned, shown or not.
+    #[serde(skip)]
+    pub cleaned: Option<Image>,
     /// What is in it, where that is known.
     #[serde(skip)]
     pub holds: Option<Holds>,
@@ -296,6 +317,9 @@ pub struct FileInfo {
     #[serde(skip)]
     pub named: bool,
 }
+
+/// The label of the fact that its page links to a map.
+pub const TAKEN_AT: &str = "Taken at";
 
 /// The last part of a file's address: with its type for an image that was cleaned,
 /// also when that is the copy beside the original, and bare for anything else.
@@ -325,7 +349,62 @@ impl FileInfo {
             warning: holds::warning(&f.name, f.holds),
             holds: f.holds,
             named: !f.name.starts_with(&files::address(&f.id)),
+            state: f.state,
+            sha256: f.sha256.clone(),
+            facts: Vec::new(),
+            cleaned: f.cleaned,
         }
+        .with_facts()
+    }
+
+    fn with_facts(mut self) -> Self {
+        let name = &self.name;
+        let end = files::extension(name);
+        let mut facts = vec![(
+            "Name",
+            if self.named {
+                name.clone()
+            } else {
+                format!("{name} (random)")
+            },
+        )];
+        facts.push((
+            "Type",
+            match (self.cleaned, self.holds, end) {
+                (Some(image), ..) => format!("{} image", image.label()),
+                (_, Some(holds), Some(_)) => format!("Appears to be {}", holds.words()),
+                (_, Some(holds), None) => {
+                    format!("Appears to be {}, no extension", holds.words())
+                }
+                (_, None, Some(end)) => format!("Not recognized, named .{end}"),
+                (_, None, None) => "Not recognized, no extension".to_owned(),
+            },
+        ));
+        let size = human_size(self.size);
+        facts.push((
+            "Size",
+            match (self.width, self.height) {
+                (Some(w), Some(h)) => format!("{size}, {w} \u{d7} {h} pixels"),
+                _ => size,
+            },
+        ));
+        facts.push((
+            "Version",
+            match (self.state, self.location.is_some()) {
+                (Fidelity::Original, _) => "Original, exactly as sent",
+                (Fidelity::Cleaned, false) => "Cleaned copy, hidden details removed",
+                (Fidelity::Cleaned, true) => "Cleaned copy, other hidden details removed",
+                (Fidelity::Converted, _) => {
+                    "Converted by the sender\u{2019}s browser, not the original"
+                }
+            }
+            .to_owned(),
+        ));
+        if let Some(at) = self.location.as_deref().and_then(Location::parse) {
+            facts.push((TAKEN_AT, at.words()));
+        }
+        self.facts = facts;
+        self
     }
 
     /// Completes what `of_received` says, now that the link has its name. A
@@ -356,26 +435,34 @@ impl FileInfo {
         let segment = segment(&d.content, cleaned);
         let copy = d.copy_type.as_deref().and_then(Image::from_media_type);
         let holds = d.file_holds.as_deref().and_then(Holds::from_stored);
-        Some(Self {
-            caption: d.file_caption.clone(),
-            location: d.file_location.clone(),
-            warning: holds::warning(&name, holds),
-            holds,
-            path: Some(format!("/{}/{segment}", d.name)),
-            clean_path: copy.map(|c| format!("/{}/{}", d.name, self::segment(&d.content, Some(c)))),
-            not_shown: None,
-            details: cleaned.is_none().then_some("kept"),
-            named: !name.starts_with(&files::address(&d.content)),
-            name,
-            size: d.file_size?.max(0) as u64,
-            image: d
-                .content_type
-                .as_deref()
-                .and_then(Image::from_media_type)
-                .map(Image::media_type),
-            width: pixels(d.file_width),
-            height: pixels(d.file_height),
-        })
+        Some(
+            Self {
+                caption: d.file_caption.clone(),
+                location: d.file_location.clone(),
+                warning: holds::warning(&name, holds),
+                holds,
+                path: Some(format!("/{}/{segment}", d.name)),
+                clean_path: copy
+                    .map(|c| format!("/{}/{}", d.name, self::segment(&d.content, Some(c)))),
+                not_shown: None,
+                details: cleaned.is_none().then_some("kept"),
+                named: !name.starts_with(&files::address(&d.content)),
+                name,
+                size: d.file_size?.max(0) as u64,
+                image: d
+                    .content_type
+                    .as_deref()
+                    .and_then(Image::from_media_type)
+                    .map(Image::media_type),
+                width: pixels(d.file_width),
+                height: pixels(d.file_height),
+                state: Fidelity::from_stored(d.file_state.as_deref()?)?,
+                sha256: d.file_sha256.clone()?,
+                facts: Vec::new(),
+                cleaned,
+            }
+            .with_facts(),
+        )
     }
 }
 
@@ -505,6 +592,8 @@ pub async fn store(
                 caption: file.caption.as_deref(),
                 location: file.location.map(|l| l.to_string()),
                 holds: file.holds.map(Holds::as_str),
+                state: file.state.as_str(),
+                sha256: &file.sha256,
                 invite_id: who.and_then(Uploader::invite_id),
             }),
         },
@@ -761,12 +850,12 @@ mod tests {
             .await
             .unwrap();
         files::sweep(&st.pool, &st.files).await.unwrap();
-        let left: (Option<String>, Option<String>) =
-            sqlx::query_as("SELECT file_caption, file_location FROM links")
+        let left: (Option<String>, Option<String>, Option<String>) =
+            sqlx::query_as("SELECT file_caption, file_location, file_sha256 FROM links")
                 .fetch_one(&st.pool)
                 .await
                 .unwrap();
-        assert_eq!(left, (None, None));
+        assert_eq!(left, (None, None, None));
 
         // Unasked, the photo's own place is gone, and the page says neither.
         let j = share(&st, &[("caption", " ")], "a.jpg", &photo)
@@ -789,6 +878,65 @@ mod tests {
             )
             .await;
             assert_eq!(a.status, StatusCode::BAD_REQUEST, "{field}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_page_says_whether_it_has_the_original() {
+        let st = test_state().await;
+        let sum = |bytes: &[u8]| -> String {
+            use sha2::{Digest, Sha256};
+            Sha256::digest(bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect()
+        };
+        let photo = fixtures::phone_jpeg(1);
+        let plain = fixtures::png(&[]);
+        for (fields, name, bytes, state, says) in [
+            (
+                &[][..],
+                "a.jpg",
+                photo.as_slice(),
+                "cleaned",
+                "Cleaned copy",
+            ),
+            (&[], "a.png", &plain, "original", "Download Original"),
+            (
+                &[("original", "true")],
+                "a.jpg",
+                &photo,
+                "original",
+                "Not the original",
+            ),
+            (
+                &[("converted", "true")],
+                "a.png",
+                &plain,
+                "converted",
+                "Converted by",
+            ),
+            (
+                &[],
+                "LICENSE",
+                b"MIT",
+                "original",
+                "Appears to be text, no extension",
+            ),
+        ] {
+            let j = share(&st, fields, name, bytes).await.json();
+            assert_eq!(j["file"]["state"], state, "{name}");
+            let page = format!("/{}", j["name"].as_str().unwrap());
+            let html = from(&st, STRANGER, get(&page)).await.text();
+            assert!(html.contains(says), "{says}: {html}");
+            // The checksum is of what is downloaded, which only an original
+            // shares with what was sent.
+            let got = from(&st, STRANGER, get(j["file"]["path"].as_str().unwrap()))
+                .await
+                .body;
+            assert_eq!(j["file"]["sha256"], sum(&got));
+            assert!(html.contains(&sum(&got)));
+            assert_eq!(got == bytes, state != "cleaned");
         }
     }
 
@@ -822,13 +970,13 @@ mod tests {
                 "setup.exe",
                 exe,
                 Some("program"),
-                Some("This is a program."),
+                Some("This appears to be a program."),
             ),
             (
                 "invoice.pdf",
                 exe,
                 Some("misnamed"),
-                Some("Its name ends in .pdf, but it holds a program."),
+                Some("Its name ends in .pdf, but it appears to be a program."),
             ),
             ("invoice.pdf", b"%PDF-1.7 and so on", None, None),
             ("notes.txt", b"MZ, and other letters", None, None),
@@ -854,6 +1002,7 @@ mod tests {
             .json();
         assert_eq!(j["file"]["name"], "Me at home.jpg");
         assert_eq!(j["file"]["details"], "kept");
+        assert_eq!(j["file"]["state"], "original");
         assert!(j["file"].get("image").is_none());
         let page = from(
             &st,
@@ -863,7 +1012,7 @@ mod tests {
         .await
         .text();
         assert!(page.contains("Me at home.jpg") && !page.contains("<img"));
-        assert!(page.contains("Download Without Hidden Details"));
+        assert!(page.contains("Download Original") && page.contains("Download Cleaned Copy"));
 
         let of = |key: &str| get(j["file"][key].as_str().unwrap());
         let whole = from(&st, STRANGER, of("path")).await;
@@ -918,7 +1067,7 @@ mod tests {
         )
         .await
         .text();
-        assert!(page.contains("<p class=\"file-name\">Trip.jpeg</p>"));
+        assert!(page.contains("<dd>Trip.jpeg</dd>"));
         let path = j["file"]["path"].as_str().unwrap();
         assert!(path.ends_with(".jpeg") && !path.contains("Trip"));
         let f = from(&st, STRANGER, get(path)).await;
