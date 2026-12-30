@@ -2937,9 +2937,9 @@ pub mod tests {
         let st = test_state().await;
         let (s, _, body) = send(&st, get("/legal")).await;
         assert_eq!(s, StatusCode::OK);
-        // The load-bearing claims: the lifetime ceiling, the as-is offering, and
+        // The load-bearing claims: the lifetime ceiling, that nothing is promised, and
         // the placeholder contacts that must be replaced before they are real.
-        for claim in ["seven days", "as is", "to be published"] {
+        for claim in ["seven days", "it comes as it is", "to be published"] {
             assert!(body.contains(claim), "legal should state {claim:?}: {body}");
         }
         let (s, _, home) = send(&st, get("/")).await;

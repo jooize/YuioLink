@@ -376,196 +376,95 @@ fn terms_2026_10_29() -> Markup {
     }
 }
 
-/// The terms as they took effect 2026-12-30: files, who may share them, and the
-/// invites and cookies that come with that. It also corrects two things the
-/// versions before it left out: the cookie a one-time link's reveal sets, and
-/// the nightly backups of the records.
+/// The terms rewritten to be short and plain, the third version. The two before
+/// it said the same at three times the length, in a lawyer's voice.
+///
+/// It covers files, invites and cookies, and the nightly backups, which the
+/// earlier ones left out. It promises deletion and nothing past it: no wiping
+/// of disks, no say over copies.
+///
+/// What the law asks for is all here (GDPR, Article 13): who runs this, what is
+/// kept, why and for how long, who else holds it, and a person's rights. The
+/// reason in its Article 6(1) is legitimate interest.
 fn terms_2026_12_30() -> Markup {
     html! {
-        h3.help-h #operator { "Who provides this" }
         p.help-p {
-            "YuioLink is a personal, non-commercial project operated by jooize "
-            "(\u{201c}the operator\u{201d}). It is offered free of charge, "
-            "without accounts and without advertising, and it is operated from "
-            "Sweden. For the little personal data the service touches, the "
-            "operator is the data controller (GDPR, Article 4(7)). A "
-            "publishable contact address will appear here: "
-            span.ph { "operator contact — to be published" }
-            "."
+            "YuioLink is a free hobby project, run by jooize in Sweden. By creating a "
+            "link you agree to what is on this page."
         }
 
-        h3.help-h #service { "The service" }
+        h3.help-h #use { "Be decent" }
         p.help-p {
-            "YuioLink turns a web address, a piece of text or a file into a short link. "
-            strong { "Every link expires" }
-            ": the longest lifetime is "
-            strong { "seven days" }
-            ", and when a link's time is up it stops working for everyone. "
-            "There are no permanent links, by design. Creating a link means "
-            "accepting these terms; if you do not accept them, do not create "
-            "links here."
+            "Don't share anything illegal, harmful or not yours to share: no scams, "
+            "malware, spam or harassment, and nobody's private things. We may remove "
+            "any link, and stop anyone from sharing, at any time."
         }
         p.help-p {
-            "Anyone can share an address or text. Files, images among them, can be "
-            "shared only from networks the operator trusts and by people the "
-            "operator has invited, and the operator may end either at any time."
+            "To report a link, send its name and what is wrong with it to "
+            span.ph { "abuse contact — to be published" }
+            ". A person reads it."
         }
 
-        h3.help-h #stored { "What is stored" }
+        h3.help-h #retention { "Everything ends" }
         p.help-p {
-            "A link is one record: its name, what it points to (the destination "
-            "address, or the text), when it was created, when it expires, an "
-            "optional use limit and a count of uses, a fingerprint of its "
-            "deletion secret, and whether its creator has deleted it. That is the "
-            "whole record of an address or a text. There are "
-            strong { "no accounts" }
-            ", and nothing in it identifies who created or opened the link."
+            "Every link stops working "
+            strong { "within seven days" }
+            ". Then we delete what it held, usually within minutes. A one-time link "
+            "goes when it has been used. You can delete a link sooner, from the browser "
+            "you made it in."
         }
         p.help-p {
-            "For a file, the record also holds its name, its size, for an image its "
-            "type and dimensions, and, if it was shared with an invite, which "
-            "invite. The file is stored as sent, with one exception: the place, "
-            "time and camera details in JPEG, PNG and WebP images are removed when "
-            "they arrive. Other kinds of files keep whatever their maker put in them."
+            strong { "Deleted means removed, not destroyed." }
+            " We don't wipe the disk, and whoever opened your link may have kept a "
+            "copy. Backups made each night keep addresses and text, never files, for "
+            "seven more nights. Don't share what you couldn't bear to have get out."
         }
         p.help-p {
-            "An invite is a record of its own: a label the operator chose, which may "
-            "be the name of the person it is for, when it was made, how long it "
-            "lasts, how many browsers have accepted it, and fingerprints of the "
-            "secrets in the invite and in those browsers. With it the operator can "
-            "tell which files were shared with which invite, and withdraw them."
-        }
-        p.help-p {
-            "The history panel on the front page lives in your own browser's "
-            "storage and is "
-            strong { "never sent to the server" }
-            ". It is kept beyond the visit only after you switch it on; that "
-            "switch is the consent EU rules ask for before a site stores "
-            "things in your browser (in Sweden, the Electronic Communications "
-            "Act (2022:482), Chapter 9, Section 28). Two cookies exist, and "
-            "each is set only by something you do, because it does not work "
-            "without one: revealing a one-time link sets one that lets that browser "
-            "see it, for ten minutes, and accepting an invite sets one that lets "
-            "that browser share files, for as long as the invite says. Neither is "
-            "used for anything else. The public "
-            a href="/stats" { "statistics" }
-            " are daily tallies: counts of events per day, with nothing in "
-            "them that can be traced to a person or a link."
+            "A public link has a short name that anyone can guess. For anything private, "
+            "make it secret or one-time."
         }
 
-        h3.help-h #retention { "How long it is kept" }
+        h3.help-h #stored { "What we keep" }
         p.help-p {
-            "A link's record is deleted shortly after the link expires, at most "
-            "seven days after it was created. Deleting a link yourself stops it "
-            "resolving immediately; the record then remains only so the name "
-            "cannot be claimed by someone else, is no longer readable by "
-            "visitors, and is removed on the same expiry schedule."
+            "There are no accounts, no ads and no tracking. We keep what you share, when "
+            "it ends, and whether it has been opened if it works once. For a file we keep "
+            "its size and, unless it is a cleaned image, its name. If you were invited to "
+            "share files, we keep who the invite was for and which files came with it."
         }
         p.help-p {
-            "A file is deleted within minutes of its link expiring or being "
-            "deleted, and a one-time link's file ten minutes after it was "
-            "revealed. An invite's record is removed once nobody can use it and no "
-            "file shared with it remains. The server keeps nightly backups of the "
-            "records, for seven nights, to recover from a failure. "
-            strong { "Files are never in them." }
+            "Your network address is used to stop abuse. It is held in memory for that, "
+            "and may be in the server's logs for a short time. We do all this only to keep "
+            "the service working, which the law calls a legitimate interest. The company "
+            "we rent the server from stores the data for us. Nobody else gets it."
         }
-
-        h3.help-h #network { "Network data" }
         p.help-p {
-            "To keep link creation from being abused, the server briefly holds "
-            "the network address a creation request came from, "
-            strong { "in working memory only" }
-            ", never written to disk. Like essentially every service "
-            "on the web, the server also keeps short-lived technical logs of "
-            "requests for operations and abuse defense; they are routinely "
-            "discarded and are not used to build profiles of anyone. In legal "
-            "terms, both rest on the operator's legitimate interest in keeping "
-            "the service working and unabused (GDPR, Article 6(1)(f))."
+            "Your link history stays in your browser. There are two cookies: one lets you "
+            "see a one-time link you have revealed, for ten minutes, and one remembers that "
+            "you were invited."
         }
 
         h3.help-h #rights { "Your rights" }
         p.help-p {
-            "European data protection law applies to this service: the GDPR "
-            "(Regulation (EU) 2016/679), supplemented in Sweden by the Data "
-            "Protection Act (2018:218). This page is the information those "
-            "rules call for, in plain words. Most of the GDPR's rights are "
-            "honored here by not collecting things: a link's record identifies "
-            "no one, and where a service cannot tell which records are whose, "
-            "the rights to access, correct, or export them do not attach "
-            "(Article 11). An invite is the exception: if you accepted one, the "
-            "operator can find its record and the files shared with it, and you can "
-            "ask for them, or for their deletion. What a "
-            "creator can always do is delete their own link, with the deletion "
-            "secret issued at creation."
-        }
-        p.help-p {
-            "If you believe this service mishandles personal data, you can "
-            "complain to a data protection authority (GDPR, Article 77). The "
-            "operator's is Sweden's Integritetsskyddsmyndigheten (IMY), and "
-            "the authority of the country where you live works too."
+            "You can ask what we have about you, and ask us to correct or delete it, or "
+            "object to our keeping it: "
+            span.ph { "operator contact — to be published" }
+            ". We usually can't tell whose a link is, so send its name. If you think we "
+            "handle your data badly, you can complain to the data protection authority "
+            "where you live. In Sweden that is IMY."
         }
 
-        h3.help-h #use { "Acceptable use" }
+        h3.help-h #warranty { "No promises" }
         p.help-p {
-            "Do not use YuioLink to point at, or to carry, anything unlawful, "
-            "and do not use it for spam or harassment. That covers, among "
-            "other things, malware, phishing, content that infringes copyright "
-            "or trademark, private information published without consent, and "
-            "material that exploits or harms children. The operator may "
-            "withdraw any link and refuse service at any time, without notice, "
-            "at the operator's sole discretion."
-        }
-
-        h3.help-h #abuse { "Reporting abuse" }
-        p.help-p {
-            "To report a link, send its name (the word part of the address) "
-            "along with what you found and a way to reach you, to "
-            span.ph { "abuse contact — to be published" }
-            ". Reports are read by a person. A link that violates these terms "
-            "is withdrawn, and because every link expires within seven days, "
-            "even an unreported one is short-lived. Reports are handled "
-            "notice-and-action style, the shape the EU Digital Services Act "
-            "(Regulation (EU) 2022/2065) gives such procedures, whether or "
-            "not that act strictly binds a personal, non-commercial service."
-        }
-
-        h3.help-h #warranty { "No warranty" }
-        p.help-p {
-            "The service is provided \u{201c}as is\u{201d} and \u{201c}as "
-            "available\u{201d}, without warranty of any kind, express or "
-            "implied, including the implied warranties of merchantability, "
-            "fitness for a particular purpose, and non-infringement. Links "
-            "expire, and the service itself may change, pause, or end at any "
-            "time. Do not let a YuioLink be "
-            strong { "the only copy" }
-            " of anything you care about."
-        }
-
-        h3.help-h #liability { "Liability" }
-        p.help-p {
-            "To the fullest extent permitted by law, the operator is not liable "
-            "for any indirect, incidental, special, or consequential damages "
-            "arising from using, or being unable to use, this service, nor "
-            "for the content of third-party destinations that links point to. "
-            "Nothing in these terms limits liability that cannot lawfully be "
-            "limited."
-        }
-
-        h3.help-h #law { "Governing law" }
-        p.help-p {
-            "These terms are governed by Swedish law. Where you use this "
-            "service as a consumer, mandatory protections of the country "
-            "where you live stand regardless of this clause."
+            "This is free, and it comes as it is. It may break, change or close. Keep "
+            "your own copy of anything you care about. As far as the law allows, we are "
+            "not responsible for what you lose by using it, or for what others share. "
+            "Swedish law applies, and you keep every right the law gives you where you live."
         }
 
         h3.help-h #changes { "Changes" }
         p.help-p {
-            "These terms may change as the service does. A change takes effect "
-            "when it is published, as a new dated version of this page. Every "
-            "version, this one and each one before it, keeps its own "
-            "permanent address on this site, listed at the end of the page. "
-            "Because every link expires within seven days, no link ever "
-            "outlives the terms it was created under by more than a week."
+            "When this page changes, the new version gets a date. The old ones stay "
+            "readable, listed below."
         }
     }
 }
@@ -781,8 +680,7 @@ fn page(base_url: &str, idx: usize) -> Markup {
         h2.help-title.legal-title { "Legal" }
         p.help-lead {
             "Who provides this service, what it keeps while a link lives, and "
-            "the terms you use it under, in plain words, with the legal terms "
-            "where they matter."
+            "the terms you use it under, in plain words."
         }
 
         @if !current {
@@ -896,7 +794,7 @@ mod tests {
         ),
         (
             "2026-12-30T120000Z",
-            "81f92c5ad0c540cdf1a144afedbe93751dddb32615e133b5d4f8d19051a4d59d",
+            "e6eac35a243542cc7980aed8b13eaa82cbd3fec4733aff030949aed9e4a9a631",
         ),
     ];
 
@@ -957,14 +855,14 @@ mod tests {
             // Every heading survives extraction as a Markdown `##` line, and
             // typographic characters arrive as themselves.
             let html = terms().into_string();
-            for heading in ["Who provides this", "Acceptable use", "Changes"] {
+            for heading in ["Who provides this", "Be decent", "Changes"] {
                 assert_eq!(
                     html.contains(heading),
                     v.txt.contains(&format!("\n## {heading}\n")),
                     "{heading}"
                 );
             }
-            assert!(v.txt.contains("\u{201c}the operator\u{201d}"), "{}", v.txt);
+            assert!(v.txt.contains('\u{2014}'), "{}", v.txt);
         }
     }
 
