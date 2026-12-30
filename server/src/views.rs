@@ -10,8 +10,10 @@ use maud::{DOCTYPE, Markup, PreEscaped, html};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::emoji;
+use crate::files::Shown;
 use crate::joining;
 use crate::phone;
+use crate::uploads::FileInfo;
 use crate::urlview::{self, Hazard, IdnWarning, Piece, Role, Tier, UriView};
 use crate::variation;
 
@@ -184,7 +186,7 @@ pub(crate) fn document_full(
 
 /// A short page that gets the wordmark but is allowed to float to the middle of a
 /// phone sheet: the tombstones and errors, which are a line or two of text.
-fn document_short(title: &str, body: Markup, scripts: Markup) -> Markup {
+pub(crate) fn document_short(title: &str, body: Markup, scripts: Markup) -> Markup {
     document_shell(title, html! {}, true, true, body, None, scripts)
 }
 
@@ -526,6 +528,8 @@ struct Snippet<'a> {
     display: Option<&'a str>,
     /// The cast entries a Text row's marks open ([`text_display`]) as JSON.
     cast: Option<&'a str>,
+    /// What was shared, when it was a file; `text` is then its name.
+    file: Option<&'a FileInfo>,
 }
 
 /// The result `<output>` shown after a link is created (server-rendered on the
@@ -553,6 +557,8 @@ fn result_output(
             data-snippet=[snippet.map(|s| s.text)] data-chars=[snippet.map(|s| s.chars)]
             data-lines=[snippet.map(|s| s.lines)] data-display=[snippet.and_then(|s| s.display)]
             data-cast=[snippet.and_then(|s| s.cast)]
+            data-size=[snippet.and_then(|s| s.file).map(|f| f.size)]
+            data-image=[snippet.and_then(|s| s.file).and_then(|f| f.image)]
             data-secret=[secret.then_some("1")] {
             div.result-id {
                 @if let Some(u) = url {
@@ -642,10 +648,33 @@ fn setting_button(id: &str, label: &str, value: &str) -> Markup {
     }
 }
 
+/// The control that picks a file. The input works by itself; with script it is
+/// drawn as the paper clip of its label, and app.js shows what was picked, takes
+/// a file dropped or pasted on the composer, and says when one is too large
+/// before it is sent.
+fn file_control(max: u64) -> Markup {
+    let limit = crate::files::human_size(max);
+    html! {
+        span.attach {
+            input #file type="file" name="file" data-max=(max) data-limit=(limit)
+                aria-label={ "File or image to share, up to " (limit) };
+            label for="file" title={ "Add a file or image, up to " (limit) } {
+                svg width="17" height="17" viewBox="0 0 17 17" fill="none" aria-hidden="true" {
+                    path d="M14.2 7.9 8.5 13.6a3.6 3.6 0 0 1-5.1-5.1l5.9-5.9a2.4 2.4 0 0 1 3.4 3.4l-5.9 5.9a1.2 1.2 0 0 1-1.7-1.7l5.2-5.2"
+                        stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" {}
+                }
+            }
+        }
+    }
+}
+
 /// The landing page. Works without JavaScript (the form posts to `POST /` and a
 /// result page comes back); `app.js` progressively enhances it with live type
 /// detection, keyboard shortcuts, an in-place result, and copy.
-pub fn index_page(max_ttl_secs: i64) -> Markup {
+///
+/// `max_file` is the largest file this visitor may share, in bytes, or `None`
+/// for a visitor who may not: the page then has no file control at all.
+pub fn index_page(max_ttl_secs: i64, max_file: Option<u64>) -> Markup {
     let body = html! {
         p { "Wieldy Ephemeral Links" }
 
@@ -681,7 +710,10 @@ pub fn index_page(max_ttl_secs: i64) -> Markup {
         // the no-JS path reloads to a result page.
         (result_output(None, html! {}, None, None, false))
 
-        form #create-form method="post" action="/" {
+        // Multipart only where there is a file control, since a file travels in
+        // no other form encoding.
+        form #create-form method="post" action="/"
+            enctype=[max_file.map(|_| "multipart/form-data")] {
             label.visually-hidden for="content" { "Link or text to share" }
             // One bubble to write in: the field, then a line with what kind of link
             // it will be, how long it lasts, and the button that makes it.
@@ -691,7 +723,12 @@ pub fn index_page(max_ttl_secs: i64) -> Markup {
                 div.hc-field #hc-field {
                     textarea #content.form-control name="content" rows="1"
                         autocomplete="off" autocapitalize="off" spellcheck="false"
-                        placeholder="Link or text to share" autofocus {}
+                        placeholder=(if max_file.is_some() { "Link, text or file to share" } else { "Link or text to share" })
+                        autofocus {}
+                }
+                // Stands in for the field while a file is chosen (app.js).
+                @if max_file.is_some() {
+                    div.attached #attached role="group" aria-label="File to share" hidden {}
                 }
                 // Shown by CSS once there is something to clear, and only with
                 // script, which it needs.
@@ -702,6 +739,7 @@ pub fn index_page(max_ttl_secs: i64) -> Markup {
                     }
                 }
                 div.composer-bar {
+                    @if let Some(max) = max_file { (file_control(max)) }
                     // Each opens a menu (app.js) that sets the real controls
                     // under the composer. Without script those are shown instead.
                     (setting_button("set-type", "Link type: ", "Public"))
@@ -893,6 +931,8 @@ pub struct CreatedLink<'a> {
     /// The cast entries a Text row's marks open ([`text_display`]).
     pub cast: Option<serde_json::Value>,
     pub kind_label: &'a str,
+    /// The file, when that is what was shared; `content` is then its name.
+    pub file: Option<&'a FileInfo>,
     pub expires_at: &'a str,
     pub max_uses: Option<i64>,
     pub secret: bool,
@@ -907,6 +947,7 @@ pub fn result_page(link: &CreatedLink, redo: Option<&ResultRedo>) -> Markup {
         ref display,
         ref cast,
         kind_label,
+        file,
         expires_at,
         max_uses,
         secret,
@@ -937,18 +978,22 @@ pub fn result_page(link: &CreatedLink, redo: Option<&ResultRedo>) -> Markup {
     let crowded = (max_uses.is_none() && !secret && words > 1).then(|| {
         format!("Short names are in high demand right now, so this link uses {words} words.")
     });
-    let note = match (refusal, crowded) {
-        (Some(a), Some(b)) => Some(format!("{a} {b}")),
-        (a, b) => a.or(b),
-    };
+    let details = file
+        .and_then(|f| f.details)
+        .and_then(details_note)
+        .map(str::to_owned);
+    let notes: Vec<String> = [refusal, details, crowded].into_iter().flatten().collect();
+    let note = (!notes.is_empty()).then(|| notes.join(" "));
     let trimmed = content.trim();
     let snippet: String = trimmed.chars().take(1000).collect();
     let display = display.as_ref().map(ToString::to_string);
     let cast = cast.as_ref().map(ToString::to_string);
     let snippet = Snippet {
         text: &snippet,
-        chars: trimmed.chars().count(),
-        lines: trimmed.lines().count(),
+        // A file's size is its own, in the text app.js keeps for the row.
+        chars: file.map_or_else(|| trimmed.chars().count(), |_| 0),
+        lines: file.map_or_else(|| trimmed.lines().count(), |_| 0),
+        file,
         display: display.as_deref(),
         cast: cast.as_deref(),
     };
@@ -1096,6 +1141,9 @@ pub enum Target<'a> {
     Redirect { uri: &'a UriView, href: &'a str },
     /// A limited Text link — only its existence is shown until revealed.
     TextSnippet,
+    /// A limited file link, likewise: not its name, its size or that it is an
+    /// image.
+    File,
 }
 
 pub struct Interstitial<'a> {
@@ -1121,6 +1169,7 @@ pub fn interstitial_page(i: Interstitial) -> Markup {
     let kind = match &i.target {
         Target::Redirect { .. } => Kind::Redirect,
         Target::TextSnippet => Kind::Text,
+        Target::File => Kind::File,
     };
     let body = html! {
         (link_heading(kind, i.name, i.base_host, home_chip("/", "Go to YuioLink")))
@@ -1128,7 +1177,7 @@ pub fn interstitial_page(i: Interstitial) -> Markup {
         @match &i.target {
             _ if one_time => (blind_reveal_block(&i)),
             Target::Redirect { uri, href } => (redirect_card(&i, uri, href)),
-            Target::TextSnippet => (blind_reveal_block(&i)),
+            Target::TextSnippet | Target::File => (blind_reveal_block(&i)),
         }
     };
     // noindex: link pages must never end up in a search index — a public link
@@ -1140,6 +1189,7 @@ pub fn interstitial_page(i: Interstitial) -> Markup {
     let title = match &i.target {
         Target::Redirect { uri, .. } => link_title("Redirect", i.name, Some(&uri.card_domain())),
         Target::TextSnippet => link_title("Text", i.name, None),
+        Target::File => link_title("File", i.name, None),
     };
     // preview.js only wires ⌘C to the destination, and no-ops when there is no
     // destination on the page (a limited link shows just the domain).
@@ -1193,7 +1243,104 @@ fn interstitial_head(i: &Interstitial, one_time: bool) -> Markup {
             meta property="og:description" content="An ephemeral text snippet shared via YuioLink.";
             meta name="theme-color" content="#007aff";
         },
+        Target::File => file_head("File"),
     }
+}
+
+/// How a shared file link unfurls: that it is a file or an image, never which.
+/// The picture is not offered as the card, since a chat service keeps its own
+/// copy of a card for as long as it likes, and this one promised to expire.
+fn file_head(kind: &str) -> Markup {
+    html! {
+        meta property="og:site_name" content="YuioLink";
+        meta property="og:title" content={ (kind) " on YuioLink" };
+        meta property="og:description" content={ "An ephemeral " (kind.to_lowercase()) " shared via YuioLink." };
+        meta name="theme-color" content="#007aff";
+    }
+}
+
+/// What a file link is called: an image has a page that shows it.
+pub fn file_kind(image: bool) -> &'static str {
+    if image { "Image" } else { "File" }
+}
+
+/// What the sender is told about the details a camera writes into a file
+/// (`FileInfo::details`); app.js says the same.
+fn details_note(details: &str) -> Option<&'static str> {
+    match details {
+        "removed" => Some("Place, time and camera details were removed from it."),
+        "kept" => Some("It may still hold details such as where and when it was taken."),
+        _ => None,
+    }
+}
+
+/// A file's page: an unlimited link's, or a one-time link's for the browser that
+/// just revealed it.
+pub struct FileView<'a> {
+    pub base_host: &'a str,
+    pub name: &'a str,
+    pub short_url: &'a str,
+    pub expires_at: &'a str,
+    /// For a revealed one-time link, when the file is deleted.
+    pub gone_at: Option<&'a str>,
+    pub file: &'a FileInfo,
+}
+
+/// The image itself, or the file's name, then what it is and a way to save it.
+pub fn file_page(v: &FileView) -> Markup {
+    let image = v.file.image.and_then(Shown::from_media_type);
+    let kind = if image.is_some() {
+        Kind::Image
+    } else {
+        Kind::File
+    };
+    let src = format!("/{}/file", v.name);
+    let body = html! {
+        (link_heading(kind, v.name, v.base_host, home_chip("/", "Go to YuioLink")))
+        @if image.is_some() {
+            // Its size in pixels is on the element, so the page keeps the room
+            // and nothing moves when the picture arrives.
+            a.file-shot href=(src) title="Open the image by itself" {
+                img src=(src) alt=(v.file.name) width=[v.file.width] height=[v.file.height];
+            }
+        }
+        p.file-name { (v.file.name) }
+        p.file-facts {
+            @if let Some(image) = image { (image.label()) " image \u{b7} " }
+            (crate::files::human_size(v.file.size))
+            @if let (Some(w), Some(h)) = (v.file.width, v.file.height) {
+                " \u{b7} " (w) " \u{d7} " (h)
+            }
+        }
+        a.btn.btn-block href=(src) download=(v.file.name) { "Download" }
+        @if let Some(gone_at) = v.gone_at {
+            p.pv-revealed {
+                "Only this browser can open it, for " (humanize_expires_in(gone_at))
+                ". Then it is deleted from the server."
+            }
+        } @else {
+            p.pv-meta { "Expires in " (humanize_expires_in(v.expires_at)) }
+        }
+        @if image.is_none() {
+            span.pv-caution.single {
+                "YuioLink does not check files. Open it only if you trust who sent it."
+            }
+        }
+    };
+    let head = html! {
+        meta name="robots" content="noindex, nofollow";
+        // A revealed page is one browser's; nothing else ever fetches it.
+        @if v.gone_at.is_none() {
+            (file_head(kind.label()))
+            meta property="og:url" content=(v.short_url);
+        }
+    };
+    document_link(
+        &link_title(kind.label(), v.name, None),
+        head,
+        body,
+        html! {},
+    )
 }
 
 /// The heading every page about one link now carries: a quiet "YuioLink Redirect"
@@ -1230,6 +1377,8 @@ fn link_heading(kind: Kind, name: &str, host: &str, back: Markup) -> Markup {
 pub enum Kind {
     Redirect,
     Text,
+    File,
+    Image,
 }
 
 impl Kind {
@@ -1237,6 +1386,8 @@ impl Kind {
         match self {
             Kind::Redirect => "Redirect",
             Kind::Text => "Text",
+            Kind::File => "File",
+            Kind::Image => "Image",
         }
     }
 
@@ -1244,6 +1395,7 @@ impl Kind {
         match self {
             Kind::Redirect => "redirect",
             Kind::Text => "text",
+            Kind::File | Kind::Image => "file",
         }
     }
 }
@@ -1256,24 +1408,33 @@ pub const BLIND_LINE: &str = "The destination is shown when revealed.";
 /// The same, shortened for the share card's hero line.
 pub const BLIND_HERO: &str = "Shown when revealed";
 
-/// The one-time card, for both kinds. It discloses nothing — not the domain,
+/// The one-time card, for every kind. It discloses nothing — not the domain,
 /// not the scheme — because disclosing it without spending the use would let
 /// anyone holding the link learn where it points invisibly, and the spent use
 /// is the whole tamper-evidence a one-time link offers. The line says what will
 /// happen rather than that something is being withheld: the server genuinely
 /// has not given anything away yet.
 fn blind_reveal_block(i: &Interstitial) -> Markup {
-    let text = matches!(i.target, Target::TextSnippet);
+    let (what, line, button) = match i.target {
+        Target::Redirect { .. } => (None, BLIND_LINE, "Reveal Destination"),
+        Target::TextSnippet => (
+            Some("A text snippet"),
+            "The text is shown when revealed.",
+            "Reveal Text",
+        ),
+        Target::File => (
+            Some("A file"),
+            "The file can be opened when revealed, for ten minutes, by this browser only.",
+            "Reveal File",
+        ),
+    };
     html! {
-        @if text { span.pv-host.plain { "A text snippet" } }
-        span.pv-blind {
-            @if text { "The text is shown when revealed." }
-            @else { (BLIND_LINE) }
-        }
+        @if let Some(what) = what { span.pv-host.plain { (what) } }
+        span.pv-blind { (line) }
         (consume_form(
             &format!("/{}/reveal", i.name),
             REVEAL_BTN,
-            if text { "Reveal Text" } else { "Reveal Destination" },
+            button,
         ))
         div.pv-badge-wrap { span.pv-badge.once { "Opens Once" } }
         p.pv-meta { "Expires in " (humanize_expires_in(i.expires_at)) }
@@ -4615,6 +4776,7 @@ pub fn stats_page(s: &StatsView) -> Markup {
         ul.stats-list {
             li { span { "Redirect" } span.stats-n { (total("created_redirect")) } }
             li { span { "Text" } span.stats-n { (total("created_text")) } }
+            li { span { "File" } span.stats-n { (total("created_file")) } }
         }
 
         // The preview page's own tallies. They live here, and only here: the
@@ -6314,7 +6476,7 @@ mod tests {
                 .as_array()
                 .is_some_and(|a| a.contains(&serde_json::json!(0x2764)))
         );
-        let page = index_page(604_800).into_string();
+        let page = index_page(604_800, None).into_string();
         assert!(
             page.contains(r#"<meta name="yuiolink-chars""#),
             "no table in the page"

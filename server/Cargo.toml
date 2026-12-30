@@ -14,6 +14,10 @@ yuiolink-core = { path = "../core" }
 
 tokio.workspace = true
 axum.workspace = true
+tokio-util.workspace = true
+ipnet.workspace = true
+imagesize.workspace = true
+img-parts.workspace = true
 tower-http.workspace = true
 sqlx.workspace = true
 maud.workspace = true

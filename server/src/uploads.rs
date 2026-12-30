@@ -1,0 +1,1017 @@
+//! Sharing a file: reading a `multipart/form-data` request, for the three
+//! surfaces that take one, and serving the file back.
+//!
+//! | Surface | Fields beside `file` | Answers |
+//! |---|---|---|
+//! | `POST /` | the create form's own | a page |
+//! | `POST /create` | `ttl`, `uses` | the link as text |
+//! | `POST /api/v0/files` | `ttl_seconds`, `max_uses`, `secret` | JSON |
+//!
+//! Whether the sender may share files (`access.rs`) is settled before the first
+//! byte of the file is read, so nobody else can fill the disk or the connection.
+
+use std::collections::BTreeMap;
+
+use axum::Json;
+use axum::extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Request, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde::Serialize;
+
+use crate::access::{MayUpload, Uploader, from_another_site};
+use crate::config::DEFAULT_TTL_SECS;
+use crate::db;
+use crate::error::AppError;
+use crate::files::{FileError, Received, Receiving, Shown, disposition, human_size};
+use crate::web::{self, AppState, CreateError, CreateResponse, FieldError};
+
+/// All fields but the file, together: a pasted text and some settings. The
+/// same as axum allows a body by default.
+const FIELDS_MAX: usize = 2 * 1024 * 1024;
+/// Room for the boundaries and headers between parts.
+const OVERHEAD: usize = 64 * 1024;
+
+/// What a multipart request held.
+#[derive(Debug)]
+pub struct Sent {
+    pub fields: BTreeMap<String, String>,
+    pub file: Option<Received>,
+}
+
+/// Why it was not taken.
+#[derive(Debug)]
+pub enum UploadError {
+    /// The sender may not share files.
+    NotAllowed,
+    /// Another site's page sent it.
+    AnotherSite,
+    TooFast,
+    Malformed(&'static str),
+    File(FileError),
+}
+
+impl From<FileError> for UploadError {
+    fn from(e: FileError) -> Self {
+        UploadError::File(e)
+    }
+}
+
+impl UploadError {
+    /// The status and the words every surface answers with.
+    pub fn say(&self) -> (StatusCode, String) {
+        match self {
+            UploadError::NotAllowed => (
+                StatusCode::FORBIDDEN,
+                "Sharing files here takes an invite.".into(),
+            ),
+            UploadError::AnotherSite => (
+                StatusCode::FORBIDDEN,
+                "Files can only be shared from YuioLink itself.".into(),
+            ),
+            UploadError::TooFast => (
+                StatusCode::TOO_MANY_REQUESTS,
+                web::RATE_LIMIT_MSG.to_owned(),
+            ),
+            UploadError::Malformed(why) => (StatusCode::BAD_REQUEST, (*why).to_owned()),
+            UploadError::File(FileError::TooLarge(max)) => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                format!(
+                    "That file is too large to share (the limit is {}).",
+                    human_size(*max)
+                ),
+            ),
+            UploadError::File(FileError::Full) => (
+                StatusCode::INSUFFICIENT_STORAGE,
+                "There is no room for more files right now. Try again later.".into(),
+            ),
+            UploadError::File(FileError::Empty) => {
+                (StatusCode::BAD_REQUEST, "That file is empty.".into())
+            }
+            UploadError::File(FileError::Interrupted) => (
+                StatusCode::REQUEST_TIMEOUT,
+                "The upload stopped before all of it arrived. Try again.".into(),
+            ),
+            UploadError::File(FileError::Internal(detail)) => {
+                tracing::error!(error = %detail, "could not keep a file");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Something went wrong.".into(),
+                )
+            }
+        }
+    }
+}
+
+/// Whether the request's body is a multipart form, which a file travels in.
+pub fn is_multipart(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|v| v.as_bytes().starts_with(b"multipart/form-data"))
+}
+
+/// Reads a multipart request: every text field, and at most one file, straight
+/// to disk. A file part with neither a name nor bytes is a form's empty file
+/// control, and counts as none.
+pub async fn read(
+    state: &AppState,
+    who: Option<&Uploader>,
+    mut req: Request,
+) -> Result<Sent, UploadError> {
+    let another_site = from_another_site(req.headers(), &state.base_url);
+    let client = web::client_key(req.headers());
+    let max = usize::try_from(state.files.max_file).unwrap_or(usize::MAX);
+    DefaultBodyLimit::max(max.saturating_add(FIELDS_MAX + OVERHEAD)).apply(&mut req);
+    let mut form = Multipart::from_request(req, state)
+        .await
+        .map_err(|_| UploadError::Malformed("That form could not be read."))?;
+
+    let mut fields = BTreeMap::new();
+    let mut room = FIELDS_MAX;
+    let mut file = None;
+    while let Some(mut part) = Receiving::patiently(form.next_field())
+        .await?
+        .map_err(broken)?
+    {
+        let name = part.name().unwrap_or_default().to_owned();
+        if name != "file" {
+            let mut bytes = Vec::new();
+            while let Some(chunk) = Receiving::patiently(part.chunk()).await?.map_err(broken)? {
+                room = room
+                    .checked_sub(chunk.len())
+                    .ok_or(UploadError::Malformed("That form is too large."))?;
+                bytes.extend_from_slice(&chunk);
+            }
+            let text = String::from_utf8(bytes).map_err(|_| {
+                UploadError::Malformed("That form holds something that is not text.")
+            })?;
+            if fields.insert(name, text).is_some() {
+                return Err(UploadError::Malformed("That form names a field twice."));
+            }
+            continue;
+        }
+
+        let sent_name = part.file_name().unwrap_or_default().to_owned();
+        // A chunk may be empty, so an empty file can still have one.
+        let first = loop {
+            match Receiving::patiently(part.chunk()).await?.map_err(broken)? {
+                Some(chunk) if chunk.is_empty() => {}
+                other => break other,
+            }
+        };
+        let Some(first) = first else {
+            if sent_name.is_empty() {
+                continue;
+            }
+            return Err(FileError::Empty.into());
+        };
+        if another_site {
+            return Err(UploadError::AnotherSite);
+        }
+        if who.is_none() {
+            return Err(UploadError::NotAllowed);
+        }
+        if file.is_some() {
+            return Err(UploadError::Malformed("Share one file at a time."));
+        }
+        if !state.limiter.allow(&client) {
+            return Err(UploadError::TooFast);
+        }
+        let mut receiving = state.files.receive(&state.pool).await?;
+        receiving.write(&first).await?;
+        while let Some(chunk) = Receiving::patiently(part.chunk()).await?.map_err(broken)? {
+            receiving.write(&chunk).await?;
+        }
+        file = Some(receiving.finish(&sent_name).await?);
+    }
+    Ok(Sent { fields, file })
+}
+
+fn broken(e: axum::extract::multipart::MultipartError) -> UploadError {
+    if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
+        return UploadError::Malformed("That is too large to share.");
+    }
+    tracing::debug!(error = %e, "multipart request broke off");
+    UploadError::File(FileError::Interrupted)
+}
+
+/// What the API says about a file, when it is created and when it is read.
+#[derive(Serialize)]
+pub struct FileInfo {
+    pub name: String,
+    pub size: u64,
+    /// The image type its page shows it as; absent for a file that only
+    /// downloads.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+    /// Only on creation: whether place, time and device were `removed` from it,
+    /// may still be in it (`kept`), or were not there (`none`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub details: Option<&'static str>,
+}
+
+impl FileInfo {
+    pub fn of_received(f: &Received) -> Self {
+        Self {
+            name: f.name.clone(),
+            size: f.size,
+            image: f.shown.map(Shown::media_type),
+            width: f.pixels.map(|(w, _)| w),
+            height: f.pixels.map(|(_, h)| h),
+            details: Some(f.details.as_str()),
+        }
+    }
+
+    /// From a link's row; `None` when it is no file or the file is gone.
+    pub fn of_link(d: &db::LinkDetail) -> Option<Self> {
+        if d.kind != "file" {
+            return None;
+        }
+        let pixels = |n: Option<i64>| n.and_then(|n| u32::try_from(n).ok());
+        Some(Self {
+            name: d.file_name.clone()?,
+            size: d.file_size?.max(0) as u64,
+            image: d
+                .content_type
+                .as_deref()
+                .and_then(Shown::from_media_type)
+                .map(Shown::media_type),
+            width: pixels(d.file_width),
+            height: pixels(d.file_height),
+            details: None,
+        })
+    }
+}
+
+/// `POST /api/v0/files` — share a file. The form's `file` part is the file;
+/// `ttl_seconds`, `max_uses` and `secret` are what `POST /links` takes. Answers
+/// like it too, with what became of the file added.
+pub async fn api_create_file(
+    State(state): State<AppState>,
+    MayUpload(who): MayUpload,
+    req: Request,
+) -> Response {
+    // Said before anything is read, so a program learns it at once.
+    if who.is_none() {
+        return api_error(&UploadError::NotAllowed);
+    }
+    if !is_multipart(req.headers()) {
+        return api_error(&UploadError::Malformed(
+            "Send the file as multipart/form-data, in a part named `file`.",
+        ));
+    }
+    let sent = match read(&state, who.as_ref(), req).await {
+        Ok(sent) => sent,
+        Err(e) => return api_error(&e),
+    };
+    let Sent { mut fields, file } = sent;
+    let Some(file) = file else {
+        return api_error(&UploadError::Malformed("There is no `file` part."));
+    };
+    let ttl = match fields.remove("ttl_seconds") {
+        Some(s) => s
+            .parse::<i64>()
+            .map_err(|_| "`ttl_seconds` must be a whole number.".to_owned()),
+        None => Ok(DEFAULT_TTL_SECS),
+    };
+    let uses = match fields.remove("max_uses") {
+        Some(s) => s
+            .parse::<i64>()
+            .map(Some)
+            .map_err(|_| "`max_uses` must be 1, or left out.".to_owned()),
+        None => Ok(None),
+    };
+    let secret = fields.remove("secret");
+    let mut errors: Vec<FieldError> = fields.into_keys().map(FieldError::unknown).collect();
+    if !matches!(secret.as_deref(), None | Some("true" | "false")) {
+        errors.push(FieldError {
+            field: "secret".into(),
+            message: "`secret` must be `true` or `false`.".into(),
+        });
+    }
+    if !errors.is_empty() {
+        return web::ApiError::BadRequest(errors).into_response();
+    }
+
+    let info = FileInfo::of_received(&file);
+    let token = yuiolink_core::generate_token();
+    let link = match store(
+        &state,
+        who.as_ref(),
+        file,
+        ttl,
+        uses,
+        secret.as_deref() == Some("true"),
+        Some(&token),
+    )
+    .await
+    {
+        Ok(link) => link,
+        Err(e) => return web::ApiError::from(e).into_response(),
+    };
+    let location = format!("{}api/v0/links/{}", state.base_url, link.name);
+    (
+        StatusCode::CREATED,
+        [(header::LOCATION, location)],
+        Json(CreateResponse {
+            url: format!("{}{}", state.base_url, link.name),
+            name: link.name,
+            expires_at: link.expires_at,
+            words: link.words,
+            creator_token: Some(token),
+            display: None,
+            cast: None,
+            file: Some(info),
+            terms: crate::legal::receipt(),
+        }),
+    )
+        .into_response()
+}
+
+fn api_error(e: &UploadError) -> Response {
+    let (status, message) = e.say();
+    (status, Json(serde_json::json!({ "error": message }))).into_response()
+}
+
+/// Gives a received file its link. The file is kept only once the link exists;
+/// on every other way out it is deleted as it is dropped.
+pub async fn store(
+    state: &AppState,
+    who: Option<&Uploader>,
+    file: Received,
+    ttl_seconds: Result<i64, String>,
+    max_uses: Result<Option<i64>, String>,
+    secret: bool,
+    creator_token: Option<&str>,
+) -> Result<db::InsertedLink, CreateError> {
+    let mut errors = Vec::new();
+    web::check_terms(state, &ttl_seconds, &max_uses, &mut errors);
+    let (Ok(ttl_seconds), Ok(max_uses), true) = (ttl_seconds, max_uses, errors.is_empty()) else {
+        return Err(CreateError::BadRequest(errors));
+    };
+    let link = db::insert_link(
+        &state.pool,
+        db::NewLink {
+            kind: "file",
+            content: &file.id,
+            content_type: file.shown.map(Shown::media_type),
+            ttl_seconds,
+            max_uses,
+            secret,
+            creator_token,
+            file: Some(db::NewFile {
+                name: &file.name,
+                size: file.size,
+                pixels: file.pixels,
+                invite_id: who.and_then(Uploader::invite_id),
+            }),
+        },
+        &web::occupancy_snapshot(&state.occupancy),
+    )
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to insert a file link");
+        CreateError::Internal
+    })?;
+    file.keep();
+    Ok(link)
+}
+
+/// `GET /{name}/file` — the file itself: an image as what it is, anything else as
+/// plain bytes to save. Spends no use. A one-time link's file is only for the
+/// browser that spent the use, which holds the reveal cookie, and for as long as
+/// that lasts.
+pub async fn serve(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let revealed = web::holds_reveal(&state, &headers, &name);
+    let found = if revealed {
+        db::get_revealed_file(&state.pool, &name).await
+    } else {
+        db::get_link_live(&state.pool, &name)
+            .await
+            // Not yet revealed: that there is a file is all anyone may know, and
+            // the link's page says it.
+            .map(|d| d.filter(|d| d.kind == "file" && d.max_uses.is_none()))
+    };
+    let d = match found {
+        Ok(Some(d)) => d,
+        Ok(None) => return AppError::NotFound.into_response(),
+        Err(e) => return AppError::internal(e).into_response(),
+    };
+    let (body, size) = match state.files.stream(&d.content).await {
+        Ok(Some(found)) => found,
+        // Deleted between the two looks.
+        Ok(None) => return AppError::NotFound.into_response(),
+        Err(e) => return AppError::internal(e).into_response(),
+    };
+    let shown = d.content_type.as_deref().and_then(Shown::from_media_type);
+    let name = d.file_name.as_deref().unwrap_or("file");
+    (
+        [
+            (
+                header::CONTENT_TYPE,
+                shown
+                    .map_or("application/octet-stream", Shown::media_type)
+                    .to_owned(),
+            ),
+            (header::CONTENT_LENGTH, size.to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                disposition(name, shown.is_none()),
+            ),
+            // The link ends, so no copy is left with a cache on the way.
+            (header::CACHE_CONTROL, "private, no-store".to_owned()),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::files::{self, tests as fixtures};
+    use crate::web::router;
+    use crate::web::tests::{get, test_state};
+    use axum::body::Body;
+    use axum::extract::ConnectInfo;
+    use http_body_util::BodyExt;
+    use std::net::SocketAddr;
+    use tower::ServiceExt;
+
+    /// On the test state's trusted network, and not.
+    const TRUSTED: &str = "192.0.2.7";
+    const STRANGER: &str = "203.0.113.9";
+
+    struct Answer {
+        status: StatusCode,
+        headers: HeaderMap,
+        body: Vec<u8>,
+    }
+
+    impl Answer {
+        fn text(&self) -> String {
+            String::from_utf8_lossy(&self.body).into_owned()
+        }
+        fn json(&self) -> serde_json::Value {
+            serde_json::from_slice(&self.body).expect("a JSON answer")
+        }
+        fn header(&self, name: &str) -> &str {
+            self.headers.get(name).map_or("", |v| v.to_str().unwrap())
+        }
+        /// The `name=value` of the cookie it sets.
+        fn cookie(&self) -> String {
+            self.header("set-cookie").split(';').next().unwrap().into()
+        }
+    }
+
+    async fn from(state: &AppState, ip: &str, mut req: Request<Body>) -> Answer {
+        let peer = SocketAddr::new(ip.parse().unwrap(), 4000);
+        req.extensions_mut().insert(ConnectInfo(peer));
+        let res = router(state.clone()).oneshot(req).await.unwrap();
+        Answer {
+            status: res.status(),
+            headers: res.headers().clone(),
+            body: res.into_body().collect().await.unwrap().to_bytes().into(),
+        }
+    }
+
+    fn form(uri: &str, fields: &[(&str, &str)], files: &[(&str, &[u8])]) -> Request<Body> {
+        let mut body = Vec::new();
+        for (name, value) in fields {
+            body.extend(
+                format!(
+                    "--B\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+                )
+                .bytes(),
+            );
+        }
+        for (name, bytes) in files {
+            body.extend(
+                format!(
+                    "--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\
+                     Content-Type: text/html\r\n\r\n"
+                )
+                .bytes(),
+            );
+            body.extend(*bytes);
+            body.extend(b"\r\n");
+        }
+        body.extend(b"--B--\r\n");
+        Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "multipart/form-data; boundary=B")
+            .body(Body::from(body))
+            .unwrap()
+    }
+
+    fn with(mut req: Request<Body>, name: &'static str, value: &str) -> Request<Body> {
+        req.headers_mut().insert(name, value.parse().unwrap());
+        req
+    }
+
+    fn post(uri: &str) -> Request<Body> {
+        Request::builder()
+            .method("POST")
+            .uri(uri)
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    const API: &str = "/api/v0/files";
+
+    async fn share(state: &AppState, fields: &[(&str, &str)], name: &str, bytes: &[u8]) -> Answer {
+        let a = from(state, TRUSTED, form(API, fields, &[(name, bytes)])).await;
+        assert_eq!(a.status, StatusCode::CREATED, "{}", a.text());
+        a
+    }
+
+    #[tokio::test]
+    async fn a_photo_is_shared_shown_and_saved() {
+        let st = test_state().await;
+        let a = share(&st, &[], "IMG 1.jpg", &fixtures::phone_jpeg(6)).await;
+        let j = a.json();
+        assert_eq!(j["file"]["image"], "image/jpeg");
+        assert_eq!(j["file"]["details"], "removed");
+        // On its side, so as wide as it was tall.
+        assert_eq!(
+            (&j["file"]["width"], &j["file"]["height"]),
+            (&2.into(), &4.into())
+        );
+        let name = j["name"].as_str().unwrap();
+
+        // Anyone may open it.
+        let page = from(&st, STRANGER, get(&format!("/{name}"))).await;
+        assert_eq!(page.status, StatusCode::OK);
+        let html = page.text();
+        assert!(
+            html.contains(&format!("<img src=\"/{name}/file\"")),
+            "{html}"
+        );
+        assert!(html.contains("width=\"2\" height=\"4\""));
+        assert!(html.contains("IMG 1.jpg"));
+
+        let f = from(&st, STRANGER, get(&format!("/{name}/file"))).await;
+        assert_eq!(f.header("content-type"), "image/jpeg");
+        assert!(f.header("content-disposition").starts_with("inline; "));
+        assert_eq!(f.header("x-content-type-options"), "nosniff");
+        assert_eq!(f.header("content-length"), f.body.len().to_string());
+        assert!(
+            !f.body.windows(3).any(|w| w == b"GPS"),
+            "a place was served"
+        );
+    }
+
+    /// The sender calls every test file `text/html`: neither that nor the name
+    /// decides how it is served.
+    #[tokio::test]
+    async fn a_page_or_a_script_is_only_ever_saved() {
+        let st = test_state().await;
+        for (name, bytes) in [
+            ("page.html", b"<script>alert(1)</script>".as_slice()),
+            (
+                "logo.svg",
+                b"<svg xmlns='http://www.w3.org/2000/svg'><script/></svg>",
+            ),
+            ("photo.png", b"<!doctype html><script>alert(1)</script>"),
+        ] {
+            let j = share(&st, &[], name, bytes).await.json();
+            assert!(j["file"].get("image").is_none(), "{name}");
+            let link = j["name"].as_str().unwrap().to_owned();
+            let f = from(&st, STRANGER, get(&format!("/{link}/file"))).await;
+            assert_eq!(f.header("content-type"), "application/octet-stream");
+            assert!(f.header("content-disposition").starts_with("attachment; "));
+            assert_eq!(f.body, bytes);
+            assert!(
+                !from(&st, STRANGER, get(&format!("/{link}")))
+                    .await
+                    .text()
+                    .contains("<img")
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stranger_cannot_share_a_file_anywhere() {
+        let st = test_state().await;
+        for uri in [API, "/create", "/"] {
+            let a = from(&st, STRANGER, form(uri, &[], &[("a.txt", b"hi")])).await;
+            assert_eq!(a.status, StatusCode::FORBIDDEN, "{uri}");
+            // Claiming a trusted address does not make it one.
+            let claim = with(
+                form(uri, &[], &[("a.txt", b"hi")]),
+                "x-forwarded-for",
+                TRUSTED,
+            );
+            assert_eq!(
+                from(&st, STRANGER, claim).await.status,
+                StatusCode::FORBIDDEN
+            );
+        }
+        assert!(files::tests::files_in(&st.files).is_empty());
+        assert!(
+            !from(&st, STRANGER, get("/"))
+                .await
+                .text()
+                .contains("type=\"file\"")
+        );
+        assert!(
+            from(&st, TRUSTED, get("/"))
+                .await
+                .text()
+                .contains("type=\"file\"")
+        );
+        // Through the proxy, the address it names counts.
+        let through = with(get("/"), "x-forwarded-for", TRUSTED);
+        assert!(
+            from(&st, "127.0.0.1", through)
+                .await
+                .text()
+                .contains("type=\"file\"")
+        );
+    }
+
+    #[tokio::test]
+    async fn another_sites_page_cannot_share_through_a_trusted_visitor() {
+        let st = test_state().await;
+        let req = with(
+            form("/", &[], &[("a.txt", b"hi")]),
+            "sec-fetch-site",
+            "cross-site",
+        );
+        assert_eq!(from(&st, TRUSTED, req).await.status, StatusCode::FORBIDDEN);
+        assert!(files::tests::files_in(&st.files).is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_form_without_a_script_shares_a_file_or_text() {
+        let st = test_state().await;
+        let a = from(
+            &st,
+            TRUSTED,
+            form(
+                "/",
+                &[("content", ""), ("link_type", "secret"), ("ttl_stop", "3")],
+                &[("a.pdf", b"%PDF-1.7")],
+            ),
+        )
+        .await;
+        assert_eq!(a.status, StatusCode::OK);
+        assert!(a.text().contains("File \u{b7} expires"), "{}", a.text());
+
+        // The same form with no file chosen: the browser sends an empty part.
+        let a = from(
+            &st,
+            TRUSTED,
+            form("/", &[("content", "just words")], &[("", b"")]),
+        )
+        .await;
+        assert_eq!(a.status, StatusCode::OK);
+        assert!(a.text().contains("Text \u{b7} expires"), "{}", a.text());
+        // And from someone whose pass ended while the page was open.
+        let a = from(
+            &st,
+            STRANGER,
+            form("/", &[("content", "just words")], &[("", b"")]),
+        )
+        .await;
+        assert_eq!(a.status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_terminal_shares_a_file() {
+        let st = test_state().await;
+        let a = from(
+            &st,
+            TRUSTED,
+            form("/create", &[("ttl", "10m")], &[("a.txt", b"hi")]),
+        )
+        .await;
+        assert!(a.text().starts_with("http://yuio.test/"), "{}", a.text());
+        for (field, value) in [("ttl", "soon"), ("uses", "5"), ("expires", "1d")] {
+            let a = from(
+                &st,
+                TRUSTED,
+                form("/create", &[(field, value)], &[("a.txt", b"hi")]),
+            )
+            .await;
+            assert_eq!(a.status, StatusCode::BAD_REQUEST, "{field}={value}");
+        }
+        assert_eq!(
+            files::tests::files_in(&st.files).len(),
+            1,
+            "a refused file stayed"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_api_names_every_mistake_and_keeps_nothing() {
+        let st = test_state().await;
+        let fields = [("ttl_seconds", "1"), ("max_uses", "9")];
+        let a = from(&st, TRUSTED, form(API, &fields, &[("a.txt", b"hi")])).await;
+        assert_eq!(a.status, StatusCode::BAD_REQUEST);
+        assert_eq!(a.json()["errors"].as_array().unwrap().len(), 2);
+        for (fields, files) in [
+            (vec![("private", "true")], vec![("a", b"hi".as_slice())]),
+            (vec![("secret", "yes")], vec![("a", b"hi")]),
+            (vec![], vec![]),
+            (vec![], vec![("a", b"")]),
+            (vec![], vec![("a", b"hi"), ("b", b"hi")]),
+        ] {
+            let a = from(&st, TRUSTED, form(API, &fields, &files)).await;
+            assert_eq!(a.status, StatusCode::BAD_REQUEST, "{fields:?}");
+        }
+        assert!(files::tests::files_in(&st.files).is_empty());
+    }
+
+    #[tokio::test]
+    async fn too_much_is_refused_and_leaves_nothing() {
+        let st = test_state().await;
+        // The test store takes 200 KB a file, 500 KB in all.
+        let a = from(&st, TRUSTED, form(API, &[], &[("big", &[7; 200_001])])).await;
+        assert_eq!(a.status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert!(files::tests::files_in(&st.files).is_empty());
+        for _ in 0..2 {
+            share(&st, &[], "fits", &[7; 200_000]).await;
+        }
+        let a = from(&st, TRUSTED, form(API, &[], &[("one more", &[7; 200_000])])).await;
+        assert_eq!(a.status, StatusCode::INSUFFICIENT_STORAGE);
+        assert_eq!(files::tests::files_in(&st.files).len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_one_time_file_is_for_one_browser_and_then_gone() {
+        let st = test_state().await;
+        let j = share(&st, &[("max_uses", "1")], "secret plan.pdf", b"%PDF-1.7")
+            .await
+            .json();
+        let name = j["name"].as_str().unwrap();
+        let (page, file) = (format!("/{name}"), format!("/{name}/file"));
+
+        // Before: that it is a file, and nothing about it.
+        let blind = from(&st, STRANGER, get(&page)).await.text();
+        assert!(blind.contains("Reveal File") && !blind.contains("secret plan"));
+        assert_eq!(
+            from(&st, STRANGER, get(&file)).await.status,
+            StatusCode::NOT_FOUND
+        );
+        let api = from(&st, STRANGER, get(&format!("/api/v0/links/{name}")))
+            .await
+            .json();
+        assert!(api.get("file").is_none(), "{api}");
+        // Its creator may read what it is, spending nothing.
+        let own = with(
+            get(&format!("/api/v0/links/{name}")),
+            "authorization",
+            &format!("Bearer {}", j["creator_token"].as_str().unwrap()),
+        );
+        assert_eq!(
+            from(&st, STRANGER, own).await.json()["file"]["name"],
+            "secret plan.pdf"
+        );
+
+        let spent = from(&st, STRANGER, post(&format!("/{name}/reveal"))).await;
+        assert_eq!(spent.status, StatusCode::SEE_OTHER);
+        let cookie = spent.cookie();
+        // This browser: the page, twice, and the file.
+        for _ in 0..2 {
+            let shown = from(&st, STRANGER, with(get(&page), "cookie", &cookie))
+                .await
+                .text();
+            assert!(shown.contains("secret plan.pdf") && shown.contains("Only this browser"));
+        }
+        let f = from(&st, STRANGER, with(get(&file), "cookie", &cookie)).await;
+        assert_eq!(f.body, b"%PDF-1.7");
+        // Any other.
+        assert_eq!(
+            from(&st, STRANGER, get(&page)).await.status,
+            StatusCode::GONE
+        );
+        assert_eq!(
+            from(&st, STRANGER, get(&file)).await.status,
+            StatusCode::NOT_FOUND
+        );
+
+        // Its time up: gone from the disk, and for this browser too.
+        files::sweep(&st.pool, &st.files).await.unwrap();
+        assert_eq!(files::tests::files_in(&st.files).len(), 1, "went too early");
+        sqlx::query("UPDATE links SET file_until = datetime('now', '-1 second')")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        assert_eq!(files::sweep(&st.pool, &st.files).await.unwrap(), 1);
+        assert!(files::tests::files_in(&st.files).is_empty());
+        let after = from(&st, STRANGER, with(get(&page), "cookie", &cookie)).await;
+        assert_eq!(after.status, StatusCode::GONE);
+    }
+
+    #[tokio::test]
+    async fn a_file_goes_with_its_link() {
+        let st = test_state().await;
+        // Withdrawn by its creator: at once.
+        let j = share(&st, &[], "a.txt", b"hi").await.json();
+        let name = j["name"].as_str().unwrap();
+        let mut del = with(
+            get(&format!("/api/v0/links/{name}")),
+            "authorization",
+            &format!("Bearer {}", j["creator_token"].as_str().unwrap()),
+        );
+        *del.method_mut() = axum::http::Method::DELETE;
+        assert_eq!(
+            from(&st, STRANGER, del).await.status,
+            StatusCode::NO_CONTENT
+        );
+        assert!(files::tests::files_in(&st.files).is_empty());
+        let gone = from(&st, STRANGER, get(&format!("/{name}/file"))).await;
+        assert_eq!(gone.status, StatusCode::NOT_FOUND);
+
+        // Expired: the row waits for its file, and then its name is free.
+        share(&st, &[], "b.txt", b"hi").await;
+        sqlx::query("UPDATE links SET expires_at = datetime('now', '-1 second')")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            db::reap_expired(&st.pool).await.unwrap(),
+            1,
+            "only the withdrawn one"
+        );
+        files::sweep(&st.pool, &st.files).await.unwrap();
+        assert!(files::tests::files_in(&st.files).is_empty());
+        assert_eq!(db::reap_expired(&st.pool).await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_invite_lets_one_browser_share() {
+        let st = test_state().await;
+        let token = "invite-token";
+        db::insert_invite(&st.pool, "Anna", token, 3600, 86_400, 1)
+            .await
+            .unwrap();
+        let uri = format!("/invite/{token}");
+
+        // Looking, as a chat app's preview does, accepts nothing.
+        for _ in 0..3 {
+            let seen = from(&st, STRANGER, get(&uri)).await;
+            assert_eq!(seen.status, StatusCode::OK);
+            assert!(seen.text().contains("Accept Invite") && !seen.text().contains("Anna"));
+        }
+        let elsewhere = with(post(&uri), "sec-fetch-site", "cross-site");
+        assert_eq!(
+            from(&st, STRANGER, elsewhere).await.status,
+            StatusCode::FORBIDDEN
+        );
+
+        let accepted = from(&st, STRANGER, post(&uri)).await;
+        assert_eq!(accepted.status, StatusCode::SEE_OTHER);
+        let set = accepted.header("set-cookie");
+        assert!(
+            set.contains("HttpOnly") && set.contains("SameSite=Lax"),
+            "{set}"
+        );
+        let cookie = accepted.cookie();
+
+        // Spent for everyone else.
+        assert_eq!(
+            from(&st, STRANGER, post(&uri)).await.status,
+            StatusCode::GONE
+        );
+        assert_eq!(
+            from(&st, STRANGER, get(&uri)).await.status,
+            StatusCode::GONE
+        );
+
+        // This browser shares, and only this one.
+        let mine = |req| with(req, "cookie", &cookie);
+        assert!(
+            from(&st, STRANGER, mine(get("/")))
+                .await
+                .text()
+                .contains("type=\"file\"")
+        );
+        let a = from(&st, STRANGER, mine(form(API, &[], &[("a.txt", b"hi")]))).await;
+        assert_eq!(a.status, StatusCode::CREATED);
+        let forged = with(
+            form(API, &[], &[("a.txt", b"hi")]),
+            "cookie",
+            "yl_pass=guess",
+        );
+        assert_eq!(
+            from(&st, STRANGER, forged).await.status,
+            StatusCode::FORBIDDEN
+        );
+
+        // Neither token is in the database.
+        let stored: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT token_hash FROM invites UNION ALL SELECT token_hash FROM passes",
+        )
+        .fetch_all(&st.pool)
+        .await
+        .unwrap();
+        assert!(stored.len() == 2 && stored.iter().all(|h| h.len() == 32));
+
+        // Taken back, with what it shared.
+        let id = db::list_invites(&st.pool).await.unwrap()[0].id;
+        let (label, n) = db::revoke_invite(&st.pool, id, true)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((label.as_str(), n), ("Anna", 1));
+        let a = from(&st, STRANGER, mine(form(API, &[], &[("a.txt", b"hi")]))).await;
+        assert_eq!(a.status, StatusCode::FORBIDDEN);
+        files::sweep(&st.pool, &st.files).await.unwrap();
+        assert!(files::tests::files_in(&st.files).is_empty());
+    }
+
+    #[tokio::test]
+    async fn invites_and_passes_end_by_themselves() {
+        let st = test_state().await;
+        db::insert_invite(&st.pool, "late", "late", 3600, 86_400, 1)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE invites SET accept_by = datetime('now', '-1 second')")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            from(&st, STRANGER, post("/invite/late")).await.status,
+            StatusCode::GONE
+        );
+
+        db::insert_invite(&st.pool, "short", "short", 3600, 60, 1)
+            .await
+            .unwrap();
+        let cookie = from(&st, STRANGER, post("/invite/short")).await.cookie();
+        sqlx::query("UPDATE passes SET expires_at = datetime('now', '-1 second')")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        let page = from(&st, STRANGER, with(get("/"), "cookie", &cookie)).await;
+        assert!(!page.text().contains("type=\"file\""));
+        db::reap_invites(&st.pool).await.unwrap();
+        assert!(db::list_invites(&st.pool).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn giving_up_a_pass_ends_it() {
+        let st = test_state().await;
+        db::insert_invite(&st.pool, "Anna", "t", 3600, 86_400, 1)
+            .await
+            .unwrap();
+        let cookie = from(&st, STRANGER, post("/invite/t")).await.cookie();
+        let left = from(
+            &st,
+            STRANGER,
+            with(post("/invite/leave"), "cookie", &cookie),
+        )
+        .await;
+        assert!(left.header("set-cookie").contains("Max-Age=0"));
+        let a = with(form(API, &[], &[("a.txt", b"hi")]), "cookie", &cookie);
+        assert_eq!(from(&st, STRANGER, a).await.status, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn leftovers_of_a_crash_are_swept_once_old() {
+        let st = test_state().await;
+        let j = share(&st, &[], "kept.txt", b"hi").await.json();
+        let kept = files::tests::files_in(&st.files);
+        let dir = st.files.dir_for_tests();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7 * 3600);
+        for (name, aged) in [
+            (format!("{}.part", "a".repeat(32)), true),
+            ("b".repeat(32), true),
+            ("c".repeat(32), false),
+            ("not ours".to_owned(), true),
+            (kept[0].clone(), true),
+        ] {
+            let f = std::fs::File::options()
+                .create(true)
+                .append(true)
+                .open(dir.join(name))
+                .unwrap();
+            if aged {
+                f.set_modified(old).unwrap();
+            }
+        }
+        files::sweep(&st.pool, &st.files).await.unwrap();
+        let mut left = files::tests::files_in(&st.files);
+        left.sort();
+        let mut want = vec!["c".repeat(32), "not ours".to_owned(), kept[0].clone()];
+        want.sort();
+        assert_eq!(left, want);
+        let link = j["name"].as_str().unwrap();
+        assert_eq!(
+            from(&st, STRANGER, get(&format!("/{link}/file")))
+                .await
+                .body,
+            b"hi"
+        );
+    }
+}

@@ -13,14 +13,19 @@ pub struct LinkDetail {
     pub name: String,
     pub kind: String,
     pub content: String,
-    // Selected so the row maps cleanly; minimal Text only renders plaintext, so
-    // nothing reads this yet.
-    #[allow(dead_code)]
+    /// For a file, the image type it is shown as (see [`crate::files::Shown`]).
+    /// Text sets it too, but renders only as plain text.
     pub content_type: Option<String>,
     pub uses: i64,
     pub created_at: String,
     pub expires_at: String,
     pub max_uses: Option<i64>,
+    pub file_name: Option<String>,
+    pub file_size: Option<i64>,
+    pub file_width: Option<i64>,
+    pub file_height: Option<i64>,
+    /// When a revealed one-time file goes; set as its use is spent.
+    pub file_until: Option<String>,
 }
 
 // The SQL fragments below are macros, not consts, so `concat!` can build each
@@ -30,7 +35,8 @@ pub struct LinkDetail {
 /// Columns selected for a [`LinkDetail`], in struct order.
 macro_rules! link_columns {
     () => {
-        "name, kind, content, content_type, uses, created_at, expires_at, max_uses"
+        "name, kind, content, content_type, uses, created_at, expires_at, max_uses, \
+         file_name, file_size, file_width, file_height, file_until"
     };
 }
 
@@ -57,6 +63,17 @@ pub struct NewLink<'a> {
     /// Only its hash is stored. `None` means no one holds it, so neither can
     /// happen.
     pub creator_token: Option<&'a str>,
+    /// For `kind = "file"`, what the row says about it; `content` is its id.
+    pub file: Option<NewFile<'a>>,
+}
+
+/// See [`NewLink::file`].
+pub struct NewFile<'a> {
+    pub name: &'a str,
+    pub size: u64,
+    pub pixels: Option<(u32, u32)>,
+    /// The invite it was shared with, if any.
+    pub invite_id: Option<i64>,
 }
 
 /// Live name counts per word-tier: `[0]` = live 1-word names, `[1]` = 2-word, and
@@ -175,12 +192,17 @@ pub async fn consume_link(
     name: &str,
 ) -> Result<Option<LinkDetail>, sqlx::Error> {
     let sql = concat!(
-        "UPDATE links SET uses = uses + 1 WHERE name = ? AND ",
+        // A one-time file is fetched after its page, so it stays a while for the
+        // browser that spent the use (`token::TTL_SECS`), and then goes.
+        "UPDATE links SET uses = uses + 1, \
+         file_until = CASE WHEN kind = 'file' AND max_uses IS NOT NULL \
+             THEN datetime('now', '+' || ? || ' seconds') END WHERE name = ? AND ",
         live_predicate!(),
         " RETURNING ",
         link_columns!()
     );
     let row = sqlx::query_as::<_, LinkDetail>(sql)
+        .bind(crate::token::TTL_SECS)
         .bind(name)
         .fetch_optional(pool)
         .await?;
@@ -213,8 +235,9 @@ pub async fn insert_link(
     loop {
         let name = generate_name(words);
         let result: Result<String, sqlx::Error> = sqlx::query_scalar(
-            "INSERT INTO links (name, kind, content, content_type, expires_at, max_uses, creator_token_hash, words) \
-             VALUES (?, ?, ?, ?, datetime('now', '+' || ? || ' seconds'), ?, ?, ?) \
+            "INSERT INTO links (name, kind, content, content_type, expires_at, max_uses, creator_token_hash, words, \
+                 file_name, file_size, file_width, file_height, invite_id) \
+             VALUES (?, ?, ?, ?, datetime('now', '+' || ? || ' seconds'), ?, ?, ?, ?, ?, ?, ?, ?) \
              RETURNING expires_at",
         )
         .bind(&name)
@@ -225,6 +248,11 @@ pub async fn insert_link(
         .bind(link.max_uses)
         .bind(link.creator_token.map(token_hash))
         .bind(words as i64)
+        .bind(link.file.as_ref().map(|f| f.name))
+        .bind(link.file.as_ref().map(|f| f.size as i64))
+        .bind(link.file.as_ref().and_then(|f| f.pixels).map(|(w, _)| w))
+        .bind(link.file.as_ref().and_then(|f| f.pixels).map(|(_, h)| h))
+        .bind(link.file.as_ref().and_then(|f| f.invite_id))
         .fetch_one(pool)
         .await;
 
@@ -243,10 +271,10 @@ pub async fn insert_link(
                 .await;
                 bump(
                     pool,
-                    if link.kind == "text" {
-                        Stat::CreatedText
-                    } else {
-                        Stat::CreatedRedirect
+                    match link.kind {
+                        "text" => Stat::CreatedText,
+                        "file" => Stat::CreatedFile,
+                        _ => Stat::CreatedRedirect,
                     },
                 )
                 .await;
@@ -321,15 +349,267 @@ pub async fn is_creator(pool: &SqlitePool, name: &str, token: &str) -> Result<bo
 }
 
 /// Delete every expired row, freeing those names for reuse. Returns the count.
+///
+/// A file link's row waits until its file is deleted (`files::sweep`, which runs
+/// first), so a file that could not be deleted is never forgotten.
 pub async fn reap_expired(pool: &SqlitePool) -> Result<u64, sqlx::Error> {
-    let result = sqlx::query("DELETE FROM links WHERE expires_at <= datetime('now')")
-        .execute(pool)
-        .await?;
+    let result = sqlx::query(
+        "DELETE FROM links WHERE expires_at <= datetime('now') \
+         AND NOT (kind = 'file' AND content != '')",
+    )
+    .execute(pool)
+    .await?;
     let reaped = result.rows_affected();
     if reaped > 0 {
         bump_by(pool, Stat::Expired, reaped as i64).await;
     }
     Ok(reaped)
+}
+
+// --------------------------------------------------------------------------
+// Files (the bytes are `files.rs`'s; these are what the rows say of them)
+// --------------------------------------------------------------------------
+
+/// Read a one-time file link whose use is spent, while its file is still there
+/// for the browser that spent it. The caller has checked that browser's token.
+pub async fn get_revealed_file(
+    pool: &SqlitePool,
+    name: &str,
+) -> Result<Option<LinkDetail>, sqlx::Error> {
+    let sql = concat!(
+        "SELECT ",
+        link_columns!(),
+        " FROM links WHERE name = ? AND kind = 'file' AND content != '' AND withdrawn = 0 \
+         AND expires_at > datetime('now') AND file_until > datetime('now')"
+    );
+    sqlx::query_as::<_, LinkDetail>(sql)
+        .bind(name)
+        .fetch_optional(pool)
+        .await
+}
+
+/// The ids of files whose links are over: expired, withdrawn, or revealed and
+/// past their time.
+pub async fn files_over(pool: &SqlitePool) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT content FROM links WHERE kind = 'file' AND content != '' \
+         AND (withdrawn = 1 OR expires_at <= datetime('now') OR file_until <= datetime('now'))",
+    )
+    .fetch_all(pool)
+    .await
+}
+
+/// The file is deleted: the row forgets its id and its name. What is left is the
+/// tombstone.
+pub async fn forget_file(pool: &SqlitePool, id: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE links SET content = '', file_name = NULL WHERE kind = 'file' AND content = ?",
+    )
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// The ids of every file a link still holds.
+pub async fn files_known(
+    pool: &SqlitePool,
+) -> Result<std::collections::HashSet<String>, sqlx::Error> {
+    let ids: Vec<String> =
+        sqlx::query_scalar("SELECT content FROM links WHERE kind = 'file' AND content != ''")
+            .fetch_all(pool)
+            .await?;
+    Ok(ids.into_iter().collect())
+}
+
+/// Bytes of files kept now.
+pub async fn files_total(pool: &SqlitePool) -> Result<u64, sqlx::Error> {
+    let n: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(file_size), 0) FROM links WHERE kind = 'file' AND content != ''",
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok(n.max(0) as u64)
+}
+
+// --------------------------------------------------------------------------
+// Invites and passes (see `invites.rs`)
+// --------------------------------------------------------------------------
+
+/// An invite as the operator's list shows it.
+#[derive(sqlx::FromRow)]
+pub struct Invite {
+    pub id: i64,
+    pub label: String,
+    pub accept_by: String,
+    pub access_seconds: i64,
+    pub devices: i64,
+    pub accepted: i64,
+    /// Whether it can still be accepted.
+    pub open: bool,
+    /// Browsers that hold a pass from it now, and when the last of those ends.
+    pub passes: i64,
+    pub passes_until: Option<String>,
+    /// Its files kept now.
+    pub files: i64,
+}
+
+macro_rules! invite_open {
+    () => {
+        "accepted < devices AND accept_by > datetime('now')"
+    };
+}
+
+pub async fn insert_invite(
+    pool: &SqlitePool,
+    label: &str,
+    token: &str,
+    open_seconds: i64,
+    access_seconds: i64,
+    devices: i64,
+) -> Result<(i64, String), sqlx::Error> {
+    sqlx::query_as(
+        "INSERT INTO invites (label, token_hash, accept_by, access_seconds, devices) \
+         VALUES (?, ?, datetime('now', '+' || ? || ' seconds'), ?, ?) RETURNING id, accept_by",
+    )
+    .bind(label)
+    .bind(token_hash(token))
+    .bind(open_seconds)
+    .bind(access_seconds)
+    .bind(devices)
+    .fetch_one(pool)
+    .await
+}
+
+/// What an invite that can still be accepted gives, in seconds of access. Reading
+/// it accepts nothing.
+pub async fn open_invite(pool: &SqlitePool, token: &str) -> Result<Option<i64>, sqlx::Error> {
+    sqlx::query_scalar(concat!(
+        "SELECT access_seconds FROM invites WHERE token_hash = ? AND ",
+        invite_open!()
+    ))
+    .bind(token_hash(token))
+    .fetch_optional(pool)
+    .await
+}
+
+/// Accept an invite for one browser, storing its new pass. The count moves in the
+/// same statement that checks it, so two browsers cannot take the last place.
+/// Returns how long the pass lasts, in seconds, or `None` when the invite is over.
+pub async fn accept_invite(
+    pool: &SqlitePool,
+    token: &str,
+    pass: &str,
+) -> Result<Option<i64>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let invite: Option<(i64, i64)> = sqlx::query_as(concat!(
+        "UPDATE invites SET accepted = accepted + 1 WHERE token_hash = ? AND ",
+        invite_open!(),
+        " RETURNING id, access_seconds"
+    ))
+    .bind(token_hash(token))
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((id, seconds)) = invite else {
+        return Ok(None);
+    };
+    sqlx::query(
+        "INSERT INTO passes (invite_id, token_hash, expires_at) \
+         VALUES (?, ?, datetime('now', '+' || ? || ' seconds'))",
+    )
+    .bind(id)
+    .bind(token_hash(pass))
+    .bind(seconds)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some(seconds))
+}
+
+/// The invite a pass came from and when the pass ends, while it lasts.
+pub async fn pass(pool: &SqlitePool, token: &str) -> Result<Option<(i64, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT invite_id, expires_at FROM passes \
+         WHERE token_hash = ? AND expires_at > datetime('now')",
+    )
+    .bind(token_hash(token))
+    .fetch_optional(pool)
+    .await
+}
+
+/// Give up a pass.
+pub async fn delete_pass(pool: &SqlitePool, token: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM passes WHERE token_hash = ?")
+        .bind(token_hash(token))
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn list_invites(pool: &SqlitePool) -> Result<Vec<Invite>, sqlx::Error> {
+    sqlx::query_as(concat!(
+        "SELECT id, label, accept_by, access_seconds, devices, accepted, ",
+        invite_open!(),
+        " AS open, \
+         (SELECT COUNT(*) FROM passes p WHERE p.invite_id = invites.id \
+              AND p.expires_at > datetime('now')) AS passes, \
+         (SELECT MAX(expires_at) FROM passes p WHERE p.invite_id = invites.id) AS passes_until, \
+         (SELECT COUNT(*) FROM links l WHERE l.kind = 'file' AND l.content != '' \
+              AND l.withdrawn = 0 AND l.invite_id = invites.id) AS files \
+         FROM invites ORDER BY id"
+    ))
+    .fetch_all(pool)
+    .await
+}
+
+/// End an invite and every pass it gave. With `files`, the files shared with it
+/// are withdrawn too; the server deletes them on its next sweep. Returns the
+/// invite's label and how many files were withdrawn, or `None` for no such
+/// invite.
+pub async fn revoke_invite(
+    pool: &SqlitePool,
+    id: i64,
+    files: bool,
+) -> Result<Option<(String, u64)>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    // Its passes go with it (ON DELETE CASCADE).
+    let label: Option<String> =
+        sqlx::query_scalar("DELETE FROM invites WHERE id = ? RETURNING label")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(label) = label else {
+        return Ok(None);
+    };
+    let mut withdrawn = 0;
+    if files {
+        withdrawn = sqlx::query(
+            "UPDATE links SET withdrawn = 1 WHERE kind = 'file' AND withdrawn = 0 AND invite_id = ?",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    }
+    tx.commit().await?;
+    Ok(Some((label, withdrawn)))
+}
+
+/// Forget passes that ended, and invites nobody can accept, nobody holds a pass
+/// from, and no file remains of.
+pub async fn reap_invites(pool: &SqlitePool) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM passes WHERE expires_at <= datetime('now')")
+        .execute(pool)
+        .await?;
+    sqlx::query(concat!(
+        "DELETE FROM invites WHERE NOT (",
+        invite_open!(),
+        ") AND NOT EXISTS (SELECT 1 FROM passes p WHERE p.invite_id = invites.id) \
+         AND NOT EXISTS (SELECT 1 FROM links l WHERE l.invite_id = invites.id)"
+    ))
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 // --------------------------------------------------------------------------
@@ -347,6 +627,7 @@ pub enum Stat {
     CreatedOnce,
     CreatedRedirect,
     CreatedText,
+    CreatedFile,
     /// A link actually resolved (a use spent), not a preview or a card fetch.
     Opened,
     /// An interstitial was rendered for a live link (`GET /:name`). This is
@@ -371,6 +652,7 @@ impl Stat {
             Stat::CreatedOnce => "created_once",
             Stat::CreatedRedirect => "created_redirect",
             Stat::CreatedText => "created_text",
+            Stat::CreatedFile => "created_file",
             Stat::Opened => "opened",
             Stat::Previewed => "previewed",
             Stat::Revealed => "revealed",
@@ -462,6 +744,7 @@ mod tests {
             max_uses,
             secret: false,
             creator_token: Some("tok"),
+            file: None,
         }
     }
 

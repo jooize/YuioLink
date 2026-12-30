@@ -1,0 +1,477 @@
+//! Invites: how someone outside the trusted networks gets to share files.
+//!
+//! The operator makes one on the server (`yuiolink-server invite create`) and
+//! sends its link. Opening the link shows a page; its button accepts the invite
+//! for that browser, which gets a pass in a cookie. Two steps, so that a chat
+//! app fetching the link for a preview does not use it up, as with a one-time
+//! link. An invite is accepted by as many browsers as the operator said (one
+//! unless told otherwise), then it is spent, and a copy of it left in a chat
+//! gives nobody anything.
+//!
+//! Like everything here, both end by themselves: an invite nobody accepts, after
+//! seven days; a pass, after the time the operator gave.
+//!
+//! The database holds only hashes of the two tokens (`db::insert_invite`).
+
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{Html, IntoResponse, Redirect, Response};
+use maud::{Markup, html};
+
+use crate::access::{MayUpload, Uploader, from_another_site};
+use crate::config::Config;
+use crate::db;
+use crate::error::AppError;
+use crate::files::human_size;
+use crate::views::{self, document_short, home_chip, humanize_duration, humanize_expires_in};
+use crate::web::{AppState, parse_duration};
+
+const DAY: i64 = 86_400;
+/// How long an invite waits to be accepted.
+const OPEN_SECS: i64 = 7 * DAY;
+/// How long a pass lasts unless the operator says.
+const ACCESS_SECS: i64 = 30 * DAY;
+/// Longest pass: a year, so that none is forgotten forever.
+const MAX_ACCESS_SECS: i64 = 366 * DAY;
+
+// --------------------------------------------------------------------------
+// The pass cookie
+// --------------------------------------------------------------------------
+
+/// Over HTTPS the name starts with `__Host-`, which browsers accept only from
+/// this very host over a secure connection: no neighbor under the same domain
+/// can plant one.
+fn cookie_name(state: &AppState) -> &'static str {
+    if state.base_url.starts_with("https") {
+        "__Host-yl_pass"
+    } else {
+        "yl_pass"
+    }
+}
+
+/// The pass this browser holds, if any. Not yet checked.
+pub fn pass_cookie<'a>(headers: &'a HeaderMap, state: &AppState) -> Option<&'a str> {
+    let name = cookie_name(state);
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|kv| kv.trim().split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v)
+}
+
+fn set_pass(res: &mut Response, state: &AppState, pass: &str, seconds: i64) {
+    let secure = if state.base_url.starts_with("https") {
+        "; Secure"
+    } else {
+        ""
+    };
+    // Lax, not Strict: a page here reached by a link elsewhere should know the
+    // person may share files. Lax still sends nothing with another site's form.
+    let cookie = format!(
+        "{}={pass}; Path=/; Max-Age={seconds}; HttpOnly; SameSite=Lax{secure}",
+        cookie_name(state)
+    );
+    res.headers_mut().append(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&cookie).expect("a pass cookie is ASCII"),
+    );
+}
+
+// --------------------------------------------------------------------------
+// Pages
+// --------------------------------------------------------------------------
+
+fn page(title: &str, body: Markup) -> Markup {
+    document_short(
+        &format!("YuioLink \u{2014} {title}"),
+        html! {
+            (home_chip("/", "Go to YuioLink"))
+            h2.page-title { (title) }
+            (body)
+        },
+        html! {},
+    )
+}
+
+/// `GET /invite` — whether this browser may share files, why, and until when.
+pub async fn status(State(state): State<AppState>, MayUpload(who): MayUpload) -> Html<String> {
+    let limit = human_size(state.files.max_file);
+    let body = match &who {
+        Some(Uploader::Invited { until, .. }) => html! {
+            p.meta {
+                "This browser can share files and images up to " (limit) ". "
+                "That ends in " strong { (humanize_expires_in(until)) } "."
+            }
+            a.btn.btn-block href="/" { "Share Something" }
+            form method="post" action="/invite/leave" {
+                button.redo-btn type="submit" { "Stop sharing files from this browser" }
+            }
+        },
+        Some(Uploader::Network) => html! {
+            p.meta {
+                "You are on a network this site trusts, so you can share files and images up to "
+                (limit) "."
+            }
+            a.btn.btn-block href="/" { "Share Something" }
+        },
+        None => html! {
+            p.meta {
+                "Anyone can share links and text here. Files and images take an invite from "
+                "whoever runs this site. If you have one, open its link in this browser."
+            }
+            a.btn.btn-block href="/" { "Share a Link or Text" }
+        },
+    };
+    let title = if who.is_some() {
+        "You Can Share Files"
+    } else {
+        "Sharing Files Takes an Invite"
+    };
+    Html(page(title, body).into_string())
+}
+
+/// `GET /invite/{token}` — what the invite gives. Accepts nothing.
+pub async fn show(State(state): State<AppState>, Path(token): Path<String>) -> Response {
+    let seconds = match db::open_invite(&state.pool, &token).await {
+        Ok(Some(seconds)) => seconds,
+        Ok(None) => return over(),
+        Err(e) => return AppError::internal(e).into_response(),
+    };
+    let body = html! {
+        p.meta {
+            "Accept, and this browser can share files and images here for "
+            strong { (humanize_duration(seconds)) } ", up to "
+            (human_size(state.files.max_file)) " each. Every one still expires within "
+            (humanize_duration(state.max_ttl_secs)) "."
+        }
+        form method="post" action={ "/invite/" (token) } {
+            button.btn.btn-block type="submit" { "Accept Invite" }
+        }
+        p.meta {
+            "It is kept as a cookie in this browser only, so accept it where you will use it. "
+            "An invite usually works once."
+        }
+    };
+    Html(page("You\u{2019}re Invited to Share Files", body).into_string()).into_response()
+}
+
+/// Spent, expired, revoked and never real all read alike: only the operator can
+/// tell them apart, and does not need this page to.
+fn over() -> Response {
+    let body = html! {
+        p.meta {
+            "It was already accepted, it expired, or it was taken back. "
+            "Ask whoever sent it for a new one."
+        }
+        a.btn.btn-block href="/" { "Go to YuioLink" }
+    };
+    (
+        StatusCode::GONE,
+        Html(page("This Invite Is Over", body).into_string()),
+    )
+        .into_response()
+}
+
+/// `POST /invite/{token}` — accept it for this browser.
+pub async fn accept(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if from_another_site(&headers, &state.base_url) {
+        return refuse_other_site();
+    }
+    // Accepting again where a pass is already held would only spend a place.
+    if let Some(held) = pass_cookie(&headers, &state)
+        && matches!(db::pass(&state.pool, held).await, Ok(Some(_)))
+    {
+        return Redirect::to("/invite").into_response();
+    }
+    let pass = yuiolink_core::generate_token();
+    match db::accept_invite(&state.pool, &token, &pass).await {
+        Ok(Some(seconds)) => {
+            let mut res = Redirect::to("/invite").into_response();
+            set_pass(&mut res, &state, &pass, seconds);
+            res
+        }
+        Ok(None) => over(),
+        Err(e) => AppError::internal(e).into_response(),
+    }
+}
+
+/// `POST /invite/leave` — give up this browser's pass.
+pub async fn leave(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if from_another_site(&headers, &state.base_url) {
+        return refuse_other_site();
+    }
+    if let Some(pass) = pass_cookie(&headers, &state)
+        && let Err(e) = db::delete_pass(&state.pool, pass).await
+    {
+        return AppError::internal(e).into_response();
+    }
+    let mut res = Redirect::to("/invite").into_response();
+    set_pass(&mut res, &state, "", 0);
+    res
+}
+
+fn refuse_other_site() -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        Html(views::error_page(403, "That has to be done on YuioLink itself.").into_string()),
+    )
+        .into_response()
+}
+
+// --------------------------------------------------------------------------
+// The command line
+// --------------------------------------------------------------------------
+
+pub const USAGE: &str = "\
+usage: yuiolink-server invite create LABEL [--devices N] [--access TIME]
+       yuiolink-server invite list
+       yuiolink-server invite revoke ID [--files]
+
+Invites let someone share files here from outside the trusted networks
+(YUIOLINK_UPLOAD_IPS). Run these where the server runs, as its user, with the
+same YUIOLINK_DB and YUIOLINK_BASE_URL.
+
+  create LABEL     make an invite and print its link; LABEL is your name for it
+    --devices N      how many browsers may accept it (1)
+    --access TIME    how long each may share files, like 12h or 30d (30d)
+  list             every invite: who holds one, and until when
+  revoke ID        end an invite and the access it gave
+    --files          and delete the files shared with it
+";
+
+/// What the command line asked for.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Command {
+    Create {
+        label: String,
+        devices: i64,
+        access: i64,
+    },
+    List,
+    Revoke {
+        id: i64,
+        files: bool,
+    },
+    Help,
+}
+
+/// Reads the words after `invite`. An option it does not know is refused, and a
+/// label that starts with `-` goes after `--`, so a mistyped option never
+/// becomes a label.
+pub fn parse(args: &[String]) -> Result<Command, String> {
+    let Some((verb, rest)) = args.split_first() else {
+        return Err("Say what to do: create, list or revoke.".into());
+    };
+    let mut operands: Vec<&str> = Vec::new();
+    let (mut devices, mut access, mut files) = (None, None, false);
+    let mut words = rest.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        match (verb.as_str(), word) {
+            (_, "-h" | "--help") => return Ok(Command::Help),
+            (_, "--") => operands.extend(words.by_ref()),
+            ("create", "--devices") => {
+                let n = words.next().and_then(|n| n.parse().ok());
+                devices = Some(
+                    n.filter(|n| (1..=100).contains(n))
+                        .ok_or("--devices takes a number from 1 to 100.")?,
+                );
+            }
+            ("create", "--access") => {
+                let t = words.next().and_then(parse_duration);
+                access = Some(
+                    t.filter(|t| (60..=MAX_ACCESS_SECS).contains(t))
+                        .ok_or("--access takes a time from 1m to 366d, like 12h or 30d.")?,
+                );
+            }
+            ("revoke", "--files") => files = true,
+            (_, w) if w.starts_with('-') && w != "-" => {
+                return Err(format!("There is no option {w} here."));
+            }
+            (_, w) => operands.push(w),
+        }
+    }
+    match (verb.as_str(), operands.as_slice()) {
+        ("-h" | "--help", _) => Ok(Command::Help),
+        ("create", [label]) => {
+            let label = label.trim();
+            if label.is_empty() || label.chars().count() > 80 {
+                return Err("A label has 1 to 80 characters.".into());
+            }
+            if label_hides(label) {
+                return Err("A label cannot hold hidden or control characters.".into());
+            }
+            Ok(Command::Create {
+                label: label.to_owned(),
+                devices: devices.unwrap_or(1),
+                access: access.unwrap_or(ACCESS_SECS),
+            })
+        }
+        ("create", _) => Err("create takes one label; put quotes around one with spaces.".into()),
+        ("list", []) => Ok(Command::List),
+        ("list", _) => Err("list takes nothing after it.".into()),
+        ("revoke", [id]) => match id.parse() {
+            Ok(id) => Ok(Command::Revoke { id, files }),
+            Err(_) => Err("revoke takes the number `invite list` shows.".into()),
+        },
+        ("revoke", _) => Err("revoke takes one number, as `invite list` shows it.".into()),
+        (other, _) => Err(format!("There is no `invite {other}`.")),
+    }
+}
+
+/// The list prints labels to a terminal, so nothing in one may act on it.
+fn label_hides(label: &str) -> bool {
+    label.chars().any(char::is_control) || views::hidden_counts(label, false).0 > 0
+}
+
+/// Runs one command against the server's database.
+pub async fn run(command: Command, config: &Config) -> anyhow::Result<()> {
+    // Opening a database makes one that is missing, which here would mean an
+    // invite to nowhere.
+    if !std::path::Path::new(&config.db_path).exists() {
+        anyhow::bail!(
+            "There is no database at {}. Set YUIOLINK_DB to the server's.",
+            config.db_path
+        );
+    }
+    let pool = db::connect(&config.db_path).await?;
+    match command {
+        Command::Help => print!("{USAGE}"),
+        Command::Create {
+            label,
+            devices,
+            access,
+        } => {
+            let token = yuiolink_core::generate_token();
+            let (id, accept_by) =
+                db::insert_invite(&pool, &label, &token, OPEN_SECS, access, devices).await?;
+            println!("{}invite/{token}", config.base_url);
+            // Beside the link, not in it: `| pbcopy` takes the link alone.
+            eprintln!(
+                "\nInvite {id} for {label}: {} may accept it until {accept_by} UTC,\n\
+                 then share files for {}. The link is not shown again.",
+                if devices == 1 {
+                    "one browser".to_owned()
+                } else {
+                    format!("{devices} browsers")
+                },
+                humanize_duration(access),
+            );
+        }
+        Command::List => {
+            let invites = db::list_invites(&pool).await?;
+            if invites.is_empty() {
+                println!("No invites. Make one with: yuiolink-server invite create LABEL");
+            }
+            for i in &invites {
+                println!("{}", list_line(i));
+            }
+        }
+        Command::Revoke { id, files } => match db::revoke_invite(&pool, id, files).await? {
+            None => anyhow::bail!("There is no invite {id}. `invite list` shows them."),
+            Some((label, withdrawn)) => {
+                println!("Revoked invite {id} for {label}. Nobody can share files with it now.");
+                match (files, withdrawn) {
+                    (true, 0) => println!("It had no files left."),
+                    (true, n) => println!(
+                        "Withdrew {n} file{}. The server deletes {} within a minute.",
+                        if n == 1 { "" } else { "s" },
+                        if n == 1 { "it" } else { "them" },
+                    ),
+                    (false, _) => println!("Files already shared stay until they expire."),
+                }
+            }
+        },
+    }
+    Ok(())
+}
+
+fn list_line(i: &db::Invite) -> String {
+    let mut facts = vec![format!("accepted {} of {}", i.accepted, i.devices)];
+    if i.open {
+        facts.push(format!("open until {} UTC", i.accept_by));
+    }
+    match (&i.passes_until, i.passes) {
+        (Some(until), n) if n > 0 => facts.push(format!(
+            "{n} browser{} until {until} UTC",
+            if n == 1 { "" } else { "s" }
+        )),
+        _ if !i.open => facts.push("over".into()),
+        _ => facts.push(format!("gives {}", humanize_duration(i.access_seconds))),
+    }
+    if i.files > 0 {
+        facts.push(format!(
+            "{} file{}",
+            i.files,
+            if i.files == 1 { "" } else { "s" }
+        ));
+    }
+    format!("{:>4}  {}  ({})", i.id, i.label, facts.join(", "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(line: &str) -> Result<Command, String> {
+        parse(&line.split(' ').map(str::to_owned).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn commands_are_read() {
+        assert_eq!(
+            read("create Anna"),
+            Ok(Command::Create {
+                label: "Anna".into(),
+                devices: 1,
+                access: ACCESS_SECS
+            })
+        );
+        assert_eq!(
+            read("create --devices 3 --access 12h Anna"),
+            Ok(Command::Create {
+                label: "Anna".into(),
+                devices: 3,
+                access: 43_200
+            })
+        );
+        assert_eq!(read("list"), Ok(Command::List));
+        assert_eq!(
+            read("revoke 4 --files"),
+            Ok(Command::Revoke { id: 4, files: true })
+        );
+        assert_eq!(read("create -h"), Ok(Command::Help));
+    }
+
+    #[test]
+    fn a_mistake_is_refused_never_guessed() {
+        for line in [
+            "create",
+            "create Anna Berg",
+            "create --device 3 Anna",
+            "create -Anna",
+            "create --devices 0 Anna",
+            "create --devices",
+            "create --access forever Anna",
+            "create --access 3650d Anna",
+            "create \u{202E}annA",
+            "create --files Anna",
+            "list all",
+            "list --files",
+            "revoke Anna",
+            "revoke",
+            "remove 4",
+        ] {
+            assert!(read(line).is_err(), "{line}");
+        }
+        assert!(
+            matches!(read("create -- -Anna"), Ok(Command::Create { label, .. }) if label == "-Anna")
+        );
+    }
+}

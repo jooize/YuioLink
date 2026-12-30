@@ -75,7 +75,16 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # Server
 tokio = { version = "1", features = ["full"] }
-axum = "0.8"
+axum = { version = "0.8", features = ["multipart"] }
+# Files are streamed from disk, never held whole in memory.
+tokio-util = { version = "0.7", features = ["io"] }
+# Networks trusted to upload (YUIOLINK_UPLOAD_IPS): parsing and matching CIDR.
+ipnet = "2"
+# Uploaded images: pixel size from the header, so a page reserves the room, and
+# container-level access to JPEG, PNG and WebP, to drop what a camera wrote
+# (place, time, device) without re-encoding the picture.
+imagesize = "0.13"
+img-parts = "0.4"
 tower-http = { version = "0.6", features = ["trace", "cors"] }
 sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite-bundled", "migrate"] }
 maud = "0.26"

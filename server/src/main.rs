@@ -1,8 +1,11 @@
+mod access;
 mod card;
 mod config;
 mod db;
 mod emoji;
 mod error;
+mod files;
+mod invites;
 mod joining;
 mod legal;
 mod licenses;
@@ -11,6 +14,7 @@ mod qr;
 mod ratelimit;
 mod security;
 mod token;
+mod uploads;
 mod urlview;
 mod variation;
 mod views;
@@ -29,14 +33,17 @@ use web::AppState;
 
 const USAGE: &str = "\
 usage: yuiolink-server             serve; settings come from YUIOLINK_* variables
+       yuiolink-server invite ...  let someone share files; see invite --help
        yuiolink-server --license   print the license texts of everything it includes
+       yuiolink-server --version   print the version
        yuiolink-server --help      print this
 ";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     // Settings come from YUIOLINK_* variables (see config.rs); the command line
-    // has two options, so anything else on it is refused rather than ignored.
+    // has a few options and `invite`, so anything else on it is refused rather
+    // than ignored.
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
         [] => {}
@@ -50,6 +57,28 @@ async fn main() -> anyhow::Result<()> {
         [flag] if flag == "--help" || flag == "-h" => {
             print!("{USAGE}");
             return Ok(());
+        }
+        [flag] if flag == "--version" || flag == "-V" => {
+            println!("yuiolink-server {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        [verb, rest @ ..] if verb == "invite" => {
+            // A word that is not UTF-8 is no option and no label either.
+            let words: Vec<String> = rest
+                .iter()
+                .map(|w| w.to_string_lossy().into_owned())
+                .collect();
+            return match invites::parse(&words) {
+                Ok(invites::Command::Help) => {
+                    print!("{}", invites::USAGE);
+                    Ok(())
+                }
+                Ok(command) => invites::run(command, &config::Config::from_env()?).await,
+                Err(why) => {
+                    eprint!("{why}\n\n{}", invites::USAGE);
+                    std::process::exit(2);
+                }
+            };
         }
         _ => {
             eprint!("{USAGE}");
@@ -65,13 +94,15 @@ async fn main() -> anyhow::Result<()> {
         .with(tracing_subscriber::fmt::layer())
         .init();
 
-    let config = config::Config::from_env();
+    let config = config::Config::from_env()?;
     tracing::info!(
         bind = %config.bind,
         base_url = %config.base_url,
         db = %config.db_path,
         max_ttl_secs = config.max_ttl_secs,
         reap_interval_secs = config.reap_interval_secs,
+        files = %config.files_dir.display(),
+        trusted_networks = config.networks.trusted.len(),
         "starting YuioLink server"
     );
 
@@ -87,6 +118,13 @@ async fn main() -> anyhow::Result<()> {
         }
     }
 
+    let files = files::Store::open(
+        &config.files_dir,
+        config.max_file_bytes,
+        config.files_total_bytes,
+    )
+    .map_err(|e| anyhow::anyhow!("cannot use {}: {e}", config.files_dir.display()))?;
+
     let state = AppState {
         pool: pool.clone(),
         base_url: Arc::from(config.base_url.as_str()),
@@ -94,26 +132,47 @@ async fn main() -> anyhow::Result<()> {
         secret: config.secret.clone(),
         occupancy: occupancy.clone(),
         limiter: Arc::new(ratelimit::RateLimiter::new()),
+        networks: Arc::new(config.networks.clone()),
+        files: files.clone(),
     };
 
-    spawn_reaper(pool, config.reap_interval_secs, occupancy);
+    spawn_reaper(pool, files, config.reap_interval_secs, occupancy);
 
     let app = web::router(state).layer(TraceLayer::new_for_http());
 
     let listener = TcpListener::bind(&config.bind).await?;
     tracing::info!(addr = %config.bind, "listening");
-    axum::serve(listener, app).await?;
+    // With the peer's address, which `access` decides by.
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
 
-/// Periodically delete expired rows, recycling their names back into the
+/// Periodically delete files whose links are over and expired rows, recycling their names back into the
 /// namespace, then refresh the per-tier occupancy the create path reads. A failed
 /// sweep is logged and retried on the next tick.
-fn spawn_reaper(pool: sqlx::SqlitePool, interval_secs: u64, occupancy: Arc<[AtomicU64; 4]>) {
+fn spawn_reaper(
+    pool: sqlx::SqlitePool,
+    files: files::Store,
+    interval_secs: u64,
+    occupancy: Arc<[AtomicU64; 4]>,
+) {
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(interval_secs));
         loop {
             ticker.tick().await;
+            // Files first: an expired row waits until its file is gone.
+            match files::sweep(&pool, &files).await {
+                Ok(n) if n > 0 => tracing::info!(deleted = n, "deleted files"),
+                Ok(_) => {}
+                Err(e) => tracing::error!(error = %e, "file sweep failed"),
+            }
+            if let Err(e) = db::reap_invites(&pool).await {
+                tracing::error!(error = %e, "invite sweep failed");
+            }
             match db::reap_expired(&pool).await {
                 Ok(n) if n > 0 => tracing::info!(reaped = n, "recycled expired links"),
                 Ok(_) => {}

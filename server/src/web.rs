@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::extract::{Form, Path, Query, State};
+use axum::extract::{Form, FromRequest, Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
@@ -29,11 +29,13 @@ use yuiolink_core::{
     ContentType, DEFAULT_ALLOWED_SCHEMES, Kind, detect_kind, has_scheme, validate_redirect,
 };
 
+use crate::access::{MayUpload, Networks};
 use crate::config::{DEFAULT_TTL_SECS, MIN_TTL_SECS};
 use crate::db::{self, LinkDetail, NewLink};
 use crate::ratelimit::RateLimiter;
+use crate::uploads::{self, FileInfo};
 use crate::views::{self, Interstitial, RevealedTarget, RevealedView, Target};
-use crate::{card, error::AppError, token, urlview};
+use crate::{card, error::AppError, files, invites, token, urlview};
 
 /// Cap on stored content (~64 KB) — enough for a long URL or a Text snippet,
 /// small enough to keep a single ephemeral row cheap.
@@ -52,16 +54,21 @@ pub struct AppState {
     /// Create-path rate limiter (per client IP). Creation only — resolution is
     /// never limited (see [`crate::ratelimit`]).
     pub limiter: Arc<RateLimiter>,
+    /// The networks that may share files, and the proxies that say who is asking
+    /// (see [`crate::access`]).
+    pub networks: Arc<Networks>,
+    /// Where shared files are kept (see [`crate::files`]).
+    pub files: files::Store,
 }
 
 /// The message every over-limit create surface answers 429 with.
-const RATE_LIMIT_MSG: &str = "You are creating links too quickly. Wait a moment and try again.";
+pub const RATE_LIMIT_MSG: &str = "You are creating links too quickly. Wait a moment and try again.";
 
 /// Key a client for rate limiting. Behind the reverse proxy every TCP peer is
 /// localhost, so the client is the *last* `X-Forwarded-For` entry — the one our
 /// own proxy appended (earlier entries are attacker-controllable). No header
 /// (tests, direct local hits) falls back to one shared bucket — fail closed.
-fn client_key(headers: &HeaderMap) -> String {
+pub fn client_key(headers: &HeaderMap) -> String {
     headers
         .get("x-forwarded-for")
         .and_then(|v| v.to_str().ok())
@@ -71,7 +78,7 @@ fn client_key(headers: &HeaderMap) -> String {
 }
 
 /// A point-in-time copy of the per-tier occupancy for one create.
-fn occupancy_snapshot(occ: &[AtomicU64; 4]) -> db::Occupancy {
+pub fn occupancy_snapshot(occ: &[AtomicU64; 4]) -> db::Occupancy {
     std::array::from_fn(|i| occ[i].load(Ordering::Relaxed))
 }
 
@@ -110,6 +117,9 @@ pub fn router(state: AppState) -> Router {
         .route("/license.txt", get(license_txt))
         .route("/legal/{version}", get(legal_version))
         .route("/stats", get(stats))
+        .route("/invite", get(invites::status))
+        .route("/invite/leave", post(invites::leave))
+        .route("/invite/{token}", get(invites::show).post(invites::accept))
         .nest("/api/v0", api_routes())
         .route("/create", post(create_plain))
         .route("/{name}", get(resolve))
@@ -117,6 +127,7 @@ pub fn router(state: AppState) -> Router {
         // on the preview page. It was a POST that 303'd, which CSP
         // `form-action 'self'` blocks at the redirect hop in Chrome and Safari.
         .route("/{name}/reveal", post(reveal))
+        .route("/{name}/file", get(uploads::serve))
         .route("/{name}/card.png", get(card_image))
         .route("/{name}/qr.svg", get(qr_image))
         .fallback(not_found_fallback)
@@ -134,6 +145,7 @@ fn api_routes() -> Router<AppState> {
     Router::new()
         .route("/links", post(api_create_link))
         .route("/links/{name}", get(api_get_link).delete(api_delete_link))
+        .route("/files", post(uploads::api_create_file))
         .route("/openapi.yaml", get(openapi_yaml))
 }
 
@@ -165,6 +177,17 @@ async fn healthz(State(state): State<AppState>) -> Response {
 pub struct FieldError {
     pub field: Cow<'static, str>,
     pub message: String,
+}
+
+impl FieldError {
+    /// A field the API does not know. The message names it too: the `error`
+    /// summary is these joined, and "not a field" twice over says nothing.
+    pub fn unknown(name: String) -> Self {
+        Self {
+            message: format!("`{name}` is not a field of the create API."),
+            field: Cow::Owned(name),
+        }
+    }
 }
 
 /// Join the messages of a batch of field errors into one human line/paragraph.
@@ -289,27 +312,7 @@ fn check_link(
         );
     }
 
-    if let Err(msg) = ttl_seconds
-        .as_ref()
-        .map_err(Clone::clone)
-        .and_then(|&t| check_ttl(t, state.max_ttl_secs))
-    {
-        fail("ttl_seconds", msg);
-    }
-
-    // A link is either unlimited (no limit) or single-use. Storage keeps a general
-    // remaining-uses counter, but creation only ever sets one view, so reject any
-    // other count rather than silently coercing it (which would surprise a caller
-    // who asked for, say, five and got a link that dies after one).
-    match &max_uses {
-        Ok(Some(n)) if *n != 1 => fail(
-            "max_uses",
-            "A link is either unlimited or single-use: set the view limit to 1, or leave it off."
-                .into(),
-        ),
-        Ok(_) => {}
-        Err(msg) => fail("max_uses", msg.clone()),
-    }
+    check_terms(state, &ttl_seconds, &max_uses, &mut errors);
 
     if !errors.is_empty() {
         return Err(CreateError::BadRequest(errors));
@@ -323,6 +326,42 @@ fn check_link(
         ttl_seconds: ttl_seconds.expect("validated ttl"),
         max_uses: max_uses.expect("validated max_uses"),
     })
+}
+
+/// The checks every kind of link shares: how long it lasts and how often it opens.
+pub fn check_terms(
+    state: &AppState,
+    ttl_seconds: &Result<i64, String>,
+    max_uses: &Result<Option<i64>, String>,
+    errors: &mut Vec<FieldError>,
+) {
+    let mut fail = |field: &'static str, message: String| {
+        errors.push(FieldError {
+            field: Cow::Borrowed(field),
+            message,
+        });
+    };
+    if let Err(msg) = ttl_seconds
+        .as_ref()
+        .map_err(Clone::clone)
+        .and_then(|&t| check_ttl(t, state.max_ttl_secs))
+    {
+        fail("ttl_seconds", msg);
+    }
+
+    // A link is either unlimited (no limit) or single-use. Storage keeps a general
+    // remaining-uses counter, but creation only ever sets one view, so reject any
+    // other count rather than silently coercing it (which would surprise a caller
+    // who asked for, say, five and got a link that dies after one).
+    match max_uses {
+        Ok(Some(n)) if *n != 1 => fail(
+            "max_uses",
+            "A link is either unlimited or single-use: set the view limit to 1, or leave it off."
+                .into(),
+        ),
+        Ok(_) => {}
+        Err(msg) => fail("max_uses", msg.clone()),
+    }
 }
 
 /// The storing half of [`create_link`].
@@ -350,6 +389,7 @@ async fn store_link(
             max_uses,
             secret,
             creator_token,
+            file: None,
         },
         &occupancy,
     )
@@ -410,8 +450,10 @@ struct Created {
 // Pages
 // --------------------------------------------------------------------------
 
-pub async fn index(State(state): State<AppState>) -> Html<String> {
-    Html(views::index_page(state.max_ttl_secs).into_string())
+pub async fn index(State(state): State<AppState>, MayUpload(who): MayUpload) -> Html<String> {
+    // The file control is on the page only for someone who may use it.
+    let max_file = who.map(|_| state.files.max_file);
+    Html(views::index_page(state.max_ttl_secs, max_file).into_string())
 }
 
 /// `POST /` — the no-JavaScript create path. A plain HTML form submits here and
@@ -420,9 +462,36 @@ pub async fn index(State(state): State<AppState>) -> Html<String> {
 /// browser cannot seal without JS.
 pub async fn form_create(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    Form(form): Form<FormCreate>,
+    MayUpload(who): MayUpload,
+    req: Request,
 ) -> Response {
+    let headers = req.headers().clone();
+    // The form is multipart on a page that has the file control, whether or not
+    // a file was chosen, and plain otherwise. Both name the same fields.
+    let (form, file) = if uploads::is_multipart(&headers) {
+        let sent = match uploads::read(&state, who.as_ref(), req).await {
+            Ok(sent) => sent,
+            Err(e) => {
+                let (status, message) = e.say();
+                let page = views::error_page(status.as_u16(), &message);
+                return (status, Html(page.into_string())).into_response();
+            }
+        };
+        let fields = serde_json::to_value(sent.fields).unwrap_or_default();
+        match serde_json::from_value::<FormCreate>(fields) {
+            Ok(form) => (form, sent.file),
+            Err(_) => {
+                let page = views::error_page(400, "That form could not be read.");
+                return (StatusCode::BAD_REQUEST, Html(page.into_string())).into_response();
+            }
+        }
+    } else {
+        match Form::<FormCreate>::from_request(req, &state).await {
+            Ok(Form(form)) => (form, None),
+            Err(e) => return e.into_response(),
+        }
+    };
+
     // Expiry: a filled exact field (number + unit) beats the slider stop; the
     // slider posts an index into TTL_STOPS. Legacy preset values still parse. A
     // parse failure is carried as an Err so it reports alongside the other
@@ -454,6 +523,45 @@ pub async fn form_create(
         Some("secret") => (None, true),
         _ => (None, false), // public (default)
     };
+
+    if let Some(file) = file {
+        let info = FileInfo::of_received(&file);
+        return match uploads::store(
+            &state,
+            who.as_ref(),
+            file,
+            ttl_seconds,
+            Ok(max_uses),
+            secret,
+            None,
+        )
+        .await
+        {
+            Ok(link) => Html(
+                views::result_page(
+                    &views::CreatedLink {
+                        url: &format!("{}{}", state.base_url, link.name),
+                        content: &info.name,
+                        display: None,
+                        cast: None,
+                        kind_label: views::file_kind(info.image.is_some()),
+                        file: Some(&info),
+                        expires_at: &link.expires_at,
+                        max_uses,
+                        secret,
+                        words: link.words,
+                    },
+                    None,
+                )
+                .into_string(),
+            )
+            .into_response(),
+            Err(CreateError::BadRequest(errors)) => form_error(&errors),
+            Err(CreateError::Internal) => {
+                AppError::internal("file link not stored").into_response()
+            }
+        };
+    }
 
     // No kind field: the server detects it (a URL is a redirect, else text).
     // No-JS form: no token issued (nowhere to keep it), so these links are not
@@ -544,6 +652,7 @@ pub async fn form_create(
                         display: row.display,
                         cast: row.cast,
                         kind_label,
+                        file: None,
                         expires_at: &inserted.expires_at,
                         max_uses,
                         secret,
@@ -618,10 +727,7 @@ pub async fn resolve(
     // they POSTed /:name/reveal) sees the revealed view right here at the clean
     // `/:name` URL. That view redacts the content from the server on this first
     // render, so a second visit within the token's window reads as 410 Gone.
-    if let Some(token) = reveal_cookie(&headers)
-        && token::verify(&state.secret, &token, now_unix())
-            .is_some_and(|n| n.eq_ignore_ascii_case(&name))
-    {
+    if holds_reveal(&state, &headers, &name) {
         return revealed_view(&state, &name).await;
     }
     let live = match db::get_link_live(&state.pool, &name).await {
@@ -643,8 +749,27 @@ pub async fn resolve(
             Html(views::text_view_page(base_host, &d.name, &d.content).into_string())
                 .into_response()
         }
+        // Whoever shared it was trusted to, and nothing is opened by looking.
+        ("file", false) => match FileInfo::of_link(&d) {
+            Some(file) => {
+                db::bump(&state.pool, db::Stat::Opened).await;
+                Html(
+                    views::file_page(&views::FileView {
+                        base_host: views::host_from_base(&state.base_url),
+                        name: &d.name,
+                        short_url: &format!("{}{}", state.base_url, d.name),
+                        expires_at: &d.expires_at,
+                        gone_at: None,
+                        file: &file,
+                    })
+                    .into_string(),
+                )
+                .into_response()
+            }
+            None => AppError::NotFound.into_response(),
+        },
         // Redirects always preview; limited Text shows only that it exists.
-        ("redirect", _) | ("text", true) => interstitial_response(&state, &d).await,
+        ("redirect", _) | ("text" | "file", true) => interstitial_response(&state, &d).await,
         _ => AppError::NotFound.into_response(),
     }
 }
@@ -675,7 +800,11 @@ async fn interstitial_response(state: &AppState, d: &LinkDetail) -> Response {
             short_url: &short_url,
             expires_at: &d.expires_at,
             max_uses: d.max_uses,
-            target: Target::TextSnippet,
+            target: if d.kind == "file" {
+                Target::File
+            } else {
+                Target::TextSnippet
+            },
         })
     };
     db::bump(&state.pool, db::Stat::Previewed).await;
@@ -736,6 +865,14 @@ pub async fn reveal(State(state): State<AppState>, Path(name): Path<String>) -> 
     }
 }
 
+/// Whether this browser spent the use of the one-time link `name`, and lately
+/// enough (see [`token`]).
+pub fn holds_reveal(state: &AppState, headers: &HeaderMap, name: &str) -> bool {
+    reveal_cookie(headers)
+        .and_then(|t| token::verify(&state.secret, &t, now_unix()))
+        .is_some_and(|n| n.eq_ignore_ascii_case(name))
+}
+
 /// Pull the `yl_reveal` capability token out of the request `Cookie` header.
 fn reveal_cookie(headers: &HeaderMap) -> Option<String> {
     let raw = headers.get(header::COOKIE)?.to_str().ok()?;
@@ -751,6 +888,27 @@ fn reveal_cookie(headers: &HeaderMap) -> Option<String> {
 /// destination or content, so a repeat visit (refresh, back-button, or a second
 /// tab with the same cookie) finds it already redacted and reads as 410 Gone.
 async fn revealed_view(state: &AppState, name: &str) -> Response {
+    // A file is fetched after its page, so it cannot go with this render as text
+    // does. Its page and its bytes stay for this browser until the reveal token
+    // ends, and then the file is deleted.
+    match db::get_revealed_file(&state.pool, name).await {
+        Ok(Some(d)) => {
+            let Some(file) = FileInfo::of_link(&d) else {
+                return AppError::NotFound.into_response();
+            };
+            let page = views::file_page(&views::FileView {
+                base_host: views::host_from_base(&state.base_url),
+                name: &d.name,
+                short_url: &format!("{}{}", state.base_url, d.name),
+                expires_at: &d.expires_at,
+                gone_at: d.file_until.as_deref(),
+                file: &file,
+            });
+            return Html(page.into_string()).into_response();
+        }
+        Ok(None) => {}
+        Err(e) => return AppError::internal(e).into_response(),
+    }
     let d = match db::reveal_and_redact(&state.pool, name).await {
         Ok(Some(d)) => d,
         Ok(None) => return tombstone_or_missing(state, name).await,
@@ -929,9 +1087,17 @@ fn card_content(d: &LinkDetail) -> CardText {
 /// auto-detected (so `--data-binary @file` becomes a Text link, verbatim).
 pub async fn create_plain(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    body: String,
+    MayUpload(who): MayUpload,
+    req: Request,
 ) -> Response {
+    let headers = req.headers().clone();
+    if uploads::is_multipart(&headers) {
+        return create_plain_file(&state, who, req).await;
+    }
+    let body = match String::from_request(req, &state).await {
+        Ok(body) => body,
+        Err(e) => return e.into_response(),
+    };
     if !state.limiter.allow(&client_key(&headers)) {
         return (StatusCode::TOO_MANY_REQUESTS, format!("{RATE_LIMIT_MSG}\n")).into_response();
     }
@@ -946,23 +1112,7 @@ pub async fn create_plain(
             .into_response();
     }
 
-    // Parse failures become Errs that report together with the field checks —
-    // a bad ttl AND a bad url come back as two lines of one 400, not two round-trips.
-    let ttl_seconds = match parsed.ttl.as_deref() {
-        Some(s) => parse_duration(s).ok_or_else(|| {
-            "That expiry is not valid. Try a value like 10m, 2h, or 3d.".to_string()
-        }),
-        None => Ok(DEFAULT_TTL_SECS),
-    };
-
-    let max_uses = match parsed.uses.as_deref() {
-        Some(s) => s
-            .trim()
-            .parse::<i64>()
-            .map(Some)
-            .map_err(|_| "The view limit must be a whole number above zero.".to_string()),
-        None => Ok(None),
-    };
+    let (ttl_seconds, max_uses) = plain_terms(parsed.ttl.as_deref(), parsed.uses.as_deref());
 
     // Auto-detect kind (None).
     let created = match create_link(
@@ -990,9 +1140,97 @@ pub async fn create_plain(
     };
 
     let row = display_of(&created);
-    let inserted = created.link;
-    let url = format!("{}{}", state.base_url, inserted.name);
+    plain_answer(&state, &headers, created.link, row, None)
+}
 
+/// The `ttl` and `uses` of a terminal create. A parse failure becomes an Err that
+/// reports together with the field checks: a bad ttl AND a bad url come back as
+/// two lines of one 400, not two round-trips.
+fn plain_terms(
+    ttl: Option<&str>,
+    uses: Option<&str>,
+) -> (Result<i64, String>, Result<Option<i64>, String>) {
+    let ttl_seconds = match ttl {
+        Some(s) => parse_duration(s).ok_or_else(|| {
+            "That expiry is not valid. Try a value like 10m, 2h, or 3d.".to_string()
+        }),
+        None => Ok(DEFAULT_TTL_SECS),
+    };
+    let max_uses = match uses {
+        Some(s) => s
+            .trim()
+            .parse::<i64>()
+            .map(Some)
+            .map_err(|_| "The view limit must be a whole number above zero.".to_string()),
+        None => Ok(None),
+    };
+    (ttl_seconds, max_uses)
+}
+
+/// `curl -F file=@photo.jpg [-F ttl=1d] [-F uses=1] https://yuio.link/create`,
+/// from a network that may share files.
+async fn create_plain_file(
+    state: &AppState,
+    who: Option<crate::access::Uploader>,
+    req: Request,
+) -> Response {
+    let headers = req.headers().clone();
+    let refuse =
+        |status: StatusCode, message: &str| (status, format!("{message}\n")).into_response();
+    let sent = match uploads::read(state, who.as_ref(), req).await {
+        Ok(sent) => sent,
+        Err(e) => {
+            let (status, message) = e.say();
+            return refuse(status, &message);
+        }
+    };
+    let Some(file) = sent.file else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "usage: curl -F file=@photo.jpg [-F ttl=1d] [-F uses=1] https://yuio.link/create",
+        );
+    };
+    if let Some(name) = sent
+        .fields
+        .keys()
+        .find(|k| !matches!(k.as_str(), "ttl" | "uses"))
+    {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            &format!("There is no field `{name}` beside `file`, `ttl` and `uses`."),
+        );
+    }
+    let field = |k: &str| sent.fields.get(k).map(String::as_str);
+    let (ttl_seconds, max_uses) = plain_terms(field("ttl"), field("uses"));
+    let info = FileInfo::of_received(&file);
+    match uploads::store(
+        state,
+        who.as_ref(),
+        file,
+        ttl_seconds,
+        max_uses,
+        false,
+        None,
+    )
+    .await
+    {
+        Ok(link) => plain_answer(state, &headers, link, RowDisplay::default(), Some(info)),
+        Err(CreateError::BadRequest(errors)) => {
+            refuse(StatusCode::BAD_REQUEST, &join_messages(&errors, "\n"))
+        }
+        Err(CreateError::Internal) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
+    }
+}
+
+/// A terminal create's answer: the short URL, or JSON when asked for.
+fn plain_answer(
+    state: &AppState,
+    headers: &HeaderMap,
+    inserted: db::InsertedLink,
+    row: RowDisplay,
+    file: Option<FileInfo>,
+) -> Response {
+    let url = format!("{}{}", state.base_url, inserted.name);
     let wants_json = headers
         .get(header::ACCEPT)
         .and_then(|v| v.to_str().ok())
@@ -1007,6 +1245,7 @@ pub async fn create_plain(
             creator_token: None,
             display: row.display,
             cast: row.cast,
+            file,
             terms: crate::legal::receipt(),
         })
         .into_response()
@@ -1111,7 +1350,7 @@ fn percent_decode(value: &str) -> Cow<'_, str> {
 }
 
 /// Parse a short duration like `60`, `10m`, `2h`, or `3d` into seconds.
-fn parse_duration(s: &str) -> Option<i64> {
+pub fn parse_duration(s: &str) -> Option<i64> {
     let s = s.trim();
     let (num, mult) = match s.chars().last()? {
         's' => (&s[..s.len() - 1], 1),
@@ -1163,6 +1402,7 @@ fn normalize_target(s: &str) -> String {
 /// server-side, so there is no `kind` field.
 #[derive(Deserialize)]
 pub struct FormCreate {
+    #[serde(default)]
     pub content: String,
     /// Legacy expiry preset (`600`/`3600`/`604800`) or the sentinel `custom`.
     #[serde(default)]
@@ -1247,6 +1487,9 @@ pub struct CreateResponse {
     /// which a mark in the row opens. Absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cast: Option<serde_json::Value>,
+    /// For a file, what it was kept as. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<FileInfo>,
     /// The terms in effect when this link was created — version id and the
     /// SHA-256 fingerprint of their canonical text (see `/legal`). Kept by the
     /// client, this is the creator's receipt of what they accepted; the terms
@@ -1270,6 +1513,10 @@ pub struct ApiLink {
     /// the request carries the link's creator token.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
+    /// The file, for file links, on the same terms. Its bytes are at
+    /// `/{name}/file`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<FileInfo>,
     /// Uses spent. Only ever 0 or 1: it exists to gate a one-time link, not to
     /// count views -- no per-link view counter exists anywhere in YuioLink.
     pub uses: i64,
@@ -1468,15 +1715,7 @@ pub async fn api_create_link(
     // error, so a caller fixes all of them in one round-trip.
     if !req.unknown.is_empty() {
         return Err(ApiError::BadRequest(
-            req.unknown
-                .keys()
-                .map(|name| FieldError {
-                    // The message names the field too: the `error` summary is
-                    // these joined, and "not a field" twice over says nothing.
-                    message: format!("`{name}` is not a field of the create API."),
-                    field: Cow::Owned(name.clone()),
-                })
-                .collect(),
+            req.unknown.into_keys().map(FieldError::unknown).collect(),
         ));
     }
 
@@ -1508,6 +1747,7 @@ pub async fn api_create_link(
             creator_token: Some(creator_token),
             display: row.display,
             cast: row.cast,
+            file: None,
             terms: crate::legal::receipt(),
         }),
     ))
@@ -1541,6 +1781,11 @@ pub async fn api_delete_link(
             ApiError::Internal
         })?;
     if deleted {
+        // Its file goes now, not at the next sweep. A failure is only logged: the
+        // link is withdrawn either way, and the sweep tries again.
+        if let Err(e) = files::sweep(&state.pool, &state.files).await {
+            tracing::error!(error = %e, "file sweep failed");
+        }
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(ApiError::NotFound)
@@ -1599,6 +1844,7 @@ pub async fn api_get_link(
         "text" => Some(Kind::Text),
         _ => None,
     };
+    let file = disclosed.then(|| FileInfo::of_link(&d)).flatten();
     let row = match kind {
         Some(kind) if query.display && disclosed => row_display(kind, &d.content, true),
         _ => RowDisplay::default(),
@@ -1610,6 +1856,7 @@ pub async fn api_get_link(
         kind: d.kind,
         target,
         content,
+        file,
         uses: d.uses,
         max_uses: d.max_uses,
         created_at: d.created_at,
@@ -1720,7 +1967,7 @@ pub async fn wordlist_txt() -> impl IntoResponse {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     #[test]
@@ -1825,7 +2072,7 @@ mod tests {
 
     static COUNTER: AtomicU32 = AtomicU32::new(0);
 
-    async fn test_state() -> AppState {
+    pub async fn test_state() -> AppState {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!("yuiolink-web-{}-{n}.db", std::process::id()));
         for suffix in ["", "-wal", "-shm"] {
@@ -1840,6 +2087,11 @@ mod tests {
                 std::sync::atomic::AtomicU64::new(0)
             })),
             limiter: Arc::new(RateLimiter::new()),
+            networks: Arc::new(Networks {
+                trusted: crate::access::parse_networks("192.0.2.0/24").unwrap(),
+                proxies: crate::access::parse_networks("127.0.0.1").unwrap(),
+            }),
+            files: files::tests::test_store(200_000, 500_000),
         }
     }
 
@@ -1852,6 +2104,7 @@ mod tests {
             max_uses,
             secret: false,
             creator_token: Some("tok"),
+            file: None,
         }
     }
 
@@ -1863,7 +2116,7 @@ mod tests {
         (status, headers, String::from_utf8(bytes.to_vec()).unwrap())
     }
 
-    fn get(uri: &str) -> Request<Body> {
+    pub fn get(uri: &str) -> Request<Body> {
         Request::builder().uri(uri).body(Body::empty()).unwrap()
     }
 
@@ -2410,6 +2663,7 @@ mod tests {
                 max_uses: None,
                 secret: false,
                 creator_token: None,
+                file: None,
             },
             &db::EMPTY_OCCUPANCY,
         )
@@ -3043,6 +3297,7 @@ mod tests {
                 max_uses: Some(1),
                 secret: false,
                 creator_token: Some("tok"),
+                file: None,
             },
             &db::EMPTY_OCCUPANCY,
         )
@@ -3245,6 +3500,7 @@ mod tests {
                 max_uses: None,
                 secret: false,
                 creator_token: None,
+                file: None,
             },
             &db::EMPTY_OCCUPANCY,
         )

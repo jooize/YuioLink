@@ -1,0 +1,910 @@
+//! The files behind `kind = file` links: receiving one, keeping it on disk,
+//! and deleting it.
+//!
+//! A file is bytes in one directory, named by a random id; everything else about
+//! it (its name, size, image type, when it goes) is on its row in `links`. The
+//! directory is apart from the database so that a database backup never holds a
+//! file, which would outlive the link that promised to expire.
+//!
+//! What arrives is trusted to be nothing in particular, whoever sent it:
+//!
+//! - Only an image a browser draws by itself ([`Shown`]), recognized by its own
+//!   bytes, is ever served as what it is. Everything else is
+//!   `application/octet-stream`, to be saved: a page or a script uploaded here
+//!   never runs as this site.
+//! - A photo carries where and when it was taken, and by which device. That is
+//!   taken out on arrival ([`without_details`]), before the file has a name
+//!   anyone could open, and the picture itself is not re-encoded.
+//! - The name is reduced to plain visible characters ([`clean_name`]), so the
+//!   page cannot be made to show one extension while the file has another.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use axum::body::Body;
+use img_parts::jpeg::{Jpeg, JpegSegment, markers};
+use img_parts::png::Png;
+use img_parts::webp::{CHUNK_XMP, WebP};
+use img_parts::{Bytes, ImageEXIF};
+use rand::RngCore;
+use sqlx::SqlitePool;
+use tokio::io::AsyncWriteExt;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio_util::io::ReaderStream;
+
+use crate::db;
+
+/// Uploads received at once. More wait their turn: it bounds what is held in
+/// memory while photos are cleaned, on a server with little of it.
+const AT_ONCE: usize = 3;
+
+/// An upload that sends nothing for this long is given up on, so a stalled
+/// connection does not hold one of the [`AT_ONCE`] places.
+const STALL: Duration = Duration::from_secs(30);
+
+/// How old a file no link knows must be before [`sweep`] deletes it. Longer than
+/// any upload takes between its first byte and its link.
+const ORPHAN_AGE: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// Longest file name kept, in bytes: what common file systems take.
+const NAME_MAX: usize = 200;
+
+/// The images shown on a link's page: the types every current browser draws.
+/// SVG is a document that can hold script, and is not one of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    Png,
+    Jpeg,
+    Gif,
+    WebP,
+    Avif,
+}
+
+impl Shown {
+    const ALL: [Shown; 5] = [
+        Shown::Png,
+        Shown::Jpeg,
+        Shown::Gif,
+        Shown::WebP,
+        Shown::Avif,
+    ];
+
+    /// Told by the file's first bytes, never by its name or by what the sender
+    /// called it.
+    pub fn sniff(head: &[u8]) -> Option<Self> {
+        use imagesize::{Compression, ImageType};
+        match imagesize::image_type(head).ok()? {
+            ImageType::Png => Some(Shown::Png),
+            ImageType::Jpeg => Some(Shown::Jpeg),
+            ImageType::Gif => Some(Shown::Gif),
+            ImageType::Webp => Some(Shown::WebP),
+            ImageType::Heif(Compression::Av1) => Some(Shown::Avif),
+            _ => None,
+        }
+    }
+
+    pub fn media_type(self) -> &'static str {
+        match self {
+            Shown::Png => "image/png",
+            Shown::Jpeg => "image/jpeg",
+            Shown::Gif => "image/gif",
+            Shown::WebP => "image/webp",
+            Shown::Avif => "image/avif",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Shown::Png => "PNG",
+            Shown::Jpeg => "JPEG",
+            Shown::Gif => "GIF",
+            Shown::WebP => "WebP",
+            Shown::Avif => "AVIF",
+        }
+    }
+
+    fn extension(self) -> &'static str {
+        match self {
+            Shown::Png => "png",
+            Shown::Jpeg => "jpg",
+            Shown::Gif => "gif",
+            Shown::WebP => "webp",
+            Shown::Avif => "avif",
+        }
+    }
+
+    /// Back from the stored column, which only ever holds one of these.
+    pub fn from_media_type(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.media_type() == s)
+    }
+}
+
+/// What became of what a camera wrote into the file: place, time, device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Details {
+    /// There was none, or it is not a file a camera makes.
+    None,
+    Removed,
+    /// A photo or a video this server cannot take apart, so it may hold them.
+    /// The sender is told.
+    Kept,
+}
+
+impl Details {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Details::None => "none",
+            Details::Removed => "removed",
+            Details::Kept => "kept",
+        }
+    }
+}
+
+/// Why a file was not taken.
+#[derive(Debug)]
+pub enum FileError {
+    /// Over the size limit, which is carried along to be said.
+    TooLarge(u64),
+    /// The server's room for files is used up.
+    Full,
+    Empty,
+    /// The connection stalled or broke off.
+    Interrupted,
+    Internal(String),
+}
+
+impl From<std::io::Error> for FileError {
+    fn from(e: std::io::Error) -> Self {
+        FileError::Internal(e.to_string())
+    }
+}
+
+/// Where files are kept, and how much of them.
+#[derive(Clone)]
+pub struct Store {
+    dir: Arc<Path>,
+    pub max_file: u64,
+    max_total: u64,
+    places: Arc<Semaphore>,
+}
+
+/// A file received in full, cleaned and on disk under its id, with no link yet.
+/// Dropped without [`Received::keep`], it is deleted again.
+#[derive(Debug)]
+pub struct Received {
+    pub id: String,
+    pub name: String,
+    pub size: u64,
+    pub shown: Option<Shown>,
+    pub pixels: Option<(u32, u32)>,
+    pub details: Details,
+    on_disk: OnDisk,
+}
+
+impl Received {
+    /// The link exists: the file stays.
+    pub fn keep(mut self) {
+        self.on_disk.0 = None;
+    }
+}
+
+/// A path deleted when dropped, for every way an upload can end early.
+#[derive(Debug)]
+struct OnDisk(Option<PathBuf>);
+
+impl Drop for OnDisk {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            // Best effort: what is left behind, `sweep` finds.
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// An upload under way: chunks go to a `.part` file as they come.
+pub struct Receiving {
+    store: Store,
+    /// Bytes of files already kept, when this one started.
+    kept: u64,
+    file: tokio::fs::File,
+    part: OnDisk,
+    size: u64,
+    _place: OwnedSemaphorePermit,
+}
+
+impl Store {
+    /// Opens the directory, making it if needed, for this user alone.
+    pub fn open(dir: &Path, max_file: u64, max_total: u64) -> std::io::Result<Self> {
+        let mut make = std::fs::DirBuilder::new();
+        make.recursive(true);
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+        make.create(dir)?;
+        Ok(Self {
+            dir: Arc::from(dir),
+            max_file,
+            max_total,
+            places: Arc::new(Semaphore::new(AT_ONCE)),
+        })
+    }
+
+    /// Only ids this server made name a path; anything else has none.
+    fn path_of(&self, id: &str) -> Option<PathBuf> {
+        is_id(id).then(|| self.dir.join(id))
+    }
+
+    /// Starts an upload, once there is a place for it and room to keep it.
+    pub async fn receive(&self, pool: &SqlitePool) -> Result<Receiving, FileError> {
+        let place = Arc::clone(&self.places)
+            .acquire_owned()
+            .await
+            .map_err(|e| FileError::Internal(e.to_string()))?;
+        let kept = self.kept(pool).await?;
+        if kept >= self.max_total {
+            return Err(FileError::Full);
+        }
+        let path = self.dir.join(format!("{}.part", new_id()));
+        let mut options = tokio::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+        let file = options.open(&path).await?;
+        Ok(Receiving {
+            store: self.clone(),
+            kept,
+            file,
+            part: OnDisk(Some(path)),
+            size: 0,
+            _place: place,
+        })
+    }
+
+    async fn kept(&self, pool: &SqlitePool) -> Result<u64, FileError> {
+        db::files_total(pool)
+            .await
+            .map_err(|e| FileError::Internal(e.to_string()))
+    }
+
+    /// The file's bytes as a response body, read from disk as they are sent,
+    /// and their number. `None` when the file is gone.
+    pub async fn stream(&self, id: &str) -> std::io::Result<Option<(Body, u64)>> {
+        let Some(path) = self.path_of(id) else {
+            return Ok(None);
+        };
+        let file = match tokio::fs::File::open(path).await {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let size = file.metadata().await?.len();
+        Ok(Some((Body::from_stream(ReaderStream::new(file)), size)))
+    }
+
+    /// Deletes a file. Already gone is as good as deleted.
+    fn delete(&self, id: &str) -> std::io::Result<()> {
+        let Some(path) = self.path_of(id) else {
+            return Ok(());
+        };
+        match std::fs::remove_file(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Receiving {
+    /// Waits for `next` no longer than an upload may stall.
+    pub async fn patiently<T>(next: impl Future<Output = T>) -> Result<T, FileError> {
+        tokio::time::timeout(STALL, next)
+            .await
+            .map_err(|_| FileError::Interrupted)
+    }
+
+    pub async fn write(&mut self, chunk: &[u8]) -> Result<(), FileError> {
+        self.size += chunk.len() as u64;
+        if self.size > self.store.max_file {
+            return Err(FileError::TooLarge(self.store.max_file));
+        }
+        if self.kept + self.size > self.store.max_total {
+            return Err(FileError::Full);
+        }
+        self.file.write_all(chunk).await?;
+        Ok(())
+    }
+
+    /// All of it has arrived: clean it, look at it, and give it its id.
+    pub async fn finish(mut self, sent_name: &str) -> Result<Received, FileError> {
+        if self.size == 0 {
+            return Err(FileError::Empty);
+        }
+        self.file.flush().await?;
+        let id = new_id();
+        let path = self.store.dir.join(&id);
+        let part = self.part;
+        let sent_name = sent_name.to_owned();
+        // Reading, cleaning and writing a photo is work for a thread that may
+        // block. The place is held until it is done.
+        let place = self._place;
+        tokio::task::spawn_blocking(move || {
+            let _place = place;
+            let from = part.0.as_deref().expect("set until dropped");
+            let head = read_head(from)?;
+            let shown = Shown::sniff(&head);
+            let details = match shown {
+                Some(Shown::Jpeg | Shown::Png | Shown::WebP) => {
+                    let sent = Bytes::from(std::fs::read(from)?);
+                    match without_details(shown.expect("just matched"), &sent) {
+                        Some(clean) if clean == sent => Details::None,
+                        Some(clean) => {
+                            std::fs::write(from, &clean)?;
+                            Details::Removed
+                        }
+                        None => Details::Kept,
+                    }
+                }
+                _ if from_a_camera(&head) => Details::Kept,
+                _ => Details::None,
+            };
+            let pixels = shown.and_then(|_| {
+                let s = imagesize::size(from).ok()?;
+                let turned = matches!(shown, Some(Shown::Jpeg)) && is_turned(from);
+                let (w, h) = (u32::try_from(s.width).ok()?, u32::try_from(s.height).ok()?);
+                Some(if turned { (h, w) } else { (w, h) })
+            });
+            let size = std::fs::metadata(from)?.len();
+            std::fs::rename(from, &path)?;
+            Ok(Received {
+                id,
+                name: clean_name(&sent_name, shown),
+                size,
+                shown,
+                pixels,
+                details,
+                on_disk: OnDisk(Some(path)),
+            })
+        })
+        .await
+        .map_err(|e| FileError::Internal(e.to_string()))?
+    }
+}
+
+/// Deletes the files of links that are over: expired, withdrawn, or a one-time
+/// link's once its time is up. The row forgets its file only after the file is
+/// gone, and an expired row is only deleted once it has (`db::reap_expired`), so
+/// a failure here is tried again on the next sweep. Files no link knows, left by
+/// a crash in the middle of an upload, go when they are old.
+pub async fn sweep(pool: &SqlitePool, store: &Store) -> Result<u64, sqlx::Error> {
+    let mut deleted = 0;
+    for id in db::files_over(pool).await? {
+        match store.delete(&id) {
+            Ok(()) => {
+                db::forget_file(pool, &id).await?;
+                deleted += 1;
+            }
+            Err(e) => tracing::error!(error = %e, "could not delete a file"),
+        }
+    }
+    if let Err(e) = sweep_orphans(pool, store).await {
+        tracing::error!(error = %e, "could not look for leftover files");
+    }
+    Ok(deleted)
+}
+
+async fn sweep_orphans(pool: &SqlitePool, store: &Store) -> anyhow::Result<()> {
+    let mut old = Vec::new();
+    for entry in std::fs::read_dir(&store.dir)? {
+        let entry = entry?;
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        // Only names this server gives, in case the directory is shared.
+        if !is_id(name.strip_suffix(".part").unwrap_or(&name)) {
+            continue;
+        }
+        let age = SystemTime::now()
+            .duration_since(entry.metadata()?.modified()?)
+            .unwrap_or_default();
+        if age > ORPHAN_AGE {
+            old.push(name);
+        }
+    }
+    if old.is_empty() {
+        return Ok(());
+    }
+    let known = db::files_known(pool).await?;
+    for name in old {
+        if !known.contains(&name) {
+            std::fs::remove_file(store.dir.join(&name))?;
+            tracing::info!("deleted a leftover file");
+        }
+    }
+    Ok(())
+}
+
+fn new_id() -> String {
+    let mut bytes = [0u8; 16];
+    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn is_id(s: &str) -> bool {
+    s.len() == 32
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn read_head(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut head = Vec::with_capacity(4096);
+    std::fs::File::open(path)?
+        .take(4096)
+        .read_to_end(&mut head)?;
+    Ok(head)
+}
+
+// --------------------------------------------------------------------------
+// What a camera writes into a photo
+// --------------------------------------------------------------------------
+
+/// The image without what is written beside the picture: place, time, device,
+/// software, captions, an embedded thumbnail. The same bytes when there was
+/// nothing of the kind; `None` when the file cannot be taken apart.
+///
+/// Each format keeps a list of what stays, not of what goes, so a kind of note
+/// nobody here has heard of goes too. The color profile stays, and so does which
+/// way up a photo is, written back alone.
+fn without_details(kind: Shown, bytes: &Bytes) -> Option<Bytes> {
+    match kind {
+        Shown::Jpeg => clean_jpeg(bytes.clone()),
+        Shown::Png => clean_png(bytes.clone()),
+        Shown::WebP => clean_webp(bytes.clone()),
+        Shown::Gif | Shown::Avif => None,
+    }
+}
+
+/// Whether `head` opens a photo or a video of a kind that can hold where it was
+/// taken and is not cleaned here: HEIC, AVIF, MP4 and QuickTime, which share one
+/// container, and TIFF, which most raw formats are.
+fn from_a_camera(head: &[u8]) -> bool {
+    head.get(4..8) == Some(b"ftyp") || head.starts_with(b"II*\0") || head.starts_with(b"MM\0*")
+}
+
+fn clean_jpeg(bytes: Bytes) -> Option<Bytes> {
+    let mut jpeg = Jpeg::from_bytes(bytes).ok()?;
+    let turn = jpeg.exif().and_then(|e| orientation(&e));
+    jpeg.segments_mut().retain(|s| match s.marker() {
+        // JFIF's own header, and the note that says how Adobe stored color.
+        markers::APP0 => s.contents().starts_with(b"JFIF\0"),
+        markers::APP14 => s.contents().starts_with(b"Adobe"),
+        markers::APP2 => s.contents().starts_with(b"ICC_PROFILE\0"),
+        markers::APP1..=markers::APP15 | markers::COM => false,
+        _ => true,
+    });
+    // The library keeps everything after the first scan as one piece. A phone
+    // appends more pictures there, or a video, each with details of its own, so
+    // the file ends where the picture does.
+    let last = jpeg.segments_mut().pop()?;
+    if last.marker() != markers::SOS {
+        return None;
+    }
+    let contents = last.contents().clone();
+    let mut whole = Bytes::from(last.encoder().bytes().to_vec());
+    let scan = whole.split_off(4 + contents.len());
+    let end = end_of_picture(&scan)?;
+    jpeg.segments_mut().push(JpegSegment::new_with_entropy(
+        markers::SOS,
+        contents,
+        scan.slice(..end),
+    ));
+    if let Some(turn) = turn {
+        jpeg.set_exif(Some(only_orientation(turn)));
+    }
+    Some(jpeg.encoder().bytes())
+}
+
+/// Where a JPEG's picture ends in `scan`, what follows its first scan header:
+/// just past the end marker. Later scans of a progressive picture are walked
+/// over by their headers' lengths.
+fn end_of_picture(scan: &[u8]) -> Option<usize> {
+    let mut i = 0;
+    loop {
+        i += scan.get(i..)?.iter().position(|&b| b == markers::P)?;
+        match *scan.get(i + 1)? {
+            // A plain 0xFF in the data, a restart marker, or a fill byte.
+            0x00 | markers::RST0..=markers::RST7 => i += 2,
+            markers::P => i += 1,
+            markers::EOI => return Some(i + 2),
+            _ => {
+                let len = u16::from_be_bytes([*scan.get(i + 2)?, *scan.get(i + 3)?]);
+                i += 2 + usize::from(len.max(2));
+            }
+        }
+    }
+}
+
+fn clean_png(bytes: Bytes) -> Option<Bytes> {
+    /// Beside the critical chunks (an uppercase first letter): color,
+    /// transparency, size on paper, and animation.
+    const KEPT: [&[u8; 4]; 13] = [
+        b"tRNS", b"gAMA", b"cHRM", b"sRGB", b"iCCP", b"cICP", b"sBIT", b"bKGD", b"pHYs", b"hIST",
+        b"acTL", b"fcTL", b"fdAT",
+    ];
+    let mut png = Png::from_bytes(bytes).ok()?;
+    let turn = png.exif().and_then(|e| orientation(&e));
+    png.chunks_mut()
+        .retain(|c| c.kind()[0].is_ascii_uppercase() || KEPT.contains(&&c.kind()));
+    if let Some(turn) = turn {
+        png.set_exif(Some(only_orientation(turn)));
+    }
+    Some(png.encoder().bytes())
+}
+
+fn clean_webp(bytes: Bytes) -> Option<Bytes> {
+    /// The picture, its alpha, its animation, its color profile.
+    const KEPT: [&[u8; 4]; 7] = [
+        b"VP8 ", b"VP8L", b"VP8X", b"ALPH", b"ANIM", b"ANMF", b"ICCP",
+    ];
+    let mut webp = WebP::from_bytes(bytes).ok()?;
+    let turn = webp.exif().and_then(|e| orientation(&e));
+    webp.remove_chunks_by_id(CHUNK_XMP);
+    webp.chunks_mut().retain(|c| KEPT.contains(&&c.id()));
+    // Also brings the header's list of what the file holds up to date.
+    webp.set_exif(turn.map(only_orientation));
+    Some(webp.encoder().bytes())
+}
+
+/// Which way up the picture is, 2 to 8, from its Exif block's first directory.
+/// `None` for upright, which needs no saying.
+fn orientation(exif: &[u8]) -> Option<u16> {
+    let little = match exif.get(..4)? {
+        b"II*\0" => true,
+        b"MM\0*" => false,
+        _ => return None,
+    };
+    let u16_at = |at: usize| -> Option<u16> {
+        let b = exif.get(at..at.checked_add(2)?)?.try_into().ok()?;
+        Some(if little {
+            u16::from_le_bytes(b)
+        } else {
+            u16::from_be_bytes(b)
+        })
+    };
+    let b = exif.get(4..8)?.try_into().ok()?;
+    let start = if little {
+        u32::from_le_bytes(b)
+    } else {
+        u32::from_be_bytes(b)
+    } as usize;
+    (0..usize::from(u16_at(start)?)).find_map(|n| {
+        let entry = start.checked_add(2 + n * 12)?;
+        (u16_at(entry)? == 0x0112)
+            .then(|| u16_at(entry + 8))
+            .flatten()
+            .filter(|turn| (2..=8).contains(turn))
+    })
+}
+
+/// An Exif block that says which way up the picture is and nothing else.
+fn only_orientation(turn: u16) -> Bytes {
+    let mut out = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01".to_vec();
+    out.extend(turn.to_be_bytes());
+    out.extend([0; 6]); // the rest of the value, and no further directory
+    Bytes::from(out)
+}
+
+/// Whether a JPEG lies on its side, so that it is drawn with its width and
+/// height exchanged.
+fn is_turned(path: &Path) -> bool {
+    std::fs::read(path)
+        .ok()
+        .and_then(|b| Jpeg::from_bytes(b.into()).ok())
+        .and_then(|j| j.exif())
+        .and_then(|e| orientation(&e))
+        .is_some_and(|turn| turn >= 5)
+}
+
+// --------------------------------------------------------------------------
+// Names
+// --------------------------------------------------------------------------
+
+/// The name a file is shown and saved under: the last part of any path, without
+/// hidden or control characters, at most [`NAME_MAX`] bytes with its extension
+/// kept. A file sent without a usable name gets a plain one.
+pub fn clean_name(sent: &str, shown: Option<Shown>) -> String {
+    let base = sent.rsplit(['/', '\\']).next().unwrap_or_default();
+    // Everything a page would mark as hidden, reading the name as an address:
+    // the strict reading, since nobody can inspect a file name.
+    let base = crate::views::without_hidden(base, true);
+    let base: String = base
+        .chars()
+        .filter(|c| !c.is_control())
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .collect();
+    let base = base.trim();
+    if base.is_empty() || base.chars().all(|c| c == '.') {
+        return match shown {
+            Some(kind) => format!("image.{}", kind.extension()),
+            None => "file".to_owned(),
+        };
+    }
+    if base.len() <= NAME_MAX {
+        return base.to_owned();
+    }
+    let ext = base
+        .rfind('.')
+        .map(|dot| &base[dot..])
+        .filter(|e| e.len() <= 16)
+        .unwrap_or_default();
+    let mut end = NAME_MAX - ext.len();
+    while !base.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{ext}", &base[..end])
+}
+
+/// A `Content-Disposition` naming the file (RFC 6266): in full as UTF-8, with a
+/// plain ASCII name before it for whatever does not read that form.
+pub fn disposition(name: &str, attachment: bool) -> String {
+    let ascii: String = name
+        .chars()
+        .map(|c| match c {
+            '"' | '\\' | '%' => '_',
+            ' '..='~' => c,
+            _ => '_',
+        })
+        .collect();
+    let mut full = String::with_capacity(name.len());
+    for b in name.bytes() {
+        if b.is_ascii_alphanumeric() || b"!#$&+-.^_`|~".contains(&b) {
+            full.push(b as char);
+        } else {
+            full.push_str(&format!("%{b:02X}"));
+        }
+    }
+    let how = if attachment { "attachment" } else { "inline" };
+    format!("{how}; filename=\"{ascii}\"; filename*=UTF-8''{full}")
+}
+
+/// "842 bytes", "1.2 MB": decimal units, as phones and file browsers count.
+pub fn human_size(bytes: u64) -> String {
+    const UNITS: [&str; 3] = ["KB", "MB", "GB"];
+    if bytes < 1000 {
+        return format!("{bytes} byte{}", if bytes == 1 { "" } else { "s" });
+    }
+    let mut n = bytes as f64 / 1000.0;
+    let mut unit = 0;
+    // 999.95 would print as 1000.0.
+    while n >= 999.5 && unit < UNITS.len() - 1 {
+        n /= 1000.0;
+        unit += 1;
+    }
+    // One decimal under ten, unless it would be a zero.
+    let tenths = (n * 10.0).round();
+    if tenths < 100.0 && tenths % 10.0 != 0.0 {
+        format!("{:.1} {}", tenths / 10.0, UNITS[unit])
+    } else {
+        format!("{n:.0} {}", UNITS[unit])
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+    pub fn test_store(max_file: u64, max_total: u64) -> Store {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("yuiolink-files-{}-{n}", std::process::id()));
+        Store::open(&dir, max_file, max_total).expect("open test store")
+    }
+
+    impl Store {
+        pub fn dir_for_tests(&self) -> &Path {
+            &self.dir
+        }
+    }
+
+    pub fn files_in(store: &Store) -> Vec<String> {
+        std::fs::read_dir(&store.dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect()
+    }
+
+    /// Exif as a phone writes it: which way up, and a place in plain sight.
+    fn exif(turn: u16) -> Vec<u8> {
+        let mut out = only_orientation(turn).to_vec();
+        out.extend(b"GPS 59.3293 18.0686");
+        out
+    }
+
+    fn segment(marker: u8, contents: &[u8]) -> Vec<u8> {
+        let mut out = vec![0xFF, marker];
+        out.extend((contents.len() as u16 + 2).to_be_bytes());
+        out.extend(contents);
+        out
+    }
+
+    /// The shape of a phone's JPEG: Exif, a second description, a color
+    /// profile, a comment, one 4 x 2 frame, two scans, and another picture
+    /// appended with its own place in it.
+    pub fn phone_jpeg(turn: u16) -> Vec<u8> {
+        let mut out = vec![0xFF, 0xD8];
+        out.extend(segment(0xE0, b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0"));
+        out.extend(segment(0xE1, &[b"Exif\0\0".to_vec(), exif(turn)].concat()));
+        out.extend(segment(0xE1, b"http://ns.adobe.com/xap/1.0/\0GPS too"));
+        out.extend(segment(0xE2, b"ICC_PROFILE\0\x01\x01profile"));
+        out.extend(segment(0xED, b"Photoshop 3.0\0GPS caption"));
+        out.extend(segment(0xFE, b"GPS comment"));
+        out.extend(segment(0xC0, &[8, 0, 2, 0, 4, 1, 1, 0x11, 0]));
+        out.extend(segment(0xDA, &[1, 1, 0, 0, 63, 0]));
+        out.extend([0x12, 0xFF, 0x00, 0x34, 0xFF, 0xD0, 0x56]);
+        // A table between scans whose contents look like an end marker.
+        out.extend(segment(0xC4, &[0xFF, 0xD9, 0x01]));
+        out.extend(segment(0xDA, &[1, 1, 0, 0, 63, 0]));
+        out.extend([0x78, 0xFF, 0xD9]);
+        out.extend(b"\xFF\xD8 second picture, GPS and all \xFF\xD9");
+        out
+    }
+
+    pub fn png(extra: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+        use img_parts::png::PngChunk;
+        let chunk = |kind: [u8; 4], data: &[u8]| {
+            PngChunk::new(kind, Bytes::copy_from_slice(data))
+                .encoder()
+                .bytes()
+        };
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        out.extend(chunk(*b"IHDR", &[0, 0, 0, 3, 0, 0, 0, 5, 8, 0, 0, 0, 0]));
+        for (kind, data) in extra {
+            out.extend(chunk(**kind, data));
+        }
+        out.extend(chunk(*b"IDAT", b"pixels"));
+        out.extend(chunk(*b"IEND", b""));
+        out
+    }
+
+    fn has(haystack: &[u8], needle: &[u8]) -> bool {
+        haystack.windows(needle.len()).any(|w| w == needle)
+    }
+
+    #[test]
+    fn a_photo_loses_its_details_and_keeps_its_picture() {
+        let clean = without_details(Shown::Jpeg, &phone_jpeg(6).into()).unwrap();
+        assert!(!has(&clean, b"GPS"), "a place survived");
+        assert!(!has(&clean, b"second picture"));
+        assert!(has(&clean, b"ICC_PROFILE\0\x01\x01profile"));
+        assert!(has(&clean, b"JFIF"));
+        // Both scans and the table between them, up to the real end marker.
+        assert!(clean.ends_with(&[0x78, 0xFF, 0xD9]));
+        assert!(has(&clean, &[0x12, 0xFF, 0x00, 0x34, 0xFF, 0xD0, 0x56]));
+        let jpeg = Jpeg::from_bytes(clean.clone()).unwrap();
+        assert_eq!(orientation(&jpeg.exif().unwrap()), Some(6));
+        assert_eq!(jpeg.dimensions(), Some((4, 2)));
+        // Nothing left to take: a second pass changes nothing.
+        assert_eq!(without_details(Shown::Jpeg, &clean).unwrap(), clean);
+    }
+
+    #[test]
+    fn an_upright_photo_keeps_no_exif_at_all() {
+        let clean = without_details(Shown::Jpeg, &phone_jpeg(1).into()).unwrap();
+        assert!(!has(&clean, b"Exif"));
+    }
+
+    #[test]
+    fn a_png_loses_its_notes_and_keeps_its_color() {
+        let sent = png(&[
+            (b"gAMA", &[0, 0, 0xB1, 0x8F]),
+            (b"tEXt", b"Comment\0GPS 59.3293"),
+            (b"eXIf", &exif(1)),
+            (b"caBX", b"GPS in a box nobody here knows"),
+        ]);
+        let clean = without_details(Shown::Png, &sent.into()).unwrap();
+        assert!(!has(&clean, b"GPS"));
+        assert!(has(&clean, b"gAMA") && has(&clean, b"pixels"));
+        let plain = Bytes::from(png(&[]));
+        assert_eq!(without_details(Shown::Png, &plain).unwrap(), plain);
+    }
+
+    #[test]
+    fn a_webp_loses_its_notes() {
+        let chunk = |id: &[u8; 4], data: &[u8]| {
+            let mut out = id.to_vec();
+            out.extend((data.len() as u32).to_le_bytes());
+            out.extend(data);
+            if data.len() % 2 == 1 {
+                out.push(0);
+            }
+            out
+        };
+        let mut body = b"WEBP".to_vec();
+        // Flags: Exif and XMP. Canvas 4 x 2.
+        body.extend(chunk(b"VP8X", &[0x0C, 0, 0, 0, 3, 0, 0, 1, 0, 0]));
+        body.extend(chunk(b"VP8 ", b"\x50\x5a\x00\x9d\x01\x2a\x04\x00\x02\x00"));
+        body.extend(chunk(b"EXIF", &exif(1)));
+        body.extend(chunk(b"XMP ", b"GPS"));
+        let mut file = b"RIFF".to_vec();
+        file.extend((body.len() as u32).to_le_bytes());
+        file.extend(body);
+        assert_eq!(Shown::sniff(&file), Some(Shown::WebP));
+        let clean = without_details(Shown::WebP, &file.into()).unwrap();
+        assert!(!has(&clean, b"GPS") && has(&clean, b"VP8 "));
+    }
+
+    #[test]
+    fn a_broken_photo_is_left_alone() {
+        // Cut short, or nothing but a header: not ours to repair.
+        let whole = phone_jpeg(1);
+        for cut in [2, 4, 30, 150, whole.len() - 60] {
+            let _ = without_details(Shown::Jpeg, &Bytes::from(whole[..cut].to_vec()));
+        }
+        assert!(without_details(Shown::Jpeg, &Bytes::from_static(b"\xFF\xD8\xFF")).is_none());
+    }
+
+    #[test]
+    fn only_real_images_are_shown() {
+        assert_eq!(Shown::sniff(&phone_jpeg(1)), Some(Shown::Jpeg));
+        assert_eq!(Shown::sniff(&png(&[])), Some(Shown::Png));
+        assert_eq!(Shown::sniff(b"GIF89a\x01\0\x01\0\0\0\0"), Some(Shown::Gif));
+        for not in [
+            b"<svg xmlns='http://www.w3.org/2000/svg'><script/></svg>".as_slice(),
+            b"<!doctype html><script>alert(1)</script>",
+            b"%PDF-1.7 and so on",
+            b"",
+            b"x",
+        ] {
+            assert_eq!(Shown::sniff(not), None);
+        }
+    }
+
+    #[test]
+    fn a_name_shows_what_it_is() {
+        for (sent, kept) in [
+            ("photo.jpg", "photo.jpg"),
+            ("../../etc/passwd", "passwd"),
+            ("C:\\Users\\me\\plan.pdf", "plan.pdf"),
+            // A right-to-left override that would draw "exe" as "gpj".
+            ("harmless\u{202E}gpj.exe", "harmlessgpj.exe"),
+            ("a\u{200B}b\r\n.txt", "ab.txt"),
+            (
+                "r\u{e9}sum\u{e9} \u{1F600}.pdf",
+                "r\u{e9}sum\u{e9} \u{1F600}.pdf",
+            ),
+            ("  spaced\u{a0}out .txt ", "spaced out .txt"),
+            ("..", "file"),
+            ("", "file"),
+        ] {
+            assert_eq!(clean_name(sent, None), kept, "{sent:?}");
+        }
+        assert_eq!(clean_name("", Some(Shown::Jpeg)), "image.jpg");
+        let long = clean_name(&format!("{}.tar", "\u{e5}".repeat(300)), None);
+        assert!(long.len() <= NAME_MAX && long.ends_with(".tar"), "{long}");
+    }
+
+    #[test]
+    fn a_disposition_cannot_be_broken_out_of() {
+        assert_eq!(
+            disposition("a\"b; x=\u{e9}.txt", true),
+            "attachment; filename=\"a_b; x=_.txt\"; filename*=UTF-8''a%22b%3B%20x%3D%C3%A9.txt"
+        );
+        assert!(disposition("p.png", false).starts_with("inline; "));
+    }
+
+    #[test]
+    fn sizes_read_as_a_file_browser_says_them() {
+        for (n, said) in [
+            (1, "1 byte"),
+            (999, "999 bytes"),
+            (1000, "1 KB"),
+            (1234, "1.2 KB"),
+            (25_000_000, "25 MB"),
+            (999_999, "1 MB"),
+            (1_500_000_000, "1.5 GB"),
+        ] {
+            assert_eq!(human_size(n), said);
+        }
+    }
+}
