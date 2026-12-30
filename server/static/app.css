@@ -99,6 +99,16 @@
     --stripe-2: 13%;
     --menu-bg: #fff;
 
+    /* The composer: its paper, its outline (3:1 on both sides), and the soft
+       fill of the settings in it. */
+    --composer: #fff;
+    --composer-line: oklch(0.62 0.11 275);
+    --soft: oklch(0.915 0.045 275);
+    /* How far a menu takes a type's color toward ink, so names read on its tint. */
+    --ink-end: #000;
+    --ink-keep: 82%;
+    --time-ink: oklch(0.5 0.15 275);
+
     --field-bg: rgba(255, 255, 255, 0.72);
     --field-border: rgba(0, 0, 0, 0.1);
     --separator: rgba(0, 0, 0, 0.08);
@@ -174,6 +184,12 @@
         --stripe-1: 10%;
         --stripe-2: 20%;
         --menu-bg: oklch(0.36 0.045 275);
+        --composer: oklch(0.36 0.045 275);
+        --composer-line: oklch(0.62 0.09 275);
+        --soft: oklch(0.42 0.065 275);
+        --ink-end: #fff;
+        --ink-keep: 58%;
+        --time-ink: oklch(0.8 0.09 275);
 
         --field-bg: rgba(255, 255, 255, 0.06);
         --field-border: rgba(255, 255, 255, 0.12);
@@ -278,8 +294,6 @@ body {
     border: 0.5px solid var(--card-border);
     border-radius: var(--radius-window);
     box-shadow: var(--lift);
-    /* More room above the logo, balancing the reserved storage-pill slot below the
-       tagline so the top reads the same with or without the pill showing. */
     padding: clamp(34px, 6vw, 48px) clamp(22px, 5vw, 34px) clamp(22px, 5vw, 34px);
 }
 
@@ -530,8 +544,14 @@ textarea.form-control {
    natively, but only this can express "23 minutes"), so it stays open and the
    two script-driven controls go away. With JS it folds behind the readout,
    which app.js opens by adding `.open`. */
-html:not(.js) .ttl-readout,
-html:not(.js) .split-clear {
+html:not(.js) :is(.ttl-readout, .setting, .composer-clear) {
+    display: none;
+}
+
+/* With it, the composer's menus set the type and the time: the type's radios
+   are never needed, and the slider only when Specify asks for it. */
+html.js .type-picker,
+html.js #ttl-picker:not(.open) {
     display: none;
 }
 
@@ -778,127 +798,25 @@ html.js .custom-field:not(.open) {
 .t-secret { --dot: var(--c-secret); }
 .t-once { --dot: var(--c-once); }
 
-/* The Type picker's legend is visually hidden; below the segments sits one shared
-   <details> disclosure. Only the selected type's fragments (summary line, toggle
-   word, body) show — :has drives it, so it works without JavaScript — and the
-   open state carries across type switches. `revert` restores span/div display. */
-.type-picker .for-public,
-.type-picker .for-secret,
-.type-picker .for-once { display: none; }
-.type-picker:has(#type-public:checked) .for-public,
-.type-picker:has(#type-secret:checked) .for-secret,
-.type-picker:has(#type-once:checked) .for-once { display: revert; }
+/* What the chosen type means for the link, in the type's color. `:has` shows the
+   checked one, so it works without JavaScript; `revert` restores the span. */
+.type-say .for-public,
+.type-say .for-secret,
+.type-say .for-once { display: none; }
+#create-form:has(#type-public:checked) .for-public,
+#create-form:has(#type-secret:checked) .for-secret,
+#create-form:has(#type-once:checked) .for-once { display: revert; }
 
-/* The selected type tints the summary text and body accents (border, link).
-   The toggle word stays a fixed accent color regardless of type (it's a
-   control, not a status) — its own rule below overrides this inherited color. */
-.type-picker:has(#type-public:checked) .note { --tint: var(--c-public); color: var(--tint); }
-.type-picker:has(#type-secret:checked) .note { --tint: var(--c-secret); color: var(--tint); }
-.type-picker:has(#type-once:checked) .note { --tint: var(--c-once); color: var(--tint); }
-
-.note {
-    margin-top: 9px;
-}
-
-.note > summary {
-    list-style: none;
-    cursor: pointer;
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 14px;
-    padding-left: 8px;   /* same label indent as the legends, in from the segmented control */
-    font-size: 12px;
-    line-height: 1.4;
-}
-
-.note > summary::-webkit-details-marker {
-    display: none;
-}
-
-.note > summary:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--tint) 60%, transparent);
-    outline-offset: 3px;
-    border-radius: 6px;
-}
-
-.summary-txt {
-    flex: 1 1 auto;
-    min-width: 0;
-    /* The whole summary line runs bold: the type-tinted lead and the gray
-       .summary-sub tail separate by color, not weight. */
-    font-weight: 700;
-}
-
-/* "Security" with the chevron — the expand affordance. Fixed accent color
-   regardless of type, so it reads as a control rather than a status. */
-.summary-toggle {
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-weight: 600;
-    color: var(--accent-text);
-    white-space: nowrap;
-}
-
-.chev {
-    transition: transform 0.18s ease;
-}
-
-.note[open] .chev {
-    transform: rotate(180deg);
-}
-
-.details-body {
-    margin: 9px 0 2px;
-    padding: 10px 12px;
-    border-left: 2px solid var(--tint);
-    background: color-mix(in srgb, var(--tint) 8%, transparent);
-    border-radius: 0 8px 8px 0;
-    color: var(--text-secondary);
-    font-size: 12px;
-    line-height: 1.5;
-}
-
-/* Short bold phrases that read wrong when broken mid-line. */
-.details-body .nowrap {
-    white-space: nowrap;
-}
-
-/* An action line, not part of the sentence — block so it starts its own line
-   regardless of the platform's font metrics (Safari broke here already; Edge
-   pulled it up onto the prose line). */
-.details-body a {
-    display: block;
-    width: fit-content;
-    color: var(--tint);
-    text-decoration: underline;
-    text-underline-offset: 2px;
-    font-weight: 600;
-    white-space: nowrap;
-}
-
-/* Neutralize the centered `main p` default inside the note body. */
-.details-body p {
-    margin: 0 0 8px;
+main p.type-say {
+    margin-top: 11px;
     max-width: none;
-    text-align: left;
-    font-size: inherit;
-    line-height: inherit;
-    color: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    text-wrap: balance;
 }
-
-.details-body p:last-child {
-    margin-bottom: 0;
-}
-
-/* The gray-bold tail on each summary line ("Not secret!", "47-bit namespace.") —
-   quiet next to the type-tinted lead, but weighted so it still registers. */
-.summary-sub {
-    color: var(--text-secondary);
-    font-weight: 700;
-}
+.type-say .for-public { color: var(--c-public); }
+.type-say .for-secret { color: var(--c-secret); }
+.type-say .for-once { color: var(--c-once); }
 
 /* Keep each of the three type labels on a single line. */
 .type-picker .seg-label { white-space: nowrap; }
@@ -915,6 +833,215 @@ html.js .custom-field:not(.open) {
     color: var(--danger);
     /* The API reports every field's problem at once, newline-separated. */
     white-space: pre-line;
+}
+
+/* --- The composer: the field, its settings and its button in one bubble --- */
+.composer {
+    position: relative;
+    border: 1px solid var(--composer-line);
+    border-radius: 26px;
+    background: var(--composer);
+    transition: box-shadow 0.18s ease;
+}
+
+.composer:has(#content:focus) {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--composer-line) 28%, transparent);
+}
+
+/* The bubble wears the outline and the focus ring, so the field has none. */
+.composer .form-control,
+.composer .form-control:focus {
+    min-height: 84px;
+    padding: 15px 18px 12px;
+    align-content: start;
+    border: 0;
+    background: none;
+    box-shadow: none;
+}
+
+.composer .form-control:not(:placeholder-shown) {
+    padding-right: 48px;
+}
+
+.composer .hc-slot {
+    margin: 0 18px 12px;
+}
+
+/* A cross in the field's corner, there once there is something to clear. */
+.composer-clear {
+    position: absolute;
+    z-index: 3;
+    top: 12px;
+    right: 12px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: var(--text-secondary);
+    background: var(--soft);
+    cursor: pointer;
+}
+
+.composer:has(#content:placeholder-shown) .composer-clear {
+    display: none;
+}
+
+.composer-clear:hover {
+    color: var(--text);
+}
+
+.composer-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px 8px;
+}
+
+/* A setting: the word it is set to, which opens its menu. */
+.setting {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 36px;
+    padding: 0 10px 0 13px;
+    border: 0;
+    border-radius: 18px;
+    font: 600 13.5px/1 var(--font);
+    white-space: nowrap;
+    color: var(--text);
+    background: var(--soft);
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.setting:is(:hover, [aria-expanded="true"]) {
+    background: color-mix(in srgb, var(--composer-line) 38%, var(--composer));
+}
+
+.setting .chev { opacity: 0.6; }
+.setting[aria-expanded="true"] .chev { transform: rotate(180deg); }
+
+:is(.setting, .composer-clear):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.composer #submit {
+    margin-left: auto;
+    min-height: 40px;
+    gap: 0;
+    padding: 0 18px;
+    border-radius: 20px;
+    font-size: 14.5px;
+    white-space: nowrap;
+    background: #0068de;
+    box-shadow: 0 1px 2px rgba(10, 30, 90, 0.18), 0 6px 16px -9px rgba(0, 70, 190, 0.7);
+}
+
+.composer #submit:focus-visible {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.submit-link { display: none; }
+
+/* A phone's line holds the two settings and "Create Link", not a longer word. */
+@media (max-width: 420px) {
+    .composer-bar { gap: 5px; padding: 0 7px 7px; }
+    .setting { gap: 4px; padding: 0 8px 0 11px; font-size: 13px; }
+    .composer #submit { padding: 0 13px; font-size: 14px; }
+    .submit-kind { display: none; }
+    .submit-link { display: inline; }
+}
+
+/* A setting's menu: a mark, the name, and what it means, in the option's own
+   color. The highlight is the focus, wherever it came from (app.js wireMenu). */
+.setting-menu {
+    position: absolute;
+    z-index: 10;
+    display: grid;
+    width: max-content;
+    max-width: 100%;
+    padding: 6px;
+    border-radius: 24px;
+    outline: 0;
+    background: var(--menu-bg);
+    box-shadow: 0 0 0 0.5px var(--field-border), 0 14px 38px -8px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.1);
+    transform-origin: 40px -10px;
+    animation: menu-open 0.24s cubic-bezier(0.2, 1.1, 0.35, 1.05);
+}
+
+.setting-menu.up { transform-origin: 40px calc(100% + 10px); }
+
+.setting-menu.closing {
+    animation: menu-close 0.13s ease-in forwards;
+    pointer-events: none;
+}
+
+.setting-item {
+    --own: var(--composer-line);
+    --own-ink: var(--time-ink);
+    display: grid;
+    grid-template-columns: 20px auto 1fr 14px;
+    align-items: center;
+    column-gap: 10px;
+    min-height: 42px;
+    padding: 6px 14px 6px 12px;
+    border: 0;
+    border-radius: 18px;
+    font: 14px/19px var(--font);
+    text-align: left;
+    color: var(--text);
+    background: none;
+    cursor: pointer;
+}
+
+/* The type's color, taken far enough that its name reads on its own tint. */
+.setting-item.t-public { --own: var(--c-public); }
+.setting-item.t-secret { --own: var(--c-secret); }
+.setting-item.t-once { --own: var(--c-once); }
+.setting-item:not(.t-time) {
+    --own-ink: color-mix(in srgb, var(--own) var(--ink-keep), var(--ink-end));
+}
+
+.setting-mark {
+    display: grid;
+    place-items: center;
+    color: var(--own-ink);
+}
+
+.setting-mark svg { width: 17px; height: 17px; }
+.setting-name { min-width: 66px; font-weight: 600; white-space: nowrap; }
+.setting-item:not(.t-time) .setting-name { color: var(--own-ink); }
+.t-time .setting-name { min-width: 76px; }
+.setting-line { font-size: 13px; white-space: nowrap; color: var(--text-secondary); }
+.setting-tick { visibility: hidden; }
+.setting-tick svg { display: block; }
+.setting-item[aria-checked="true"] .setting-tick { visibility: visible; }
+
+.setting-item:focus {
+    outline: 0;
+    background: color-mix(in srgb, var(--own) 15%, var(--menu-bg));
+}
+
+.setting-item:focus .setting-line { color: var(--text); }
+
+/* From the keyboard the highlight also has an edge, which a tint alone lacks. */
+.setting-item:focus-visible {
+    outline: 2px solid var(--own);
+    outline-offset: -2px;
+}
+
+@media (max-width: 420px) {
+    .setting-item { column-gap: 8px; padding: 6px 10px; }
+    .setting-line { font-size: 12.5px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .setting-menu { animation: none; }
 }
 
 /* Hidden characters in the field (app.js setupFieldMarks): a transparent copy
@@ -1194,44 +1321,6 @@ html.js .custom-field:not(.open) {
     display: flex;
     width: 100%;
     margin-top: 18px;
-}
-
-/* Split action button: "Create Link" fused with a smaller "+ Copy" */
-.split-btn {
-    display: flex;
-    gap: 2px;
-    margin-top: 18px;
-}
-
-.split-btn .btn {
-    margin-top: 0;
-}
-
-.split-primary {
-    flex: 1;
-    border-radius: var(--radius-control) 0 0 var(--radius-control);
-}
-
-/* "Clear" sits where Copy was — caution color, since it discards the input. */
-.split-clear {
-    flex: none;
-    padding: 0 18px;
-    font-size: 14px;
-    font-weight: 600;
-    border-radius: 0 var(--radius-control) var(--radius-control) 0;
-    background: linear-gradient(180deg, #ff9f0a, #ff9500);
-    /* Dark ink like the amber Continue: white on this amber is 2.2:1. */
-    color: #241a05;
-}
-
-.split-clear:hover {
-    filter: brightness(1.05);
-}
-
-/* Clear ships hidden (dead without JS, app.js un-hides it); while it is, the
-   primary button is alone and gets its full rounding back. */
-.split-btn:has(.split-clear[hidden]) .split-primary {
-    border-radius: var(--radius-control);
 }
 
 /* Result panel — a semantic <output> holding the created/previewed link. */
@@ -3914,68 +4003,7 @@ html.js .pv-url .hp:hover {
     margin-bottom: 2px;
 }
 
-/* Split storage pill near the top, always shown. Two butted segments clipped to a
-   pill: left = status (links to the list), right = local-persistence toggle in its
-   own color, for a clean color cut between them. */
-.storage-pill {
-    display: flex;
-    width: fit-content;
-    max-width: 100%;
-    /* Both segments ship hidden and app.js reveals them, so without a reserved
-       height this box is 0px until the script runs and then jumps to 30px,
-       shoving the whole page down — a layout shift on every cold load. The
-       height is the taller segment: 6px padding + the 18px switch + 6px. */
-    min-height: 30px;
-    margin: 16px auto 0;
-    border-radius: 999px;
-    overflow: hidden;
-    font-size: 12.5px;
-}
-
-.storage-status {
-    display: flex;
-    align-items: center;
-    padding: 6px 13px;
-    font-weight: 500;
-    /* A step toward the text color: on its own wash the accent is 4.2:1. */
-    color: color-mix(in srgb, var(--accent-text) 84%, var(--text));
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-    text-decoration: none;
-    white-space: nowrap;
-    transition: background 0.15s ease;
-}
-
-.storage-status:hover {
-    background: color-mix(in srgb, var(--accent) 22%, transparent);
-    text-decoration: none;
-}
-
-/* HIG-style switch on the old purple (mockup C): a "Local History" label and a toggle
-   that shows state by color + knob position (green/right = on), not by words.
-   The purple is #7a4de5, not the mockup's #8b5cf6: white 12.5px on that was 4.23:1,
-   just under the 4.5:1 AA needs. This value comes from the 2026-07-15 audit, which
-   picked it to hold the hue — the two are indistinguishable side by side. */
-.storage-toggle {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-family: inherit;
-    font-size: 12.5px;
-    font-weight: 500;
-    padding: 6px 12px;
-    border: none;
-    color: #fff;
-    background: #7a4de5;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: filter 0.15s ease;
-}
-
-.storage-toggle:hover {
-    filter: brightness(1.07);
-}
-
-/* The switch track + sliding knob — white-translucent on the purple, green when on. */
+/* The switch track and its sliding knob. */
 .storage-switch {
     position: relative;
     flex: none;
@@ -3999,19 +4027,9 @@ html.js .pv-url .hp:hover {
     transition: transform 0.2s ease;
 }
 
-.storage-toggle.on .storage-switch {
-    background: var(--switch-on);
-}
-
-.storage-toggle.on .storage-switch::before {
-    transform: translateX(12px);
-}
-
-/* Caution line under the history head when saving was turned off with links still
-   present — it appears right where the switch was flipped. Indented like the head. */
-/* Turning Local History off while links exist: the consequence, shown at whichever
-   switch did it (app.js picks). Lines align to each other on the left instead of
-   inheriting the centered `main p` rag — the block still sits under its own switch. */
+/* Turning Local History off while links exist: the consequence, right where the
+   switch was flipped. Its lines align on the left like the head above, not with
+   the centered `main p` rag. */
 .storage-warning {
     margin: -4px 0 10px;
     padding: 0 8px;
@@ -4021,12 +4039,6 @@ html.js .pv-url .hp:hover {
     font-size: 12px;
     line-height: 1.4;
     color: var(--warn);
-}
-
-/* The top pill is centered, so its warning centers with it — the left-aligned lines
-   sit as a block under the toggle rather than drifting to the window edge. */
-.storage-warning.at-pill {
-    margin: 8px auto 0;
 }
 
 /* Created-link history: a line of controls on the sheet, then a bubble for each

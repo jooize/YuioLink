@@ -627,6 +627,21 @@ fn result_output(
     }
 }
 
+/// A setting in the composer's line: a word that opens a menu (app.js). `label` is
+/// for assistive tech, since on screen the value says what it is.
+fn setting_button(id: &str, label: &str, value: &str) -> Markup {
+    html! {
+        button.setting id=(id) type="button" aria-haspopup="menu" aria-expanded="false" {
+            span.visually-hidden { (label) }
+            span.setting-value { (value) }
+            svg.chev width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" {
+                path d="M2 3.5 L5 6.5 L8 3.5" fill="none" stroke="currentColor"
+                    stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" {}
+            }
+        }
+    }
+}
+
 /// The landing page. Works without JavaScript (the form posts to `POST /` and a
 /// result page comes back); `app.js` progressively enhances it with live type
 /// detection, keyboard shortcuts, an in-place result, and copy.
@@ -662,112 +677,64 @@ pub fn index_page(max_ttl_secs: i64) -> Markup {
             }
         }
 
-        // Split storage pill (top): left shows the status (and links to the list),
-        // right is the local-persistence toggle in its own color. app.js fills both.
-        // Both start hidden: they are blank colored pills until app.js fills
-        // them (renderHistory un-hides), so the no-JS page never shows them empty.
-        div.storage-pill {
-            a.storage-status #storage-status href="#history" hidden {}
-            button.storage-toggle #storage-toggle type="button" hidden {}
-        }
-        // Twin of the warning under the History heading: app.js shows whichever one
-        // sits at the switch the user actually flipped, so the consequence appears
-        // where the action happened rather than always at the bottom of the page.
-        p.storage-warning.at-pill #storage-warning-pill hidden {
-            "Local history is off — these links will be gone when you close this page."
-        }
         // The created link (latest), shown above the input. app.js fills it in place;
         // the no-JS path reloads to a result page.
         (result_output(None, html! {}, None, None, false))
 
         form #create-form method="post" action="/" {
             label.visually-hidden for="content" { "Link or text to share" }
-            // The wrapper holds the hidden-character marks app.js draws
-            // over the field.
-            div.hc-field #hc-field {
-                textarea #content.form-control name="content" rows="1"
-                    autocomplete="off" autocapitalize="off" spellcheck="false"
-                    placeholder="Link or text to share" autofocus {}
-            }
-
-            div.split-btn {
-                button #submit.btn.split-primary type="submit" { "Create Link" }
-                // Dead without JS, so CSS hides it there (html:not(.js)).
-                button #clear.btn.split-clear type="button" { "Clear" }
+            // One bubble to write in: the field, then a line with what kind of link
+            // it will be, how long it lasts, and the button that makes it.
+            div.composer {
+                // The wrapper holds the hidden-character marks app.js draws
+                // over the field.
+                div.hc-field #hc-field {
+                    textarea #content.form-control name="content" rows="1"
+                        autocomplete="off" autocapitalize="off" spellcheck="false"
+                        placeholder="Link or text to share" autofocus {}
+                }
+                // Shown by CSS once there is something to clear, and only with
+                // script, which it needs.
+                button.composer-clear #clear type="button" aria-label="Clear" title="Clear" {
+                    svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" {
+                        path d="M1.5 1.5 8.5 8.5M8.5 1.5 1.5 8.5" fill="none" stroke="currentColor"
+                            stroke-width="1.8" stroke-linecap="round" {}
+                    }
+                }
+                div.composer-bar {
+                    // Each opens a menu (app.js) that sets the real controls
+                    // under the composer. Without script those are shown instead.
+                    (setting_button("set-type", "Link type: ", "Public"))
+                    (setting_button("set-time", "Expires after: ", "A Week"))
+                    button #submit.btn type="submit" { "Create Link" }
+                }
             }
             // Why input that looks like an address will be a text link (app.js).
             p.form-note #form-note aria-live="polite" hidden {}
             p.form-error #form-error role="alert" hidden {}
 
+            // The type, as plain radios: all there is without script, and what the
+            // composer's menu sets with it (CSS hides them then).
             fieldset.picker.type-picker {
                 legend.visually-hidden { "Link Type" }
                 div.segmented {
                     input.seg-radio #type-public type="radio" name="link_type" value="public" checked;
-                    label.seg-label.dot.t-public for="type-public" { "Public" }
+                    label.seg-label for="type-public" { "Public" }
                     input.seg-radio #type-secret type="radio" name="link_type" value="secret";
-                    label.seg-label.dot.t-secret for="type-secret" { "Secret" }
+                    label.seg-label for="type-secret" { "Secret" }
                     input.seg-radio #type-once type="radio" name="link_type" value="once";
-                    label.seg-label.dot.t-once for="type-once" { "One-Time" }
-                }
-                // One shared native disclosure under the picker. Only the selected
-                // type's fragments show (CSS :has, so it works without JavaScript),
-                // and the open state carries across type switches. The toggle word
-                // is "Security" for all three types.
-                details.note {
-                    summary {
-                        span.summary-txt {
-                            span.for-public {
-                                "Convenient link with 1 to 3 words. "
-                                span.summary-sub { "Not secret!" }
-                            }
-                            span.for-secret {
-                                "Secret link with 4 words. "
-                                span.summary-sub { "47-bit namespace." }
-                            }
-                            span.for-once {
-                                "Single-use link with 4 words. "
-                                span.summary-sub { "47-bit namespace." }
-                            }
-                        }
-                        span.summary-toggle {
-                            "Security"
-                            svg.chev width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" {
-                                path d="M2 3.5 L5 6.5 L8 3.5" fill="none" stroke="currentColor"
-                                    stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" {}
-                            }
-                        }
-                    }
-                    div.details-body.for-public {
-                        "Public links are short words from a public wordlist, so anyone "
-                        "can list every possible link and view the "
-                        "data/contents/destination. "
-                        strong { "Ideal for convenience and easy sharing" }
-                        ", but not for anything secret. "
-                        a href="/wordlist.txt" { "Browse the wordlist →" }
-                    }
-                    div.details-body.for-secret {
-                        strong.nowrap { "The name is the secret" }
-                        ", and it is reachable only until the link expires. Our server "
-                        "knows the data/contents/destination, but deletes it at the "
-                        "point of expiry. "
-                        // Same wording as One-Time's link: both go to /help#types,
-                        // and a shared destination reads as one action, not two.
-                        // Public's link stays distinct — it goes somewhere else
-                        // (the wordlist), so it earns its own words.
-                        a href="/help#types" { "Learn more →" }
-                    }
-                    div.details-body.for-once {
-                        strong { "Deleted from our server when revealed" }
-                        ", and with the same security as a secret link. Recipient is "
-                        // Every link previews (docs/PREVIEW.md), but it only matters
-                        // here: the preview is what keeps an unfurler or prefetch bot
-                        // from burning the link before the recipient sees it.
-                        "shown a concealed preview with a button to reveal. "
-                        a href="/help#types" { "Learn more →" }
-                    }
+                    label.seg-label for="type-once" { "One-Time" }
                 }
             }
+            // What the chosen type means for the link, in its color. CSS shows the
+            // one that is checked, so it follows the choice without script too.
+            p.type-say aria-live="polite" {
+                span.for-public { "Short and easy to say, but anyone can find it." }
+                span.for-secret { "Four words, practically impossible to guess." }
+                span.for-once { "Unguessable, and deleted after one use." }
+            }
 
+            // Hidden with script until the time menu's Specify… asks for it.
             fieldset.picker #ttl-picker {
                 legend { "Expires after" }
                 // JS path (CSS shows these, app.js drives them): a big readout over a
@@ -4160,8 +4127,8 @@ pub fn help_page(base_url: &str) -> Markup {
         h3.help-h { "Everything expires" }
         p.help-p {
             "There are no permanent links here. Seven days is the longest life a link can "
-            "have, and it is also the starting position of the slider — drag it down to the "
-            "shortest span that still does the job. Expiry is deletion, not hiding: the row "
+            "have, and what a link gets unless you choose less — pick the shortest span that "
+            "still does the job. Expiry is deletion, not hiding: the row "
             "is erased, and the name goes back into the pool for someone else."
         }
 

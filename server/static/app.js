@@ -374,6 +374,21 @@
         icon(11, "0 0 14 14", [
             ["path", { fill: "currentColor", d: "M7.2 1c.5 2.6 3.8 4 3.8 7.6A4 4 0 0 1 3 8.6c0-2 1.2-3.3 2.2-4 0 1.4.5 2.5 1.5 3C6.4 5.4 6.8 3.2 7.2 1Z" }],
         ]);
+    // A globe: a Public link, which anyone can come upon.
+    const globeIcon = () =>
+        icon(16, "0 0 16 16", [
+            ["circle", { ...round, cx: "8", cy: "8", r: "6.2", "stroke-width": "1.5" }],
+            ["path", { ...round, d: "M1.9 8h12.2M8 1.8c1.8 1.7 2.7 3.8 2.7 6.2S9.8 12.5 8 14.2C6.2 12.5 5.3 10.4 5.3 8S6.2 3.5 8 1.8Z", "stroke-width": "1.5" }],
+        ]);
+    // A ring, filled as far as `part` of one: how long a link lasts.
+    const ringIcon = (part) =>
+        icon(16, "0 0 16 16", [
+            ["circle", { ...round, cx: "8", cy: "8", r: "6.2", "stroke-width": "2", opacity: "0.25" }],
+            ...(part ? [["circle", { ...round, cx: "8", cy: "8", r: "6.2", "stroke-width": "2", pathLength: "1", "stroke-dasharray": `${part} 1`, transform: "rotate(-90 8 8)" }]] : []),
+        ]);
+    // A bare check: what is set, in a menu.
+    const tickIcon = () =>
+        icon(14, "0 0 14 14", [["path", { ...round, d: "M2.5 7.5 5.5 10.5 11.5 3.5", "stroke-width": "2" }]]);
     // --- clipboard ---
     const flashCopied = (button) => {
         if (!button) return;
@@ -790,9 +805,6 @@
     let currentResultUrl = null;
     // Set when the user turns persistence off while links exist, to show the warning.
     let warnArmed = false;
-    // Which of the two switches did it ("pill" | "history") — the warning appears at
-    // that one, so the consequence lands where the user just clicked.
-    let warnAt = null;
 
     const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
     const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* full or blocked */ } };
@@ -1590,46 +1602,13 @@
         // "cleared" certificates are bookkeeping for the cross-tab merge — never shown.
         const shown = memHistory.filter((it) => it.tombstone !== "cleared");
         const n = shown.length;
-        const linkCount = shown.filter((it) => !it.tombstone).length; // tombstones are not links
-
-        // Split pill: left = status (and a link to the list), right = persistence toggle.
-        // Both ship hidden (blank pills without JS); un-hide once filled.
-        const status = document.getElementById("storage-status");
-        if (status) {
-            status.textContent = linkCount > 0 ? `History · ${linkCount} ${linkCount === 1 ? "Link" : "Links"} ›` : "No Links Yet";
-            status.dataset.has = n > 0 ? "1" : "";
-            status.hidden = false;
-        }
-        const toggle = document.getElementById("storage-toggle");
-        if (toggle) {
-            // HIG switch: the label names what it controls ("Local History"); the switch
-            // shows on/off by color + knob position, not by words. role/aria for a11y.
-            if (!toggle.querySelector(".storage-switch")) {
-                const label = document.createElement("span");
-                label.className = "storage-toggle-label";
-                label.textContent = "Local History";
-                const sw = document.createElement("span");
-                sw.className = "storage-switch";
-                sw.setAttribute("aria-hidden", "true");
-                toggle.replaceChildren(label, sw);
-                toggle.setAttribute("role", "switch");
-            }
-            toggle.classList.toggle("on", persistEnabled);
-            toggle.setAttribute("aria-checked", persistEnabled ? "true" : "false");
-            toggle.hidden = false;
-        }
-        // Only the warning belonging to the switch that was flipped is shown; the other
-        // stays hidden, so the message never appears in two places at once.
-        const warned = warnArmed && !persistEnabled && n > 0;
-        const warnPill = document.getElementById("storage-warning-pill");
-        if (warnPill) warnPill.hidden = !(warned && warnAt === "pill");
-        const warnHistory = document.getElementById("storage-warning-history");
-        if (warnHistory) warnHistory.hidden = !(warned && warnAt === "history");
+        const warning = document.getElementById("storage-warning-history");
+        if (warning) warning.hidden = !(warnArmed && !persistEnabled && n > 0);
 
         const listEl = document.getElementById("history-list");
         if (!listEl) return;
-        // The save-on-this-device switch beside the heading mirrors the top toggle:
-        // state shown by the switch itself, so the title never grows a suffix.
+        // The save-on-this-device switch beside the heading: a HIG switch, which
+        // shows its state by color and knob, so the title never grows a suffix.
         const hp = document.getElementById("history-persist");
         if (hp) {
             if (!hp.querySelector(".storage-switch")) {
@@ -1774,18 +1753,42 @@
         syncClearMenu();
     };
 
-    // --- a row's dots: everything but Copy Link, in words ---
-    // One menu is open at a time. It lives in the row's bubble, so it scrolls with
-    // it, and redrawing the list takes it away.
-    let openedMenu = null; // { menu, dots }
+    // --- menus: a row's dots, and the composer's settings ---
+    // One menu is open at a time. It lives in the bubble it belongs to, so it
+    // scrolls with it.
+    let openedMenu = null; // { menu, opener }
     const closeMenu = (refocus = false) => {
         if (!openedMenu) return;
-        const { menu, dots } = openedMenu;
+        const { menu, opener } = openedMenu;
         openedMenu = null;
-        dots.setAttribute("aria-expanded", "false");
-        if (refocus) dots.focus({ preventScroll: true });
+        opener.setAttribute("aria-expanded", "false");
+        if (refocus) opener.focus({ preventScroll: true });
         menu.classList.add("closing");
         setTimeout(() => menu.remove(), 140); // app.css menu-close, 0.13s
+    };
+    // One highlight, which is the focus: the mouse and the arrow keys move the same
+    // one, and it leaves with the mouse. The keys start from `current`, the item
+    // that is set, when nothing is highlighted yet.
+    const wireMenu = (menu, items, current = -1) => {
+        menu.addEventListener("pointermove", (event) => {
+            const item = items.find((i) => i.contains(event.target));
+            if (event.pointerType === "mouse" && item && item !== document.activeElement) item.focus({ preventScroll: true });
+        });
+        menu.addEventListener("pointerleave", (event) => {
+            if (event.pointerType === "mouse" && openedMenu?.menu === menu) menu.focus({ preventScroll: true });
+        });
+        menu.addEventListener("keydown", (event) => {
+            const focused = items.indexOf(document.activeElement);
+            const at = focused >= 0 ? focused : current;
+            if (event.key === "ArrowDown") items[(at + 1) % items.length].focus();
+            else if (event.key === "ArrowUp") items.at(at > 0 ? at - 1 : -1).focus();
+            else if (event.key === "Home") items[0].focus();
+            else if (event.key === "End") items.at(-1).focus();
+            else if (event.key === "Escape" || event.key === "Tab") closeMenu(true);
+            else return;
+            event.preventDefault();
+            event.stopPropagation();
+        });
     };
     const menuItem = (tag, text, onClick) => {
         const item = document.createElement(tag);
@@ -1796,6 +1799,8 @@
         item.addEventListener("click", onClick);
         return item;
     };
+    // A row's dots: everything but Copy Link, in words. Redrawing the list takes
+    // the menu away.
     const openMenu = (li, it, dots) => {
         closeMenu();
         const menu = document.createElement("div");
@@ -1829,25 +1834,10 @@
         remove.classList.add("remove");
         menu.append(show, document.createElement("hr"), remove);
 
-        const items = [...menu.querySelectorAll("[role=menuitem]")];
-        menu.addEventListener("pointermove", (event) => {
-            const item = event.target.closest("[role=menuitem]");
-            if (item && item !== document.activeElement) item.focus({ preventScroll: true });
-        });
-        menu.addEventListener("keydown", (event) => {
-            const at = items.indexOf(document.activeElement);
-            if (event.key === "ArrowDown") items[(at + 1) % items.length].focus();
-            else if (event.key === "ArrowUp") items.at(at > 0 ? at - 1 : -1).focus();
-            else if (event.key === "Home") items[0].focus();
-            else if (event.key === "End") items.at(-1).focus();
-            else if (event.key === "Escape" || event.key === "Tab") closeMenu(true);
-            else return;
-            event.preventDefault();
-            event.stopPropagation();
-        });
+        wireMenu(menu, [...menu.querySelectorAll("[role=menuitem]")]);
         dots.closest(".history-well").append(menu);
         dots.setAttribute("aria-expanded", "true");
-        openedMenu = { menu, dots };
+        openedMenu = { menu, opener: dots };
         // Toward the room there is. The offset sizes ignore the opening motion.
         const at = dots.getBoundingClientRect();
         const width = document.documentElement.clientWidth;
@@ -1864,13 +1854,13 @@
         dots.setAttribute("aria-haspopup", "menu");
         dots.setAttribute("aria-expanded", "false");
         dots.addEventListener("click", () => {
-            if (openedMenu?.dots === dots) closeMenu(true);
+            if (openedMenu?.opener === dots) closeMenu(true);
             else openMenu(li, it, dots);
         });
         return dots;
     };
     document.addEventListener("click", (event) => {
-        if (openedMenu && !event.target.closest(".history-menu, .history-dots")) closeMenu();
+        if (openedMenu && !event.target.closest("[role=menu], [aria-haspopup=menu]")) closeMenu();
     });
 
     // --- the window's right edge: drag it to widen the front page ---
@@ -2833,6 +2823,7 @@
             ttlCustomField?.classList.toggle("over", over);
             if (ttlHint) ttlHint.textContent = over ? `Longest is ${fmtTtl(MAX_TTL)}.` : ttlHintDefault;
             ttlCustomValue.setCustomValidity(over && !bad ? `Links can last at most ${fmtTtl(MAX_TTL)}.` : "");
+            paintSettings();
         };
         // The exact field's ceiling depends on the chosen unit (7 days = 168 hours
         // = 10080 minutes), so keep its `max` in step with the unit. requestSubmit()
@@ -2874,6 +2865,126 @@
             for (const r of document.querySelectorAll('input[name="ttl_unit"]'))
                 r.addEventListener("change", () => { syncCustomMax(); updateTtlReadout(); });
             updateTtlReadout();
+            setupSettings();
+        };
+
+        // --- the composer's settings: the type and the time, each a menu ---
+        // The radios, the slider and the exact field stay the real controls; the
+        // menus set them, and the buttons say what they hold.
+        const LINK_TYPES = [
+            ["public", "Public", "Easy to say, easy to find", globeIcon],
+            ["secret", "Secret", "Four words, hard to guess", lockIcon],
+            ["once", "One-Time", "Deleted after one use", flameIcon],
+        ];
+        // Each a stop of the slider, with how full its ring is drawn: a feel for
+        // the span, not to scale.
+        const LINK_TIMES = [
+            [900, "15 Minutes", 0.1],
+            [3600, "An Hour", 0.3],
+            [86400, "One Day", 0.62],
+            [604800, "A Week", 1],
+        ];
+        const ttlPicker = document.getElementById("ttl-picker");
+        const typeButton = document.getElementById("set-type");
+        const timeButton = document.getElementById("set-time");
+        // The time in force when it is one of the menu's, unless Specify is open.
+        const namedTime = () => (ttlPicker.classList.contains("open") ? undefined : LINK_TIMES.find(([secs]) => secs === ttlSeconds()));
+        const paintSettings = () => {
+            if (!typeButton || !timeButton) return;
+            typeButton.querySelector(".setting-value").textContent = LINK_TYPES.find(([v]) => v === linkType())[1];
+            timeButton.querySelector(".setting-value").textContent = namedTime()?.[1]
+                ?? ttlReadout.querySelector(".ttl-dur").textContent.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+        };
+        // When a link made now would be gone.
+        const untilLabel = (secs) => {
+            const t = new Date(Date.now() + secs * 1000);
+            if (secs > 6 * 86400) return `until ${t.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+            const hm = `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`;
+            const today = t.toDateString() === new Date().toDateString();
+            return today ? `until ${hm}` : `until ${t.toLocaleDateString("en-US", { weekday: "short" })} ${hm}`;
+        };
+        const settingItem = (cls, mark, name, line, checked, onPick) => {
+            const part = (c, ...kids) => {
+                const span = document.createElement("span");
+                span.className = c;
+                span.append(...kids);
+                return span;
+            };
+            const item = menuItem("button", "", onPick);
+            item.className = `setting-item ${cls}`;
+            item.setAttribute("role", "menuitemradio");
+            item.setAttribute("aria-checked", String(checked));
+            // The spaces are for assistive tech, which reads the parts as one name.
+            item.append(part("setting-mark", mark), part("setting-name", name), " ", part("setting-line", line), part("setting-tick", tickIcon()));
+            return item;
+        };
+        const typeItems = () => LINK_TYPES.map(([value, name, line, mark]) =>
+            settingItem(`t-${value}`, mark(), name, line, value === linkType(), () => {
+                document.getElementById(`type-${value}`).checked = true;
+                paintSettings();
+                closeMenu(true);
+            }));
+        const timeItems = () => {
+            const set = namedTime();
+            const items = LINK_TIMES.map((time) => {
+                const [secs, name, part] = time;
+                return settingItem("t-time", ringIcon(part), name, untilLabel(secs), time === set, () => {
+                    ttlPicker.classList.remove("open");
+                    ttlCustomValue.value = "";
+                    ttlSlider.value = String(TTL_STOPS.indexOf(secs));
+                    updateTtlReadout();
+                    closeMenu(true);
+                });
+            });
+            // Anything else: the slider, and the field for an exact time.
+            const other = settingItem("t-time", ringIcon(0), "Specify\u2026", "", !set, () => {
+                closeMenu();
+                ttlPicker.classList.add("open");
+                ttlCustomField.classList.add("open");
+                paintSettings();
+                ttlCustomValue.focus();
+            });
+            return [...items, other];
+        };
+        const openSetting = (opener, label, items, byKey) => {
+            closeMenu();
+            const menu = document.createElement("div");
+            menu.className = "setting-menu";
+            menu.tabIndex = -1;
+            menu.setAttribute("role", "menu");
+            menu.setAttribute("aria-label", label);
+            menu.append(...items);
+            const current = items.findIndex((i) => i.getAttribute("aria-checked") === "true");
+            wireMenu(menu, items, current);
+            const composer = opener.closest(".composer");
+            composer.append(menu);
+            opener.setAttribute("aria-expanded", "true");
+            openedMenu = { menu, opener };
+            // Under its button, kept inside the composer; above it where the window
+            // has no room below. The offset sizes ignore the opening motion.
+            const box = opener.getBoundingClientRect();
+            const up = box.bottom + menu.offsetHeight + 16 > innerHeight && box.top > menu.offsetHeight + 16;
+            menu.classList.toggle("up", up);
+            menu.style.left = `${Math.max(0, Math.min(opener.offsetLeft - 7, composer.clientWidth - menu.offsetWidth))}px`;
+            menu.style.top = `${up ? opener.offsetTop - menu.offsetHeight - 7 : opener.offsetTop + opener.offsetHeight + 7}px`;
+            // Opened with the mouse, only the check says what is set. Opened with a
+            // key, the highlight starts there.
+            (byKey ? items[Math.max(0, current)] : menu).focus({ preventScroll: true });
+        };
+        const setupSettings = () => {
+            if (!typeButton || !timeButton) return;
+            for (const [button, label, items] of [[typeButton, "Link Type", typeItems], [timeButton, "Expires After", timeItems]]) {
+                button.addEventListener("click", (event) => {
+                    if (openedMenu?.opener === button) closeMenu(true);
+                    else openSetting(button, label, items(), event.detail === 0);
+                });
+                button.addEventListener("keydown", (event) => {
+                    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+                    event.preventDefault();
+                    openSetting(button, label, items(), true);
+                });
+            }
+            paintSettings();
         };
 
         // Whole-form errors (a failed request, a server rejection) shown on the page
@@ -2923,7 +3034,17 @@
         const updateSubmitLabel = () => {
             const empty = content.value.trim() === "";
             const kind = altHeld ? "text" : detectKind(content.value);
-            submitBtn.textContent = empty ? "Create Link" : `Create ${kindLabel(kind)} Link`;
+            submitBtn.textContent = "Create Link";
+            // Where the composer's line has room, it names the kind instead (app.css).
+            if (!empty) {
+                const word = (cls, text) => {
+                    const span = document.createElement("span");
+                    span.className = cls;
+                    span.textContent = text;
+                    return span;
+                };
+                submitBtn.replaceChildren("Create\u00a0", word("submit-kind", kindLabel(kind)), word("submit-link", "Link"));
+            }
             // Input that tries to be an address but cannot be one becomes Text;
             // say so before it is sent, so a typo is caught rather than shared.
             const t = content.value.trim();
@@ -3021,7 +3142,6 @@
             const kind = forceText ? "text" : detectKind(raw);
             const payload = kind === "redirect" ? normalizeTarget(raw.trim()) : raw;
 
-            const restore = submitBtn.textContent;
             submitBtn.disabled = true;
             // Only show "Creating…" if the request runs long enough to notice; a fast
             // create would otherwise flash the label pointlessly.
@@ -3083,7 +3203,7 @@
             } finally {
                 clearTimeout(creatingLabel);
                 submitBtn.disabled = false;
-                submitBtn.textContent = restore;
+                updateSubmitLabel();
             }
         };
 
@@ -3108,29 +3228,11 @@
         setupResultCopy(linkEl);
         enableQuietCopy(panel, linkEl);
 
-        // Split pill: left status jumps to the list (without leaving #history in the
-        // address bar); right toggle flips local persistence.
-        const status = document.getElementById("storage-status");
-        status?.addEventListener("click", (event) => {
-            event.preventDefault();
-            if (!status.dataset.has) return;
-            const section = document.getElementById("history");
-            if (!section) return;
-            setHistoryOpen(true); // expand (and persist the openness if Local History is on)
-            section.scrollIntoView({ behavior: "smooth", block: "start" });
-            history.replaceState(null, "", location.pathname + location.search);
-        });
-        // The top toggle and the switch beside the History heading are the same
-        // control in two places; both flip the localStorage opt-in.
-        const flipPersist = (where) => {
-            const turningOff = persistEnabled;
+        document.getElementById("history-persist")?.addEventListener("click", () => {
+            warnArmed = persistEnabled; // warn only when saving is switched off
             setPersist(!persistEnabled);
-            warnArmed = turningOff; // only warn when actively switching saving off
-            warnAt = turningOff ? where : null;
             renderHistory();
-        };
-        document.getElementById("storage-toggle")?.addEventListener("click", () => flipPersist("pill"));
-        document.getElementById("history-persist")?.addEventListener("click", () => flipPersist("history"));
+        });
 
         document.getElementById("history-hide")?.addEventListener("click", hideAllOrShowPublic);
         setupWindowGrip();
