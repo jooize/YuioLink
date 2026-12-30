@@ -42,6 +42,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::io::ReaderStream;
 
+use crate::details::{self, Field, orientation};
 use crate::holds::Holds;
 use crate::{db, heif};
 
@@ -279,6 +280,9 @@ pub struct Received {
     pub not_shown: Option<NotShown>,
     pub caption: Option<String>,
     pub location: Option<Location>,
+    pub keywords: Option<String>,
+    /// Whether some of what a camera wrote was chosen to come along, and did.
+    pub chosen: bool,
     /// For a file kept as it was sent: what is in it, where that is known.
     pub holds: Option<Holds>,
     pub state: Fidelity,
@@ -536,6 +540,8 @@ impl Receiving {
             original,
             caption,
             location,
+            keywords,
+            keep,
         } = said;
         let sum = self.sum;
         let size = self.size;
@@ -561,9 +567,15 @@ impl Receiving {
             let head = read_head(from)?;
             let sniffed = Image::sniff(&head);
             let image = sniffed.filter(|_| size <= IMAGE_MAX);
+            // What comes along, by its sender's choice.
+            let mut chosen = Vec::new();
             let clean = match image {
                 Some(kind) => {
                     let sent = Bytes::from(std::fs::read(from)?);
+                    if !original && !keep.is_empty() {
+                        let noted = exif_of(kind, &sent);
+                        chosen = noted.map_or_else(Vec::new, |e| details::pick(&e, &keep));
+                    }
                     without_details(kind, &sent).map(|clean| (kind, clean != sent, clean))
                 }
                 None => None,
@@ -589,6 +601,13 @@ impl Receiving {
                 (None, Some((kind, view))) if !original => (Some((kind, true, view)), None, true),
                 (clean, view) => (clean, view, false),
             };
+            let some_chosen = !chosen.is_empty();
+            chosen.extend(
+                location
+                    .filter(|_| !original)
+                    .iter()
+                    .flat_map(|l| l.fields()),
+            );
             let mut received = Received {
                 name: String::new(),
                 cleaned: None,
@@ -605,6 +624,8 @@ impl Receiving {
                 },
                 caption,
                 location,
+                keywords,
+                chosen: false,
                 holds: None,
                 state: Fidelity::Original,
                 sha256: hex(&sum.finalize()),
@@ -624,12 +645,11 @@ impl Receiving {
                     received.copy = Some((kind, clean.len() as u64));
                 }
                 Some((kind, changed, clean)) => {
-                    let located = location.and_then(|l| with_location(kind, &clean, l));
-                    let clean = match &located {
-                        Some(located) => located.clone(),
-                        None => clean,
-                    };
-                    if changed || located.is_some() {
+                    let told = with_details(kind, &clean, &chosen);
+                    received.chosen = some_chosen && told.is_some();
+                    let changed_back = told.is_some();
+                    let clean = told.unwrap_or(clean);
+                    if changed || changed_back {
                         std::fs::write(from, &clean)?;
                         received.sha256 = hex(&Sha256::digest(&clean));
                         received.state = Fidelity::Cleaned;
@@ -659,11 +679,10 @@ impl Receiving {
                 }
             }
             if let Some((kind, view)) = view {
-                // It says where, too, when the photo does so by its sender's choice.
-                let located = location
-                    .filter(|_| !original)
-                    .and_then(|l| with_location(kind, &view, l));
-                let view = located.unwrap_or(view);
+                // It says what the sender chose too, and a HEIC cannot.
+                let told = with_details(kind, &view, &chosen);
+                received.chosen |= some_chosen && told.is_some();
+                let view = told.unwrap_or(view);
                 let beside = Which::View.of(&path);
                 received.on_disk.push(OnDisk(Some(beside.clone())));
                 write_new(&beside, &view)?;
@@ -962,42 +981,25 @@ fn clean_gif(bytes: &Bytes) -> Option<Bytes> {
     }
 }
 
-/// Which way up the picture is, 2 to 8, from its Exif block's first directory.
-/// `None` for upright, which needs no saying.
-fn orientation(exif: &[u8]) -> Option<u16> {
-    let little = match exif.get(..4)? {
-        b"II*\0" => true,
-        b"MM\0*" => false,
-        _ => return None,
-    };
-    let u16_at = |at: usize| -> Option<u16> {
-        let b = exif.get(at..at.checked_add(2)?)?.try_into().ok()?;
-        Some(if little {
-            u16::from_le_bytes(b)
-        } else {
-            u16::from_be_bytes(b)
-        })
-    };
-    let b = exif.get(4..8)?.try_into().ok()?;
-    let start = if little {
-        u32::from_le_bytes(b)
-    } else {
-        u32::from_be_bytes(b)
-    } as usize;
-    (0..usize::from(u16_at(start)?)).find_map(|n| {
-        let entry = start.checked_add(2 + n * 12)?;
-        (u16_at(entry)? == 0x0112)
-            .then(|| u16_at(entry + 8))
-            .flatten()
-            .filter(|turn| (2..=8).contains(turn))
-    })
+/// What a camera wrote into an image, where it is an Exif block.
+fn exif_of(kind: Image, sent: &Bytes) -> Option<Bytes> {
+    match kind {
+        Image::Jpeg => Jpeg::from_bytes(sent.clone()).ok()?.exif(),
+        Image::Png => Png::from_bytes(sent.clone()).ok()?.exif(),
+        Image::WebP => WebP::from_bytes(sent.clone()).ok()?.exif(),
+        Image::Heic | Image::Avif => heif::exif(sent).map(Bytes::from),
+        Image::Gif => None,
+    }
 }
 
-/// A cleaned image with the place its sender chose to share written back, alone,
-/// so that it is still there once the image is saved. `None` for a format this
-/// does not write; then only the link's page says it.
-fn with_location(kind: Image, clean: &Bytes, location: Location) -> Option<Bytes> {
-    let exif = |old: Option<Bytes>| Some(location.exif(old.and_then(|e| orientation(&e))));
+/// A cleaned image with the details its sender chose to share written back,
+/// alone, so that they are still there once the image is saved. `None` when there
+/// are none, or for a format this does not write.
+fn with_details(kind: Image, clean: &Bytes, fields: &[Field]) -> Option<Bytes> {
+    if fields.is_empty() {
+        return None;
+    }
+    let exif = |old: Option<Bytes>| Some(details::write(old.and_then(|e| orientation(&e)), fields));
     match kind {
         Image::Jpeg => {
             let mut jpeg = Jpeg::from_bytes(clean.clone()).ok()?;
@@ -1018,8 +1020,8 @@ fn with_location(kind: Image, clean: &Bytes, location: Location) -> Option<Bytes
     }
 }
 
-/// Whether [`with_location`] can write a place into this kind.
-pub fn takes_location(kind: Image) -> bool {
+/// Whether [`with_details`] can write into this kind.
+pub fn takes_details(kind: Image) -> bool {
     matches!(kind, Image::Jpeg | Image::Png | Image::WebP)
 }
 
@@ -1053,6 +1055,10 @@ pub struct Said {
     pub original: bool,
     pub caption: Option<String>,
     pub location: Option<Location>,
+    /// Words a photo is filed under, one to a line, for its page.
+    pub keywords: Option<String>,
+    /// What a camera wrote that may come along ([`details::parse`]).
+    pub keep: Vec<usize>,
 }
 
 /// A place on Earth in degrees, north and east positive.
@@ -1093,56 +1099,25 @@ impl Location {
         format!("https://www.openstreetmap.org/?mlat={n:.5}&mlon={e:.5}#map=15/{n:.5}/{e:.5}")
     }
 
-    /// An Exif block with this place and which way up the picture is, and nothing
-    /// else.
-    fn exif(self, turn: Option<u16>) -> Bytes {
-        /// One entry of a directory: its tag, type and count, then its value or
-        /// where that is.
-        fn entry(out: &mut Vec<u8>, tag: u16, kind: u16, count: u32, value: [u8; 4]) {
-            out.extend(tag.to_be_bytes());
-            out.extend(kind.to_be_bytes());
-            out.extend(count.to_be_bytes());
-            out.extend(value);
-        }
-        const BYTE: u16 = 1;
-        const ASCII: u16 = 2;
-        const SHORT: u16 = 3;
-        const LONG: u16 = 4;
-        const RATIONAL: u16 = 5;
-        let mut out = b"MM\0*\0\0\0\x08".to_vec();
-        let entries = 1 + u16::from(turn.is_some());
-        out.extend(entries.to_be_bytes());
-        if let Some(turn) = turn {
-            let [a, b] = turn.to_be_bytes();
-            entry(&mut out, 0x0112, SHORT, 1, [a, b, 0, 0]);
-        }
-        // Past this entry and the end of the directory.
-        let gps = out.len() as u32 + 12 + 4;
-        entry(&mut out, 0x8825, LONG, 1, gps.to_be_bytes());
-        out.extend([0; 4]);
-        // The place has five entries, and its two angles after them.
-        let angles = gps + 2 + 5 * 12 + 4;
-        let side = |n: f64, plus: u8, minus: u8| [if n < 0.0 { minus } else { plus }, 0, 0, 0];
-        out.extend(5u16.to_be_bytes());
-        entry(&mut out, 0, BYTE, 4, [2, 3, 0, 0]);
-        entry(&mut out, 1, ASCII, 2, side(self.north, b'N', b'S'));
-        entry(&mut out, 2, RATIONAL, 3, angles.to_be_bytes());
-        entry(&mut out, 3, ASCII, 2, side(self.east, b'E', b'W'));
-        entry(&mut out, 4, RATIONAL, 3, (angles + 24).to_be_bytes());
-        out.extend([0; 4]);
-        for angle in [self.north, self.east] {
+    /// The place as a photo's GPS directory says it.
+    fn fields(self) -> Vec<Field> {
+        let side = |n: f64, plus, minus| if n < 0.0 { minus } else { plus };
+        let angle = |n: f64| {
             // Degrees, minutes, and thousandths of a second: about 3 cm.
-            let all = (angle.abs() * 3_600_000.0).round() as u32;
-            for (n, of) in [
+            let all = (n.abs() * 3_600_000.0).round() as u32;
+            [
                 (all / 3_600_000, 1),
                 (all / 60_000 % 60, 1),
-                (all % 60_000, 1000u32),
-            ] {
-                out.extend(n.to_be_bytes());
-                out.extend(of.to_be_bytes());
-            }
-        }
-        out.into()
+                (all % 60_000, 1000),
+            ]
+        };
+        vec![
+            Field::gps_bytes(0, &[2, 3, 0, 0]),
+            Field::gps_text(1, side(self.north, "N", "S")),
+            Field::gps_rationals(2, &angle(self.north)),
+            Field::gps_text(3, side(self.east, "E", "W")),
+            Field::gps_rationals(4, &angle(self.east)),
+        ]
     }
 }
 
@@ -1166,6 +1141,31 @@ pub fn clean_caption(sent: &str) -> Result<Option<String>, ()> {
         return Err(());
     }
     Ok((!plain.is_empty()).then(|| plain.to_owned()))
+}
+
+/// Most keywords taken, and the longest, in characters.
+const KEYWORDS_MAX: usize = 50;
+const KEYWORD_MAX: usize = 64;
+
+/// Keywords as they are kept: one to a line, plain, none twice. `Err` when there
+/// are too many or one is too long.
+pub fn clean_keywords(sent: &str) -> Result<Option<String>, ()> {
+    let mut kept: Vec<String> = Vec::new();
+    for word in sent.lines() {
+        let Some(word) = clean_caption(word)? else {
+            continue;
+        };
+        if word.chars().count() > KEYWORD_MAX {
+            return Err(());
+        }
+        if !kept.contains(&word) {
+            kept.push(word);
+        }
+    }
+    if kept.len() > KEYWORDS_MAX {
+        return Err(());
+    }
+    Ok((!kept.is_empty()).then(|| kept.join("\n")))
 }
 
 // --------------------------------------------------------------------------
@@ -1420,7 +1420,7 @@ pub mod tests {
             .collect();
         for turn in [1, 6] {
             let clean = without_details(Image::Jpeg, &phone_jpeg(turn).into()).unwrap();
-            let sent = with_location(Image::Jpeg, &clean, place).unwrap();
+            let sent = with_details(Image::Jpeg, &clean, &place.fields()).unwrap();
             let exif = Jpeg::from_bytes(sent.clone()).unwrap().exif().unwrap();
             assert!(exif.ends_with(&angles));
             assert_eq!(orientation(&exif), (turn > 1).then_some(turn));
@@ -1428,7 +1428,7 @@ pub mod tests {
             assert!(!has(&sent, b"GPS"));
             assert_eq!(without_details(Image::Jpeg, &sent).unwrap(), clean);
         }
-        let sent = with_location(Image::Png, &Bytes::from(png(&[])), place).unwrap();
+        let sent = with_details(Image::Png, &Bytes::from(png(&[])), &place.fields()).unwrap();
         assert!(
             Png::from_bytes(sent)
                 .unwrap()
@@ -1436,7 +1436,7 @@ pub mod tests {
                 .unwrap()
                 .ends_with(&angles)
         );
-        assert!(with_location(Image::Gif, &gif().into(), place).is_none());
+        assert!(with_details(Image::Gif, &gif().into(), &place.fields()).is_none());
     }
 
     #[test]

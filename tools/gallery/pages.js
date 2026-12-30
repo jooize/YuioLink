@@ -35,7 +35,7 @@ const attach = (name, content) => async (on) => {
     await on.shown(".attached-name");
 };
 const attachHeic = attach("Lake.heic", sample("photo.heic"));
-const attachPhoto = then(attach("Lake.png", sample("photo.png")), (on) => on.shown(".attached-place"));
+const attachPhoto = then(attach("Lake.jpeg", sample("photo.jpeg")), (on) => on.shown(".attached-place"));
 
 export const GROUPS = [
     ["Front page", [
@@ -52,6 +52,8 @@ export const GROUPS = [
         { name: "An error", open: () => "/", steps: then(type("x\n".repeat(33000)), click("#submit"), (on) => on.shown("#form-error")) },
         { name: "A photo", open: () => "/", steps: attachPhoto },
         { name: "A photo: Image or File", open: () => "/", steps: then(attachPhoto, click(".attached-as:not(.attached-place)")) },
+        { name: "A photo: its hidden details", open: () => "/", steps: then(attachPhoto, click(".details-line"), click(".details-switch[aria-label='Share Keywords']"), click(".details-switch[aria-label='Share Model']")) },
+        { name: "A photo as a file: its hidden details", open: () => "/", steps: then(attachPhoto, click(".attached-as:not(.attached-place)"), click(".setting-item", "File"), click(".details-line")) },
         { name: "A HEIC photo", open: () => "/", steps: attachHeic },
         { name: "A file: its name", open: () => "/", steps: then(attach("Quarterly plan.pdf", bytes("%PDF-1.7 plan")), click(".attached-names")) },
     ]],
@@ -60,6 +62,7 @@ export const GROUPS = [
         { name: "Secret", open: () => "/", steps: make(KEY, "secret") },
         { name: "One-Time", open: () => "/", steps: make(KEY, "once") },
         { name: "Image", open: () => "/", steps: then(attachPhoto, create) },
+        { name: "Image with details", open: () => "/", steps: then(attachPhoto, click(".details-line"), click(".details-switch[aria-label='Share Keywords']"), click(".details-switch[aria-label='Share Model']"), click(".details-switch[aria-label='Share Location']"), create) },
         { name: "HEIC photo", open: () => "/", steps: then(attachHeic, create) },
         { name: "File", open: () => "/", steps: then(attach("Quarterly plan.pdf", bytes("%PDF-1.7 plan")), create) },
         { name: "File that is not what it says", open: () => "/", steps: then(attach("invoice.pdf", bytes("MZ\x90\0\x03\0\0\0")), create) },
@@ -91,6 +94,7 @@ export const GROUPS = [
     ["Files and images", [
         { name: "Image", as: "stranger", open: () => photo() },
         { name: "Image with a caption and a place", as: "stranger", open: () => photo({ caption: "The lake at six in the morning, before anyone else was up.", location: "59.3293,18.0686" }) },
+        { name: "Image with details its sender shared", as: "stranger", open: () => file("Lake.jpeg", sample("photo.jpeg"), { keep: "Make,Model,DateTimeOriginal", keywords: "lake\nmorning\nLake Mälaren", location: "59.3293,18.0686" }) },
         { name: "Photo shared as the original", as: "stranger", open: () => photo({ original: true }) },
         { name: "HEIC photo", as: "stranger", open: () => heic() },
         { name: "HEIC photo from a browser that cannot read it", as: "stranger", open: () => heic({}, null) },

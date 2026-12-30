@@ -137,8 +137,21 @@ seen may stay. So the form reads a photo's own caption and place in the browser
 (`readDetails` in app.js, with [ExifReader](https://github.com/mattiasw/ExifReader))
 and shows them. The caption stands in its field to be
 changed or removed. The place is off until it is turned on, since a photo from a
-computer can carry one nobody chose to share. Without script neither is read, and
-only the caption can be given.
+computer can carry one nobody chose to share.
+
+A line under the form says how many **hidden details** there are, and opens a table
+of everything ExifReader found. Every row is off, which means removed. The ones that
+can come along have a switch:
+
+- The place, and **keywords** (`keywords`), which the page then shows.
+- What `server/src/details.rs` lists (`keep`): camera, lens, exposure, times, artist,
+  copyright, serial numbers. The request only names them. The server copies their
+  values from the photo itself, text up to where it ends and numbers as numbers, into
+  a new Exif block in the JPEG, PNG or WebP. So a request writes nothing of its own
+  into a file. A HEIC takes none, but the JPEG beside it does.
+
+All else, a camera maker's own notes among it, always goes. Without script none of
+this is read, and only the caption can be given.
 
 The bytes are at `/NAME/ADDRESS`, where the address is twelve random characters
 made for the file, and in the page and the API's `file.path`. The characters are

@@ -187,7 +187,7 @@ function hands(f) {
         async attach(selector, name, content) {
             const e = find(selector);
             const all = new win.DataTransfer();
-            all.items.add(new win.File([content], name, { type: { png: "image/png", heic: "image/heic", pdf: "application/pdf" }[name.split(".").pop()] ?? "" }));
+            all.items.add(new win.File([content], name, { type: { png: "image/png", jpeg: "image/jpeg", heic: "image/heic", pdf: "application/pdf" }[name.split(".").pop()] ?? "" }));
             e.files = all.files;
             e.dispatchEvent(new win.Event("change", { bubbles: true }));
         },

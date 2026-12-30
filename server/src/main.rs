@@ -2,6 +2,7 @@ mod access;
 mod card;
 mod config;
 mod db;
+mod details;
 mod emoji;
 mod error;
 mod files;

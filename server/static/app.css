@@ -1702,6 +1702,64 @@ html.js .attach input:focus-visible + label {
     color: var(--text-secondary);
 }
 
+/* What a chosen photo says of itself: a line that opens a table, a switch on
+   every row that may come along. */
+.details { margin: 10px auto 0; max-width: 440px; font-size: 13px; }
+
+.details-line {
+    display: block;
+    margin: 0 auto;
+    padding: 4px 8px;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--accent-text);
+    cursor: pointer;
+}
+
+.details-line svg { margin-left: 5px; vertical-align: 1px; transition: transform 0.15s ease; }
+.details-line[aria-expanded="true"] svg { transform: rotate(180deg); }
+.details-line:focus-visible,
+.details-table:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 8px; }
+
+.details-table {
+    margin-top: 6px;
+    max-height: 320px;
+    overflow: auto;
+    background: var(--field-bg);
+    border: 0.5px solid var(--field-border);
+    border-radius: 14px;
+}
+
+.details-table table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.details-table :is(th, td) { padding: 6px 0 6px 12px; text-align: left; vertical-align: middle; font-weight: 400; overflow-wrap: anywhere; }
+.details-table tr + tr :is(th, td) { border-top: 0.5px solid var(--separator); }
+.details-name { width: 40%; }
+.details-table col.details-switch { width: 54px; }
+.details-table th[scope="row"] { color: var(--text-secondary); }
+.details-table th[scope="rowgroup"] {
+    padding-top: 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+}
+.details-table td:last-child { padding-right: 12px; }
+
+/* The whole cell is easy to hit. */
+button.details-switch {
+    display: inline-flex;
+    padding: 6px 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+}
+
+.details-switch .storage-switch { background: var(--switch-off); }
+.details-switch[aria-checked="true"] .storage-switch { background: var(--switch-on); }
+.details-switch[aria-checked="true"] .storage-switch::before { transform: translateX(12px); }
+.details-switch:focus-visible { outline: none; }
+.details-switch:focus-visible .storage-switch { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 /* Buttons */
 .btn {
     display: inline-flex;

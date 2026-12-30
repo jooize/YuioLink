@@ -726,6 +726,7 @@ fn file_control(max: u64) -> Markup {
             input #file type="file" name="file" data-max=(max) data-limit=(limit)
                 data-image-max=(files::IMAGE_MAX)
                 data-reader=(asset_url("/static/photo.js"))
+                data-can-keep=(crate::details::names())
                 data-image-limit=(files::human_size(files::IMAGE_MAX))
                 aria-label={ "File or image to share, up to " (limit) };
             label for="file" title={ "Add a file or image, up to " (limit) } {
@@ -835,6 +836,8 @@ pub fn index_page(max_ttl_secs: i64, max_file: Option<u64>) -> Markup {
             // Why input that looks like an address will be a text link (app.js).
             p.form-note #form-note aria-live="polite" hidden {}
             p.form-error #form-error role="alert" hidden {}
+            // What a chosen photo says of itself (app.js).
+            @if max_file.is_some() { div.details #details hidden {} }
 
             // The type, as plain radios: all there is without script, and what the
             // composer's menu sets with it (CSS hides them then).
@@ -1490,6 +1493,9 @@ pub fn file_page(v: &FileView) -> Markup {
                     title="Open the map at openstreetmap.org" { (at.words()) }
             }
         }
+        @if !v.file.keywords.is_empty() {
+            p.file-about dir="auto" { "Keywords: " (v.file.keywords.join(", ")) }
+        }
         @if let Some(caption) = v.file.caption.as_deref() {
             // Said to be one, or it could pass for the file's name.
             figure.file-caption {
@@ -1506,6 +1512,9 @@ pub fn file_page(v: &FileView) -> Markup {
             p.file-state {
                 "Opens on any device. Made from the photo in the browser it was sent from, "
                 "which can lose a little quality."
+                @if v.file.chosen || v.file.location.is_some() {
+                    " It holds the details the sender chose to share."
+                }
             }
             a.file-clean href=(src) download=(v.file.name) { "Download " (own.label()) }
         } @else {
@@ -4564,7 +4573,9 @@ pub fn help_page(base_url: &str) -> Markup {
         }
         p.help-p {
             "Any file can have a caption, which shows on the link's page. If a photo already "
-            "carries one, it stands in the form for you to change or remove. A file\u{2019}s page "
+            "carries one, it stands in the form for you to change or remove. A line under the form "
+            "says how many hidden details a photo has. It opens a list of them, where you can turn "
+            "on the ones you want to share, such as the camera or the place. A file\u{2019}s page "
             "says when it appears to be a program, or something else than its name says. "
             "That is not a check for harm. It also says whether you get the original, exactly as "
             "it was sent, and has a checksum to compare a download with."

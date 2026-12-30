@@ -130,6 +130,19 @@ paths:
                   type: boolean
                   default: false
                   description: Give any file a random name. Not with `name`.
+                keywords:
+                  type: string
+                  description: >-
+                    Words the photo is filed under, one to a line, shown on its
+                    page. Up to 50, of up to 64 characters.
+                keep:
+                  type: string
+                  example: "Make,Model,DateTimeOriginal"
+                  description: >-
+                    Which hidden details of a photo to let stay, by their Exif
+                    names, separated by commas. They are copied from the photo
+                    into its cleaned JPEG, PNG or WebP. Those that can are listed
+                    in `server/src/details.rs`; another is refused.
                 view:
                   type: string
                   format: binary
@@ -546,6 +559,16 @@ components:
           type: string
           example: "59.32930,18.06860"
           description: Where it was taken, when its sender chose to say.
+        keywords:
+          type: array
+          items:
+            type: string
+          description: Words it is filed under, when its sender chose to share them.
+        chosen:
+          type: boolean
+          description: >-
+            True when its sender let some of its hidden details stay (`keep`).
+            Absent otherwise.
         state:
           type: string
           enum: [original, cleaned, converted]

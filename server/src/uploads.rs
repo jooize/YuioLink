@@ -25,6 +25,7 @@ use serde::Serialize;
 use crate::access::{MayUpload, Uploader, from_another_site};
 use crate::config::DEFAULT_TTL_SECS;
 use crate::db;
+use crate::details;
 use crate::error::AppError;
 use crate::files::{
     self, Fidelity, FileError, Image, Location, Naming, NotShown, Received, Receiving, Said, Which,
@@ -248,11 +249,24 @@ pub async fn read(
             ))
         })
         .transpose()?;
+    let keywords = fields
+        .remove("keywords")
+        .map_or(Ok(None), |k| files::clean_keywords(&k))
+        .map_err(|()| {
+            UploadError::Malformed(
+                "Give up to 50 `keywords`, one to a line, of up to 64 characters.",
+            )
+        })?;
+    let keep = details::parse(&fields.remove("keep").unwrap_or_default()).ok_or(
+        UploadError::Malformed("`keep` names a detail that cannot come along."),
+    )?;
     let said = Said {
         naming,
         original,
         caption,
         location,
+        keywords,
+        keep,
     };
     let file = match arrived {
         Some((receiving, name)) => Some(receiving.finish(&name, said).await?),
@@ -305,6 +319,13 @@ pub struct FileInfo {
     /// Where it was taken, when the sender chose to say: `59.32930,18.06860`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub location: Option<String>,
+    /// The words it is filed under, when the sender chose to share them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub keywords: Vec<String>,
+    /// Whether some of what its camera wrote is still in it, by its sender's
+    /// choice.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub chosen: bool,
     /// What its page warns of: that it is a `program`, or `misnamed`, holding
     /// something its name does not say.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -338,6 +359,10 @@ fn segment(id: &str, cleaned: Option<Image>) -> String {
     }
 }
 
+fn lines(kept: Option<&str>) -> Vec<String> {
+    kept.map_or_else(Vec::new, |k| k.lines().map(str::to_owned).collect())
+}
+
 impl FileInfo {
     pub fn of_received(f: &Received) -> Self {
         let holds = f.cleaned.map(|_| Holds::Picture).or(f.holds);
@@ -354,6 +379,8 @@ impl FileInfo {
             view_path: f.view.map(|(kind, _)| segment(&f.id, Some(kind))),
             caption: f.caption.clone(),
             location: f.location.map(|l| l.to_string()),
+            keywords: lines(f.keywords.as_deref()),
+            chosen: f.chosen,
             warning: holds::warning(&f.name, holds),
             holds,
             state: f.state,
@@ -378,17 +405,22 @@ impl FileInfo {
         if let (Some(w), Some(h)) = (self.width, self.height) {
             self.about.push_str(&format!(" \u{b7} {w} \u{d7} {h}"));
         }
-        let located = self.location.is_some() && self.cleaned.is_some_and(files::takes_location);
-        self.state_says = match (self.state, located) {
-            (Fidelity::Original, _) => "Exactly as it was sent.",
-            (Fidelity::Cleaned, false) => {
-                "Not the original: hidden details are removed. The image itself is the same."
+        // One that cannot hold them has a picture beside it that can.
+        let holds = self.cleaned.is_some_and(files::takes_details);
+        self.state_says = match self.state {
+            Fidelity::Original => "Exactly as it was sent.",
+            Fidelity::Cleaned if holds && self.chosen => {
+                "Not the original: hidden details are removed, except what the sender chose to \
+                 share. The image itself is the same."
             }
-            (Fidelity::Cleaned, true) => {
+            Fidelity::Cleaned if holds && self.location.is_some() => {
                 "Not the original: hidden details are removed, except where it was taken. \
                  The image itself is the same."
             }
-            (Fidelity::Converted, _) => {
+            Fidelity::Cleaned => {
+                "Not the original: hidden details are removed. The image itself is the same."
+            }
+            Fidelity::Converted => {
                 "Not the original, which could not be cleaned: converted from it in the browser \
                  it was sent from, which can lose a little quality."
             }
@@ -438,6 +470,8 @@ impl FileInfo {
             Self {
                 caption: d.file_caption.clone(),
                 location: d.file_location.clone(),
+                keywords: lines(d.file_keywords.as_deref()),
+                chosen: d.file_chosen,
                 warning: holds::warning(&name, holds),
                 holds,
                 path: Some(format!("/{}/{segment}", d.name)),
@@ -591,6 +625,8 @@ pub async fn store(
                 view: file.view.map(|(kind, size)| (kind.media_type(), size)),
                 caption: file.caption.as_deref(),
                 location: file.location.map(|l| l.to_string()),
+                keywords: file.keywords.as_deref(),
+                chosen: file.chosen,
                 holds: file.holds.map(Holds::as_str),
                 state: file.state.as_str(),
                 sha256: &file.sha256,
@@ -1226,6 +1262,64 @@ mod tests {
                 .iter()
                 .any(|f| f.ends_with(".part"))
         );
+    }
+
+    #[tokio::test]
+    async fn chosen_details_come_along_from_the_photo_itself() {
+        let st = test_state().await;
+        let exif = crate::details::tests::phone_exif();
+        let png = fixtures::png(&[(b"eXIf", &exif)]);
+        let fields = [
+            ("keep", "Make, Model"),
+            ("keywords", "lake\nmorning\nlake\n\u{200b}\n"),
+        ];
+        let j = share(&st, &fields, "a.png", &png).await.json();
+        assert_eq!(j["file"]["chosen"], true);
+        assert_eq!(
+            j["file"]["keywords"],
+            serde_json::json!(["lake", "morning"])
+        );
+        let page = format!("/{}", j["name"].as_str().unwrap());
+        let html = from(&st, STRANGER, get(&page)).await.text();
+        assert!(html.contains("Keywords: lake, morning"));
+        assert!(html.contains("except what the sender chose"));
+        let kept = from(&st, STRANGER, get(j["file"]["path"].as_str().unwrap()))
+            .await
+            .body;
+        let has = |what: &[u8]| kept.windows(what.len()).any(|w| w == what);
+        assert!(has(b"Apple") && has(b"iPhone 18"));
+        assert!(!has(b"secret") && !has(b"The lake") && !has(b"2026"));
+
+        // Beside a HEIC, the picture made of it has them.
+        let heic = include_bytes!("../../tools/gallery/samples/photo.heic");
+        let files: [(&str, &[u8]); 2] = [("a.heic", heic), (VIEW, &fixtures::phone_jpeg(1))];
+        let j = from(&st, TRUSTED, form(API, &[("keep", "Model")], &files))
+            .await
+            .json();
+        assert_eq!(j["file"]["chosen"], true, "{j}");
+        for (path, there) in [("view_path", true), ("path", false)] {
+            let got = from(&st, STRANGER, get(j["file"][path].as_str().unwrap())).await;
+            let has = got.body.windows(13).any(|w| w == b"iPhone 18 Pro");
+            assert_eq!(has, there, "{path}");
+        }
+
+        // Without a word, nothing does; and nothing else can be named.
+        let j = share(&st, &[], "a.png", &png).await.json();
+        assert!(j["file"].get("chosen").is_none() && j["file"].get("keywords").is_none());
+        for no in [("keep", "MakerNote"), ("keywords", &"x".repeat(65))] {
+            let res = from(&st, TRUSTED, form(API, &[no], &[("a.png", &png)])).await;
+            assert_eq!(res.status, StatusCode::BAD_REQUEST, "{no:?}");
+        }
+        // The original has all of it already.
+        let j = share(
+            &st,
+            &[("original", "true"), ("keep", "Make")],
+            "a.png",
+            &png,
+        )
+        .await
+        .json();
+        assert!(j["file"].get("chosen").is_none());
     }
 
     /// Deleting takes everything kept for a link.

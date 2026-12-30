@@ -162,6 +162,38 @@ pub fn without_details(sent: &[u8]) -> Option<Vec<u8>> {
     Some(buf)
 }
 
+/// What a camera wrote into the picture: its Exif block. `None` when there is
+/// none, or it is not where this looks.
+pub fn exif(sent: &[u8]) -> Option<Vec<u8>> {
+    let top = parts(sent, 0..sent.len())?;
+    let meta = only(&top, b"meta")?.body.clone();
+    let tables = parts(sent, meta.start.checked_add(4)?..meta.end)?;
+    let items = only(&tables, b"iinf")?.body.clone();
+    let mut at = items.start;
+    let version = number(sent, &mut at, 4)? >> 24;
+    number(sent, &mut at, if version == 0 { 2 } else { 4 })?;
+    let id = parts(sent, at..items.end)?.iter().find_map(|item| {
+        let mut at = item.body.start;
+        let version = number(sent, &mut at, 4)? >> 24;
+        let id = number(sent, &mut at, if version == 2 { 2 } else { 4 })?;
+        (sent.get(at + 2..at + 6)? == b"Exif").then_some(id)
+    })?;
+    let idat = only(&tables, b"idat").map(|p| p.body.clone());
+    let places = places(
+        sent,
+        only(&tables, b"iloc")?.body.clone(),
+        idat.as_ref(),
+        &[id],
+    )?;
+    let mut out = Vec::new();
+    for place in places {
+        out.extend(sent.get(place)?);
+    }
+    // It opens with how far in the block begins.
+    let skip = usize::try_from(number(&out, &mut 0, 4)?).ok()?;
+    out.get(skip.checked_add(4)?..).map(<[u8]>::to_vec)
+}
+
 /// Reads the table of items (`iinf`), blanking the names in it, and returns the
 /// numbers of those that are pictures.
 fn pictures(buf: &mut [u8], body: Range<usize>) -> Option<Vec<u64>> {

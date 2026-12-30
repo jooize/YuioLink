@@ -1207,7 +1207,7 @@ async fn create_plain_file(
         return refuse(
             StatusCode::BAD_REQUEST,
             &format!(
-                "There is no field `{name}` beside `file`, `ttl`, `uses`, `name`, `random_name`, `caption`, `location`, `original` and `view`."
+                "There is no field `{name}` beside `file`, `ttl`, `uses`, `name`, `random_name`, `caption`, `location`, `keywords`, `keep`, `original` and `view`."
             ),
         );
     }

@@ -39,6 +39,10 @@ pub struct LinkDetail {
     pub file_sha256: Option<String>,
     /// The type of the picture its page shows for it, beside it.
     pub view_type: Option<String>,
+    /// The words it is filed under, one to a line.
+    pub file_keywords: Option<String>,
+    /// Whether some of what its camera wrote was let come along.
+    pub file_chosen: bool,
 }
 
 // The SQL fragments below are macros, not consts, so `concat!` can build each
@@ -51,7 +55,7 @@ macro_rules! link_columns {
         "name, kind, content, content_type, uses, created_at, expires_at, max_uses, \
          file_name, file_size, file_width, file_height, clean_type, copy_type, file_until, \
          file_caption, file_location, file_holds, file_state, file_sha256, \
-         view_type"
+         view_type, file_keywords, file_chosen"
     };
 }
 
@@ -95,6 +99,8 @@ pub struct NewFile<'a> {
     pub view: Option<(&'a str, u64)>,
     pub caption: Option<&'a str>,
     pub location: Option<String>,
+    pub keywords: Option<&'a str>,
+    pub chosen: bool,
     pub holds: Option<&'a str>,
     pub state: &'a str,
     pub sha256: &'a str,
@@ -270,8 +276,9 @@ pub async fn insert_link(
         let result: Result<String, sqlx::Error> = sqlx::query_scalar(
             "INSERT INTO links (name, kind, content, content_type, expires_at, max_uses, creator_token_hash, words, \
                  file_name, file_size, file_width, file_height, invite_id, clean_type, copy_type, copy_size, \
-                 file_caption, file_location, file_holds, file_state, file_sha256, view_type, view_size) \
-             VALUES (?, ?, ?, ?, datetime('now', '+' || ? || ' seconds'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+                 file_caption, file_location, file_holds, file_state, file_sha256, view_type, view_size, \
+                 file_keywords, file_chosen) \
+             VALUES (?, ?, ?, ?, datetime('now', '+' || ? || ' seconds'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
              RETURNING expires_at",
         )
         .bind(&name)
@@ -297,6 +304,8 @@ pub async fn insert_link(
         .bind(link.file.as_ref().map(|f| f.sha256))
         .bind(link.file.as_ref().and_then(|f| f.view).map(|(t, _)| t))
         .bind(link.file.as_ref().and_then(|f| f.view).map(|(_, n)| n as i64))
+        .bind(link.file.as_ref().and_then(|f| f.keywords))
+        .bind(link.file.as_ref().is_some_and(|f| f.chosen))
         .fetch_one(pool)
         .await;
 
@@ -443,13 +452,13 @@ pub async fn files_over(pool: &SqlitePool) -> Result<Vec<String>, sqlx::Error> {
     .await
 }
 
-/// The file is deleted: the row forgets its id, its name, its caption, its place
-/// and its checksum. What is left is the
+/// The file is deleted: the row forgets its id, its name, its caption, its place,
+/// its keywords and its checksum. What is left is the
 /// tombstone.
 pub async fn forget_file(pool: &SqlitePool, id: &str) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE links SET content = '', file_name = NULL, file_caption = NULL, \
-         file_location = NULL, file_sha256 = NULL WHERE kind = 'file' AND content = ?",
+         file_location = NULL, file_sha256 = NULL, file_keywords = NULL WHERE kind = 'file' AND content = ?",
     )
     .bind(id)
     .execute(pool)

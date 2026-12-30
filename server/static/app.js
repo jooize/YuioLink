@@ -3358,7 +3358,7 @@
         const readDetails = async (file) => {
             photoReader ??= import(fileInput.dataset.reader).catch((e) => { photoReader = null; throw e; });
             const tags = await (await photoReader).read(file);
-            const found = { caption: "", location: "" };
+            const found = { caption: "", location: "", keywords: [], says: [] };
 
             // XMP, where a caption is in full and may be in several languages,
             // then IPTC, then Exif.
@@ -3376,6 +3376,32 @@
             const { Latitude: north, Longitude: east } = tags.gps ?? {};
             if (Math.abs(north) <= 90 && Math.abs(east) <= 180 && (north || east)) found.location = `${north.toFixed(5)},${east.toFixed(5)}`;
             found.caption = found.caption.replace(/\r\n?/g, "\n").trim().slice(0, CAPTION_MAX);
+
+            // The words it is filed under stand in both places, often the same.
+            const words = [
+                ...[tags.xmp?.subject?.value].flat().map((one) => one?.value ?? one),
+                ...[tags.iptc?.Keywords].flat().map((one) => one?.description),
+            ].filter((word) => typeof word === "string").map((word) => word.trim());
+            found.keywords = [...new Set(words)].filter((word) => word && word.length <= 64).slice(0, 50);
+
+            // All else it says, to be shown in a table (paintDetails). Not where the
+            // parts of a file are, nor which way up it is, which stays; nor what has
+            // a field or a row of its own.
+            const own = new Set([
+                "Exif IFD Pointer", "GPS Info IFD Pointer", "Interoperability IFD Pointer", "Orientation",
+                "GPSLatitudeRef", "GPSLongitudeRef", "GPSAltitudeRef", "_raw", "about", "xmlns",
+                ...(found.location ? ["GPSLatitude", "GPSLongitude"] : []),
+                ...(found.keywords.length ? ["subject", "Keywords"] : []),
+                ...(found.caption ? ["description", "Caption/Abstract"] : []),
+                ...(found.caption && exif?.trim() === found.caption ? ["ImageDescription"] : []),
+            ]);
+            for (const from of ["exif", "iptc", "xmp"]) {
+                for (const [name, tag] of Object.entries(tags[from] ?? {})) {
+                    if (own.has(name)) continue;
+                    const value = [tag].flat().map((one) => one?.description ?? "").join(", ").trim();
+                    found.says.push({ name, from, value: value.slice(0, 200) });
+                }
+            }
             return found;
         };
 
@@ -3402,7 +3428,7 @@
             return blob?.type === "image/jpeg" && blob.size > 1000 ? blob : null;
         };
         const prepare = async (file) => {
-            const out = { file, jpeg: null, small: null, picture: null, caption: "", location: "" };
+            const out = { file, jpeg: null, small: null, picture: null, caption: "", location: "", keywords: [], says: [] };
             if (!cleanable(file)) return out;
             try {
                 Object.assign(out, await readDetails(file));
@@ -3464,11 +3490,135 @@
             };
             button.addEventListener("click", () => {
                 located = !located;
-                paint();
+                paintDetails();
                 updateSubmitLabel();
             });
+            button.repaint = paint;
             paint();
             return button;
+        };
+
+        // Everything a photo says of itself, in a table under the form that opens
+        // from a line saying how much there is. Every row is off, which is removed,
+        // until its switch is turned on. The server copies what is named from the
+        // photo, and knows which details can come along (details.rs).
+        const detailsBox = document.getElementById("details");
+        const canKeep = new Set((fileInput?.dataset.canKeep ?? "").split(" "));
+        let along = new Set(); // names of details to let come along
+        let keyworded = false;
+        let detailsOpen = false;
+        // As words: DateTimeOriginal is Date Time Original.
+        const inWords = (name) => name.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").replace(/^[a-z]/, (c) => c.toUpperCase());
+        // Where an image goes that has room for them. A HEIC has none, but its JPEG does.
+        const takesDetails = () => goesAsImage() && (!!ready.jpeg || /^image\/(jpeg|png|webp)$/.test(ready.file.type));
+        const detailRows = () => {
+            const [north, east] = (ready.location || "0,0").split(",");
+            const side = (n, plus, minus) => `${Math.abs(n)}\u00b0 ${n < 0 ? minus : plus}`;
+            const rows = [];
+            if (ready.location) rows.push({ label: "Location", value: `${side(north, "N", "S")}, ${side(east, "E", "W")}`, on: () => located, flip: () => { located = !located; } });
+            if (ready.keywords.length) rows.push({ label: "Keywords", value: ready.keywords.join(", "), on: () => keyworded, flip: () => { keyworded = !keyworded; } });
+            for (const { name, from, value } of ready.says) {
+                const row = { label: inWords(name), value };
+                if (from === "exif" && canKeep.has(name) && takesDetails()) {
+                    row.on = () => along.has(name);
+                    row.flip = () => { if (!along.delete(name)) along.add(name); };
+                }
+                rows.push(row);
+            }
+            return rows;
+        };
+        const paintDetails = () => {
+            if (!detailsBox) return;
+            const rows = ready && cleanable(ready.file) ? detailRows() : [];
+            detailsBox.hidden = rows.length === 0;
+            if (rows.length === 0) { detailsBox.replaceChildren(); return; }
+            const asSent = originalBox.checked;
+            const count = (n) => `${n} hidden detail${n === 1 ? "" : "s"}`;
+            const line = document.createElement("button");
+            line.type = "button";
+            line.className = "details-line";
+            line.setAttribute("aria-expanded", String(detailsOpen));
+            line.setAttribute("aria-controls", "details-table");
+            const table = document.createElement("div");
+            table.className = "details-table";
+            table.id = "details-table";
+            table.hidden = !detailsOpen;
+            // Scrolled by the keyboard too.
+            table.tabIndex = 0;
+            table.setAttribute("role", "group");
+            table.setAttribute("aria-label", "What this photo says of itself");
+            const say = () => {
+                const on = rows.filter((row) => row.on?.()).length;
+                const off = rows.length - on;
+                line.replaceChildren(asSent ? `${count(rows.length)} go${rows.length === 1 ? "es" : ""} along`
+                    : on === 0 ? `${count(off)} will be removed`
+                        : off === 0 ? `${count(on)} will be shared`
+                            : `${count(off)} will be removed, ${on} shared`, chevronIcon());
+                attached.querySelector(".attached-place")?.repaint();
+            };
+            line.addEventListener("click", () => {
+                detailsOpen = !detailsOpen;
+                table.hidden = !detailsOpen;
+                line.setAttribute("aria-expanded", String(detailsOpen));
+            });
+            const cell = (tag, text, scope) => {
+                const el = document.createElement(tag);
+                if (scope) el.scope = scope;
+                el.append(text);
+                return el;
+            };
+            const group = (title, all) => {
+                const body = document.createElement("tbody");
+                const head = document.createElement("tr");
+                head.append(cell("th", title, "rowgroup"));
+                head.firstChild.colSpan = 3;
+                body.append(head);
+                for (const row of all) {
+                    const tr = document.createElement("tr");
+                    const value = cell("td", row.value || "\u2013");
+                    value.dir = "auto";
+                    tr.append(cell("th", row.label, "row"), value);
+                    if (row.on && !asSent) {
+                        const button = document.createElement("button");
+                        button.type = "button";
+                        button.className = "details-switch";
+                        button.setAttribute("role", "switch");
+                        button.setAttribute("aria-label", `Share ${row.label}`);
+                        button.setAttribute("aria-checked", String(row.on()));
+                        button.append(span("storage-switch", ""));
+                        button.addEventListener("click", () => {
+                            row.flip();
+                            button.setAttribute("aria-checked", String(row.on()));
+                            say();
+                            updateSubmitLabel();
+                        });
+                        tr.append(cell("td", button));
+                    } else value.colSpan = 2;
+                    body.append(tr);
+                }
+                return body;
+            };
+            const all = document.createElement("table");
+            // The first row spans them all, so the widths stand here.
+            const widths = document.createElement("colgroup");
+            for (const name of ["name", "value", "switch"]) {
+                const col = document.createElement("col");
+                col.className = `details-${name}`;
+                widths.append(col);
+            }
+            all.append(widths);
+            const may = rows.filter((row) => row.on);
+            const never = rows.filter((row) => !row.on);
+            if (asSent) all.append(group("In the file, as it was sent", rows));
+            else {
+                if (may.length) all.append(group("Shared if you turn it on", may));
+                if (never.length) all.append(group("Always removed", never));
+            }
+            table.append(all);
+            const scrolled = document.getElementById("details-table")?.scrollTop ?? 0;
+            say();
+            detailsBox.replaceChildren(line, table);
+            table.scrollTop = scrolled;
         };
 
         // The caption: a line under the rest, as tall as what is in it. One the photo
@@ -3738,6 +3888,7 @@
             const thumb = attached.querySelector(".attached-thumb");
             thumb.classList.toggle("as-sheet", !image);
             thumb.replaceChildren(image ? ready?.picture ?? imageIcon(22) : fileSheet(input.value || `x${typeEnd(file)}`));
+            paintDetails();
             updateSubmitLabel();
         };
         const showChosen = () => {
@@ -3748,13 +3899,15 @@
                 ready = preparing = null;
                 originalBox.checked = false;
                 attached.replaceChildren();
+                paintDetails();
                 updateSubmitLabel();
                 return;
             }
             const words = document.createElement("span");
             words.className = "attached-words";
             words.append(nameField(file), span("attached-line", ""), captionField());
-            named = located = captioned = false;
+            named = located = captioned = keyworded = detailsOpen = false;
+            along = new Set();
             newEnd = null;
             const away = document.createElement("button");
             away.type = "button";
@@ -3843,6 +3996,8 @@
             const caption = captionInput().value.trim();
             if (caption) fields.caption = caption;
             if (located && canLocate()) fields.location = ready.location;
+            if (keyworded && !original) fields.keywords = ready.keywords.join("\n");
+            if (along.size && takesDetails()) fields.keep = [...along].join(",");
             const bar = document.createElement("progress");
             bar.max = 1;
             bar.value = 0;

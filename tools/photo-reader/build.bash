@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Write server/static/photo.js, which reads a photo's caption and place in the
+# Write server/static/photo.js, which reads what a photo says of itself in the
 # browser, and server/assets/photo/LICENSE.txt, the licenses of what is in it.
 # default.nix beside this pins the sources by hash and flake.lock pins esbuild,
 # so the same commit gives the same bytes. Run it after changing any of them.
