@@ -41,6 +41,9 @@
        light glass, meeting WCAG AA for 11.5px text (dark uses Apple-system
        orange on its dark card). */
     --text-kind: #ad5200;
+    /* The "File" and "Image" kind word: teal, clear of the blue Redirect and of
+       the green time beside it. 5.6:1 on the bubble. */
+    --file-kind: #0c6a70;
     /* Vibrant purple — the standout border on the create input. */
     --purple: #af52de;
     /* Per-type color key for the link-type picker: Public rose (open), Secret
@@ -145,6 +148,7 @@
         --forget: #ff9f0a;
         --forget-text: #ff9f0a;
         --text-kind: #ff9f0a;
+        --file-kind: #5ccfd6;
         --purple: #bf5af2;
         /* Dark inverts the pairing: the alt word goes pale, the accent stays mid. */
         --c-public: #ff6fb5;
@@ -948,6 +952,148 @@ main p.type-say {
 
 .submit-link { display: none; }
 
+/* The paper clip that picks a file. The input is the control: without script it
+   shows what was picked, on a line of its own; with it the clip does, and the
+   file stands where the field was. */
+.attach {
+    display: flex;
+    align-items: center;
+    flex: 0 0 100%;
+    padding: 0 10px 6px;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.attach label { display: none; }
+.attach input { max-width: 100%; font: inherit; }
+
+html.js .attach {
+    position: relative;
+    flex: none;
+    padding: 0;
+}
+
+html.js .attach input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    opacity: 0;
+    pointer-events: none;
+}
+
+html.js .attach label {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    color: var(--text);
+    background: var(--soft);
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+html.js .attach label:hover {
+    background: color-mix(in srgb, var(--composer-line) 38%, var(--composer));
+}
+
+html.js .attach input:focus-visible + label {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.composer.has-file :is(.hc-field, .composer-clear, .hc-slot) { display: none; }
+
+.composer.drop {
+    background: color-mix(in srgb, var(--file-kind) 10%, var(--composer));
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--file-kind) 30%, transparent);
+}
+
+.attached {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    min-height: 84px;
+    padding: 14px 14px 12px 16px;
+    text-align: left;
+}
+
+.attached-thumb {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 56px;
+    height: 56px;
+    border-radius: 13px;
+    overflow: hidden;
+    color: var(--file-kind);
+    background: color-mix(in srgb, var(--file-kind) 12%, transparent);
+}
+
+.attached-thumb canvas { width: 100%; height: 100%; }
+
+.attached-words {
+    display: grid;
+    gap: 3px;
+    flex: 1;
+    min-width: 0;
+}
+
+.attached-name {
+    font-size: 15px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+
+.attached-size {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+}
+
+.attached progress {
+    display: block;
+    width: 100%;
+    height: 5px;
+    margin-top: 3px;
+    border: 0;
+    border-radius: 999px;
+    overflow: hidden;
+    appearance: none;
+    -webkit-appearance: none;
+    background: var(--soft);
+}
+
+.attached progress::-webkit-progress-bar { background: var(--soft); }
+.attached progress::-webkit-progress-value { background: var(--file-kind); }
+.attached progress::-moz-progress-bar { background: var(--file-kind); }
+
+.attached-remove {
+    display: grid;
+    place-items: center;
+    align-self: flex-start;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: var(--text-secondary);
+    background: var(--soft);
+    cursor: pointer;
+}
+
+.attached-remove:hover { color: var(--text); }
+
+.attached-remove:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
 /* A phone's line holds the two settings and "Create Link", not a longer word. */
 @media (max-width: 420px) {
     .composer-bar { gap: 5px; padding: 0 7px 7px; }
@@ -955,6 +1101,19 @@ main p.type-say {
     .composer #submit { padding: 0 13px; font-size: 14px; }
     .submit-kind { display: none; }
     .submit-link { display: inline; }
+}
+
+/* A small phone's line has no room for the clip, so it waits in the field's
+   corner, where the cross to clear the text comes once there is some. */
+@media (max-width: 389px) {
+    html.js .attach {
+        position: absolute;
+        z-index: 2;
+        top: 8px;
+        right: 8px;
+    }
+
+    html.js .composer:is(.has-file, :not(:has(#content:placeholder-shown))) .attach { display: none; }
 }
 
 /* A setting's menu: a mark, the name, and what it means, in the option's own
@@ -2444,6 +2603,10 @@ html.js .text-cast .entry:not(.in-group) {
 
 .kicker .kind-text {
     color: var(--text-kind);
+}
+
+.kicker .kind-file {
+    color: var(--file-kind);
 }
 
 /* The name is the hero. Monospace and large, but grayscale: the alternating case
@@ -4179,6 +4342,10 @@ html.history-collapsed .history-body {
     color: var(--text-kind);
 }
 
+.kind-word.file {
+    color: var(--file-kind);
+}
+
 /* What the link holds: a plain bubble, as wide as its contents, whose tail corner
    points at the link under it. The kind's mark stands outside on the left, in
    its color (the Redirect blue, the Text orange), and the dots outside on the
@@ -4219,6 +4386,8 @@ html.history-collapsed .history-body {
 
 .history-well.redirect .history-mark { color: var(--accent-text); }
 .history-well.text .history-mark { color: var(--text-kind); }
+.history-well.file .history-mark { color: var(--file-kind); }
+.history-file-size { color: var(--text-secondary); white-space: nowrap; }
 .history-mark svg {
     display: block;
     width: 20px;
@@ -4959,6 +5128,56 @@ html.js .history-cast.pv-cast {
 
 .ext:hover .ext-mark {
     opacity: 1;
+}
+
+/* --- A file's page, and the invite pages --- */
+.file-shot {
+    display: block;
+    margin: 20px 0 0;
+}
+
+/* As large as the bubble and most of the window allow, never larger than it is.
+   Its width and height in the markup keep the room before it arrives. */
+.file-shot img {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 70vh;
+    margin: 0 auto;
+    border-radius: 14px;
+}
+
+.file-shot:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+    border-radius: 14px;
+}
+
+main p.file-name {
+    max-width: none;
+    margin: 18px 0 0;
+    font-size: 17px;
+    font-weight: 600;
+    text-align: center;
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+main p.file-facts {
+    max-width: none;
+    margin: 4px 0 18px;
+    font-size: 13px;
+    text-align: center;
+    color: var(--text-secondary);
+}
+
+.page-title {
+    margin: 22px 0 0;
+    font-size: 21px;
+    font-weight: 700;
+    text-align: center;
+    text-wrap: balance;
 }
 
 /* The no-JS "other kind" offer under a fresh redirect: subordinate to "Open

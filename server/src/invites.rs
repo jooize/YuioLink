@@ -23,6 +23,7 @@ use crate::config::Config;
 use crate::db;
 use crate::error::AppError;
 use crate::files::human_size;
+use crate::security::OWN_FORMS;
 use crate::views::{self, document_short, home_chip, humanize_duration, humanize_expires_in};
 use crate::web::{AppState, parse_duration};
 
@@ -97,7 +98,7 @@ fn page(title: &str, body: Markup) -> Markup {
 }
 
 /// `GET /invite` — whether this browser may share files, why, and until when.
-pub async fn status(State(state): State<AppState>, MayUpload(who): MayUpload) -> Html<String> {
+pub async fn status(State(state): State<AppState>, MayUpload(who): MayUpload) -> Response {
     let limit = human_size(state.files.max_file);
     let body = match &who {
         Some(Uploader::Invited { until, .. }) => html! {
@@ -130,7 +131,7 @@ pub async fn status(State(state): State<AppState>, MayUpload(who): MayUpload) ->
     } else {
         "Sharing Files Takes an Invite"
     };
-    Html(page(title, body).into_string())
+    ([OWN_FORMS], Html(page(title, body).into_string())).into_response()
 }
 
 /// `GET /invite/{token}` — what the invite gives. Accepts nothing.
@@ -155,7 +156,8 @@ pub async fn show(State(state): State<AppState>, Path(token): Path<String>) -> R
             "An invite usually works once."
         }
     };
-    Html(page("You\u{2019}re Invited to Share Files", body).into_string()).into_response()
+    let page = page("You\u{2019}re Invited to Share Files", body);
+    ([OWN_FORMS], Html(page.into_string())).into_response()
 }
 
 /// Spent, expired, revoked and never real all read alike: only the operator can

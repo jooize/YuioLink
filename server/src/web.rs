@@ -450,10 +450,15 @@ struct Created {
 // Pages
 // --------------------------------------------------------------------------
 
-pub async fn index(State(state): State<AppState>, MayUpload(who): MayUpload) -> Html<String> {
+pub async fn index(State(state): State<AppState>, MayUpload(who): MayUpload) -> Response {
     // The file control is on the page only for someone who may use it.
     let max_file = who.map(|_| state.files.max_file);
-    Html(views::index_page(state.max_ttl_secs, max_file).into_string())
+    let page = Html(views::index_page(state.max_ttl_secs, max_file).into_string());
+    if max_file.is_some() {
+        ([crate::security::OWN_FORMS], page).into_response()
+    } else {
+        page.into_response()
+    }
 }
 
 /// `POST /` — the no-JavaScript create path. A plain HTML form submits here and

@@ -1268,7 +1268,7 @@ pub fn file_kind(image: bool) -> &'static str {
 /// (`FileInfo::details`); app.js says the same.
 fn details_note(details: &str) -> Option<&'static str> {
     match details {
-        "removed" => Some("Place, time and camera details were removed from it."),
+        "removed" => Some("Any place, time and camera details were removed from it."),
         "kept" => Some("It may still hold details such as where and when it was taken."),
         _ => None,
     }

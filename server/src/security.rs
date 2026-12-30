@@ -82,15 +82,26 @@ fn csp(nonce: &str) -> String {
     )
 }
 
+/// The referrer policy of a page with a form that `access::from_another_site`
+/// checks. Under `no-referrer` a browser sends such a form with `Origin: null`,
+/// as any other site's page can too, and one that does not send
+/// `Sec-Fetch-Site` (Safari before 16.4, or any browser over plain HTTP) then
+/// gives nothing to tell the two apart. This policy names the origin to this
+/// site alone; every other one still learns nothing.
+pub const OWN_FORMS: (HeaderName, HeaderValue) = (
+    header::REFERRER_POLICY,
+    HeaderValue::from_static("same-origin"),
+);
+
 const COOP: HeaderName = HeaderName::from_static("cross-origin-opener-policy");
 const CORP: HeaderName = HeaderName::from_static("cross-origin-resource-policy");
 
 /// Mint the request's nonce, run the request under it, then stamp the headers
 /// onto whatever comes back.
 ///
-/// `Cross-Origin-Resource-Policy` is only filled in where a handler has not set
-/// its own: the share card is meant to be fetched by other origins, and says so
-/// for itself.
+/// `Cross-Origin-Resource-Policy` and `Referrer-Policy` are only filled in where a
+/// handler has not set its own: the share card is meant to be fetched by other
+/// origins, and says so for itself; for the other, see [`OWN_FORMS`].
 pub async fn headers(req: Request, next: Next) -> Response {
     let nonce = mint();
     let csp = csp(&nonce);
@@ -119,10 +130,14 @@ pub async fn headers(req: Request, next: Next) -> Response {
     // browser. The alternative worth having is `origin`, which would let a site
     // owner see YuioLink in their referrer report — attribution for a third party,
     // paid for by the visitor, which is not the trade this site makes elsewhere.
-    h.insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
-    );
+    //
+    // A page whose form must prove it is ours says `OWN_FORMS` for itself.
+    if !h.contains_key(header::REFERRER_POLICY) {
+        h.insert(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("no-referrer"),
+        );
+    }
     // A page carries a nonce, so it must never be stored anywhere a second
     // visitor could be handed the first one's — a shared cache in front of this
     // would turn the strictest part of the policy into a constant to read off.

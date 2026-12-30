@@ -266,12 +266,14 @@
         if (t.includes("\n")) return "text";
         return (looksLikeUrl(t) && !addressProblem(t)) || looksLikeDomain(t) ? "redirect" : "text";
     };
-    const kindLabel = (k) => (k === "redirect" ? "Redirect" : "Text");
-    // The kind as a color-coded word (Redirect blue, Text yellow), shared by the
-    // history rows and the result meta.
+    const kindLabel = (k) => ({ redirect: "Redirect", file: "File", image: "Image" })[k] ?? "Text";
+    // The kind's class name. An image is a file that has a picture.
+    const kindClass = (k) => (k === "redirect" ? "redirect" : k === "file" || k === "image" ? "file" : "text");
+    // The kind as a color-coded word (Redirect blue, Text orange, File teal),
+    // shared by the history rows and the result meta.
     const kindWord = (k) => {
         const el = document.createElement("span");
-        el.className = `kind-word ${k === "redirect" ? "redirect" : "text"}`;
+        el.className = `kind-word ${kindClass(k)}`;
         el.textContent = kindLabel(k);
         return el;
     };
@@ -333,6 +335,29 @@
         icon(13, "0 0 14 14", [
             ["path", { fill: "currentColor", d: "M2 8.6C2 6 3.3 4.2 5.6 3.3l.5.9C4.8 4.9 4.1 5.9 4 7h1.2c.8 0 1.4.6 1.4 1.4v1.8c0 .8-.6 1.4-1.4 1.4H3.4C2.6 11.6 2 11 2 10.2V8.6Zm5.4 0c0-2.6 1.3-4.4 3.6-5.3l.5.9C10.2 4.9 9.5 5.9 9.4 7h1.2c.8 0 1.4.6 1.4 1.4v1.8c0 .8-.6 1.4-1.4 1.4H8.8c-.8 0-1.4-.6-1.4-1.4V8.6Z" }],
         ]);
+    // A sheet with a folded corner, and a framed picture: a file's mark, and an
+    // image's.
+    const fileIcon = (size = 14) =>
+        icon(size, "0 0 14 14", [
+            ["path", { ...round, d: "M3 2.6c0-.8.6-1.4 1.4-1.4h3.7L11 4.1v7.3c0 .8-.6 1.4-1.4 1.4H4.4c-.8 0-1.4-.6-1.4-1.4Z", "stroke-width": "1.4" }],
+            ["path", { ...round, d: "M7.9 1.4v2.8h2.9", "stroke-width": "1.4" }],
+        ]);
+    const imageIcon = (size = 14) =>
+        icon(size, "0 0 14 14", [
+            ["rect", { ...round, x: "1.4", y: "2.2", width: "11.2", height: "9.6", rx: "1.8", "stroke-width": "1.4" }],
+            ["circle", { fill: "currentColor", cx: "4.6", cy: "5.3", r: "1.05" }],
+            ["path", { ...round, d: "m2 10.2 3-2.6 1.9 1.6L9.6 6.6l2.8 2.6", "stroke-width": "1.4" }],
+        ]);
+    // "842 bytes", "1.2 MB", as files.rs `human_size` says it.
+    const humanSize = (bytes) => {
+        if (bytes < 1000) return `${bytes} byte${bytes === 1 ? "" : "s"}`;
+        const units = ["KB", "MB", "GB"];
+        let n = bytes / 1000;
+        let unit = 0;
+        while (n >= 999.5 && unit < units.length - 1) { n /= 1000; unit += 1; }
+        const tenths = Math.round(n * 10);
+        return `${tenths < 100 && tenths % 10 ? tenths / 10 : Math.round(n)} ${units[unit]}`;
+    };
     // A ringed exclamation: a Text row holds hidden characters (the Text
     // page's "Hidden Characters" fact wears the same).
     const alertIcon = () =>
@@ -995,6 +1020,7 @@
     // never shows; Text says its lines too when there is more than one. Rows saved
     // before sizes were kept say only why.
     const coverSize = (it) => {
+        if (it.kind === "file") return it.size ? humanSize(it.size) : "";
         if (!it.chars) return "";
         const chars = plainPlural(Math.ceil(it.chars / 10) * 10, "character");
         return it.kind === "redirect" || !(it.lines > 1) ? chars : `${plainPlural(it.lines, "line")}, ${chars}`;
@@ -1005,7 +1031,7 @@
     // a lock, the reason and the size.
     const contentsWell = (it, rowName) => {
         const well = document.createElement("div");
-        well.className = `history-well ${it.kind === "redirect" ? "redirect" : "text"}`;
+        well.className = `history-well ${kindClass(it.kind)}`;
         well.dataset.for = it.id;
         if (!it.snippet) {
             // Expired rows lose their contents with the link; rows saved before
@@ -1020,7 +1046,7 @@
         const mark = () => {
             const m = document.createElement("span");
             m.className = "history-mark";
-            m.append(it.kind === "redirect" ? arrowIcon() : quoteIcon());
+            m.append(it.kind === "redirect" ? arrowIcon() : it.kind === "file" ? (it.image ? imageIcon() : fileIcon()) : quoteIcon());
             m.setAttribute("aria-hidden", "true");
             return m;
         };
@@ -1078,6 +1104,13 @@
     // path plainly), or Text as typed, all of it once fetched to open. Text
     // with hidden characters comes as a tree too, drawn in the row's mode.
     const fillBody = (it, body) => {
+        if (it.kind === "file") {
+            const size = document.createElement("span");
+            size.className = "history-file-size";
+            size.textContent = it.size ? humanSize(it.size) : "";
+            body.append(it.snippet, " ", size);
+            return;
+        }
         if (it.kind === "redirect") {
             if (Array.isArray(it.display)) {
                 body.classList.add("pv-url");
@@ -1808,7 +1841,7 @@
         menu.tabIndex = -1;
         menu.setAttribute("role", "menu");
         menu.setAttribute("aria-label", dots.getAttribute("aria-label"));
-        if (it.snippet && !isCovered(it)) {
+        if (it.snippet && it.kind !== "file" && !isCovered(it)) {
             // It says how the copy went in place, then closes.
             const copy = menuItem("button", "Copy Contents", async () => {
                 copy.textContent = (await copyContents(it)) ? "Copied" : "Could Not Copy";
@@ -3032,7 +3065,7 @@
         // The primary button names what it will create (Option flips a URL to Text).
         const formNote = document.getElementById("form-note");
         const updateSubmitLabel = () => {
-            const empty = content.value.trim() === "";
+            const empty = content.value.trim() === "" || !!document.getElementById("file")?.files.length;
             const kind = altHeld ? "text" : detectKind(content.value);
             submitBtn.textContent = "Create Link";
             // Where the composer's line has room, it names the kind instead (app.css).
@@ -3050,7 +3083,7 @@
             const t = content.value.trim();
             // A hidden character in the domain is said under the field instead,
             // beside its marks, with the way to a redirect.
-            const problem = !altHeld && looksLikeUrl(t) && !domainHidden(t)?.refused ? addressProblem(t) : "";
+            const problem = !empty && !altHeld && looksLikeUrl(t) && !domainHidden(t)?.refused ? addressProblem(t) : "";
             if (formNote) {
                 formNote.textContent = problem;
                 formNote.hidden = !problem;
@@ -3207,11 +3240,200 @@
             }
         };
 
+        // --- sharing a file ---
+        // Only on the page for someone who may (views.rs `file_control`). The input
+        // holds the file, however it came: picked, dropped or pasted. While it
+        // does, the file stands where the field was, and the field keeps its text.
+        const fileInput = document.getElementById("file");
+        const attached = document.getElementById("attached");
+        const composer = form.querySelector(".composer");
+        const chosenFile = () => fileInput?.files[0] ?? null;
+        let sending = null; // the request, while a file is on its way
+        const span = (cls, text) => {
+            const el = document.createElement("span");
+            el.className = cls;
+            el.textContent = text;
+            return el;
+        };
+        const detach = () => {
+            sending?.abort();
+            fileInput.value = "";
+            showChosen();
+        };
+        const showChosen = () => {
+            const file = chosenFile();
+            composer.classList.toggle("has-file", !!file);
+            attached.hidden = !file;
+            updateSubmitLabel();
+            if (!file) { attached.replaceChildren(); return; }
+            const thumb = document.createElement("span");
+            thumb.className = "attached-thumb";
+            thumb.append(file.type.startsWith("image/") ? imageIcon(22) : fileIcon(22));
+            drawThumb(file, thumb);
+            const words = document.createElement("span");
+            words.className = "attached-words";
+            words.append(span("attached-name", file.name), span("attached-size", humanSize(file.size)));
+            const away = document.createElement("button");
+            away.type = "button";
+            away.className = "attached-remove";
+            away.setAttribute("aria-label", `Remove ${file.name}`);
+            away.title = "Remove";
+            away.append(icon(10, "0 0 10 10", [["path", { ...round, d: "M1.5 1.5 8.5 8.5M8.5 1.5 1.5 8.5", "stroke-width": "1.8" }]]));
+            away.addEventListener("click", () => { detach(); content.focus(); });
+            attached.replaceChildren(thumb, words, away);
+        };
+        // The picture itself, small, where the browser can read it. Drawn on a
+        // canvas, since the page's policy lets an <img> show only what the site
+        // serves. The icon stays when it cannot be read.
+        const drawThumb = async (file, into) => {
+            if (!file.type.startsWith("image/") || typeof createImageBitmap !== "function") return;
+            try {
+                const picture = await createImageBitmap(file);
+                const side = 112;
+                const canvas = document.createElement("canvas");
+                canvas.width = canvas.height = side;
+                const scale = Math.max(side / picture.width, side / picture.height);
+                const [w, h] = [picture.width * scale, picture.height * scale];
+                canvas.getContext("2d").drawImage(picture, (side - w) / 2, (side - h) / 2, w, h);
+                picture.close();
+                into.replaceChildren(canvas);
+            } catch { /* not an image this browser reads */ }
+        };
+        // Refused here rather than after minutes of sending. The server checks too.
+        const fits = (file) => {
+            if (file.size > Number(fileInput.dataset.max)) {
+                showFormError(`${file.name} is ${humanSize(file.size)}, too large to share (the limit is ${fileInput.dataset.limit}).`);
+                return false;
+            }
+            if (file.size === 0) {
+                showFormError(`${file.name} is empty.`);
+                return false;
+            }
+            return true;
+        };
+        const takeFiles = (files) => {
+            clearFormError();
+            if (sending || files.length === 0) return;
+            if (files.length > 1) { showFormError("Share one file at a time."); return; }
+            if (!fits(files[0])) return;
+            fileInput.files = files;
+            showChosen();
+            submitBtn.focus();
+        };
+        // One request with the file and the settings. XMLHttpRequest, since fetch
+        // cannot say how much of it has been sent.
+        const sendFile = (file, fields, onSent) => new Promise((resolve, reject) => {
+            const body = new FormData();
+            for (const [k, v] of Object.entries(fields)) body.append(k, v);
+            body.append("file", file, file.name);
+            const xhr = new XMLHttpRequest();
+            sending = xhr;
+            xhr.open("POST", `${API_BASE}/api/v0/files`);
+            xhr.responseType = "json";
+            xhr.upload.addEventListener("progress", (e) => { if (e.lengthComputable) onSent(e.loaded / e.total); });
+            xhr.addEventListener("load", () => {
+                const data = xhr.response;
+                if (xhr.status === 201 && data) { resolve(data); return; }
+                const all = Array.isArray(data?.errors) ? data.errors.map((e) => e?.message).filter(Boolean) : [];
+                reject(new Error(all.join("\n") || data?.error || "Could not share the file."));
+            });
+            xhr.addEventListener("error", () => reject(new Error("The upload was cut off. Try again.")));
+            xhr.addEventListener("abort", () => resolve(null));
+            xhr.addEventListener("loadend", () => { sending = null; });
+            xhr.send(body);
+        });
+        const createFileLink = async (file) => {
+            clearFormError();
+            const uses = maxUses();
+            const priv = isSecret();
+            const fields = { ttl_seconds: String(ttlSeconds()), secret: String(priv) };
+            if (uses) fields.max_uses = String(uses);
+            const bar = document.createElement("progress");
+            bar.max = 1;
+            bar.value = 0;
+            bar.setAttribute("aria-label", "Sent");
+            const size = attached.querySelector(".attached-size");
+            attached.querySelector(".attached-words").append(bar);
+            attached.classList.add("sending");
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Sending\u2026";
+            try {
+                const data = await sendFile(file, fields, (part) => {
+                    bar.value = part;
+                    size.textContent = part < 1 ? `${Math.floor(part * 100)}% of ${humanSize(file.size)}` : "Finishing\u2026";
+                });
+                if (!data) return; // taken back while it was being sent
+                currentResultUrl = data.url;
+                const image = !!data.file.image;
+                showReady(data.url, image ? "image" : "file", data.expires_at, uses);
+                const notes = [];
+                // The same words as views.rs `details_note`.
+                if (data.file.details === "removed") notes.push("Any place, time and camera details were removed from it.");
+                if (data.file.details === "kept") notes.push("It may still hold details such as where and when it was taken.");
+                if (!priv && !uses && data.words > 1) notes.push(`Short names are in high demand right now, so this link uses ${data.words} words.`);
+                if (resultNoteEl && notes.length) {
+                    resultNoteEl.textContent = notes.join(" ");
+                    resultNoteEl.hidden = false;
+                }
+                const entry = { url: data.url, name: data.name, kind: "file", uses, secret: priv, snippet: data.file.name, size: data.file.size, image: image || undefined, expires: data.expires_at, token: data.creator_token, terms: data.terms, created: Date.now() };
+                addHistory(entry);
+                renderHistory();
+                setupResultActions(entry);
+                resultSourceValue = content.value;
+                panel.classList.remove("stale");
+                scheduleTick();
+                fileInput.value = "";
+            } catch (e) {
+                showFormError(e.message);
+            } finally {
+                attached.classList.remove("sending");
+                submitBtn.disabled = false;
+                showChosen();
+            }
+        };
+        const setupFiles = () => {
+            if (!fileInput) return;
+            fileInput.addEventListener("change", () => {
+                clearFormError();
+                const file = chosenFile();
+                if (file && !fits(file)) fileInput.value = "";
+                showChosen();
+                if (chosenFile()) submitBtn.focus();
+            });
+            // Anywhere on the page: a drop beside the composer would otherwise
+            // leave the page to open the file.
+            const carriesFiles = (event) => event.dataTransfer?.types.includes("Files");
+            let depth = 0; // enter and leave come for every element crossed
+            const over = (on) => composer.classList.toggle("drop", on);
+            window.addEventListener("dragenter", (event) => { if (carriesFiles(event)) { depth += 1; over(true); } });
+            window.addEventListener("dragleave", (event) => { if (carriesFiles(event)) { depth -= 1; if (depth <= 0) { depth = 0; over(false); } } });
+            window.addEventListener("dragover", (event) => { if (carriesFiles(event)) event.preventDefault(); });
+            window.addEventListener("drop", (event) => {
+                if (!carriesFiles(event)) return;
+                event.preventDefault();
+                depth = 0;
+                over(false);
+                takeFiles(event.dataTransfer.files);
+            });
+            // A copied picture. Something copied with both text and a picture of
+            // it, as spreadsheets do, pastes as the text.
+            content.addEventListener("paste", (event) => {
+                const data = event.clipboardData;
+                if (!data?.files.length || data.types.includes("text/plain")) return;
+                event.preventDefault();
+                takeFiles(data.files);
+            });
+            showChosen(); // a file the browser kept over a reload
+        };
+
         form.addEventListener("submit", (event) => {
             // Intercept for the in-place result; without JS this same form posts to
             // `POST /` and renders a result page instead.
             event.preventDefault();
-            createLink();
+            const file = chosenFile();
+            if (sending) return;
+            if (file) createFileLink(file);
+            else createLink();
         });
 
         // Clear is hidden by CSS without JS, so here it only needs its handler.
@@ -3310,6 +3532,7 @@
         updateSubmitLabel();
         fieldMarks = setupFieldMarks(content, (text) => !altHeld && detectKind(text) === "redirect");
         setupTtl();
+        setupFiles();
         renderHistory();
         applyHistoryOpen(); // open by default on load (or the remembered state)
         applyWindowWidth(); // the pre-paint script set it already; this keeps them one
@@ -3329,7 +3552,8 @@
         const terms = panel?.dataset.termsVersion
             ? { version: panel.dataset.termsVersion, sha256: panel.dataset.termsSha256 }
             : null;
-        const kind = /^Text/.test(metaText) ? "text" : "redirect";
+        const file = panel?.dataset.size !== undefined;
+        const kind = file ? "file" : /^Text/.test(metaText) ? "text" : "redirect";
         // What the form posted, as the server echoed it onto the panel (already
         // cut short there); a redirect gets the scheme the server stored it with.
         const raw = panel?.dataset.snippet ?? "";
@@ -3347,6 +3571,8 @@
             // snippet it echoed is cut short.
             chars: Number(panel?.dataset.chars) || undefined,
             lines: Number(panel?.dataset.lines) || undefined,
+            size: Number(panel?.dataset.size) || undefined,
+            image: panel?.dataset.image !== undefined || undefined,
             display,
             cast: readDisplay(panel?.dataset.cast),
             expires: when ? when[1] : null,
@@ -3422,7 +3648,7 @@
                 if (entry) {
                     renderUrlInto(resultLink, entry.url); // re-style after reading its text
                     const metaEl = document.getElementById("link-expiry");
-                    if (metaEl) buildMeta(metaEl, entry.kind, entry.expires, entry.uses);
+                    if (metaEl) buildMeta(metaEl, entry.image ? "image" : entry.kind, entry.expires, entry.uses);
                     setupResultCopy(resultLink);
                     setupResultActions(entry); // Preview only: the page carries no token
                     // Quiet ⌘C: focus the panel and copy on ⌘C without a visible selection.

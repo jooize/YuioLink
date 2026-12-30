@@ -650,6 +650,24 @@ mod tests {
         assert!(files::tests::files_in(&st.files).is_empty());
     }
 
+    /// Without `Sec-Fetch-Site`, a page's own form is known by its origin, which a
+    /// browser names only under this policy.
+    #[tokio::test]
+    async fn pages_with_a_checked_form_let_it_name_its_origin() {
+        let st = test_state().await;
+        db::insert_invite(&st.pool, "Anna", "t", 3600, 86_400, 1)
+            .await
+            .unwrap();
+        for uri in ["/", "/invite", "/invite/t"] {
+            let a = from(&st, TRUSTED, get(uri)).await;
+            assert_eq!(a.header("referrer-policy"), "same-origin", "{uri}");
+        }
+        let a = from(&st, STRANGER, get("/")).await;
+        assert_eq!(a.header("referrer-policy"), "no-referrer");
+        let own = with(post("/invite/t"), "origin", "http://yuio.test");
+        assert_eq!(from(&st, STRANGER, own).await.status, StatusCode::SEE_OTHER);
+    }
+
     #[tokio::test]
     async fn the_form_without_a_script_shares_a_file_or_text() {
         let st = test_state().await;
