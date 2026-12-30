@@ -42,7 +42,7 @@ off `DEFAULT_ALLOWED_SCHEMES` is printed and given no control.
 | Route | Method | Behavior |
 |-------|--------|----------|
 | `/create` | POST | `curl -d url=<url> [-d ttl=10m\|2h\|3d] [-d uses=1] https://yuio.link/create` → the short URL as plain text (JSON with `Accept: application/json`). Kind is auto-detected; `--data-binary @file` becomes a Text link. Rate-limited. No creator token is issued. |
-| `/create` | POST | `curl -F file=@photo.jpg [-F ttl=…] [-F uses=1] [-F name=Trip] [-F original=true] https://yuio.link/create` → the same for a file, from a sender who may share files. |
+| `/create` | POST | `curl -F file=@photo.jpg [-F ttl=…] [-F uses=1] [-F name=Trip] [-F caption=…] [-F location=59.3293,18.0686] [-F original=true] https://yuio.link/create` → the same for a file, from a sender who may share files. |
 
 `ttl` and `uses` are peeled off the **end** of the body, so an unencoded URL
 keeps its own `?a=1&b=2` query as long as they come last. That leniency cannot
@@ -61,7 +61,7 @@ full of `%` is not a form.
 | Route | Method | Behavior |
 |-------|--------|----------|
 | `/api/v0/links` | POST | Create (JSON: `kind`, `content`, `ttl_seconds?`, `max_uses?` (only `1`), `secret?`). `201 Created` + `Location` + a `creator_token`, returned only here (the server keeps only its SHA-256). Rate-limited. |
-| `/api/v0/files` | POST | Share a file (`multipart/form-data`: `file`, `ttl_seconds?`, `max_uses?` (only `1`), `secret?`, `name?`, `random_name?`, `original?`). Answers like `POST /links`, with `file` added. **403** for a sender who may not share files, before the body is read, and for another site's page; **413** over the size limit; **507** when the server's room for files is used up. Rate-limited. |
+| `/api/v0/files` | POST | Share a file (`multipart/form-data`: `file`, `ttl_seconds?`, `max_uses?` (only `1`), `secret?`, `name?`, `random_name?`, `caption?`, `location?`, `original?`). Answers like `POST /links`, with `file` added. **403** for a sender who may not share files, before the body is read, and for another site's page; **413** over the size limit; **507** when the server's room for files is used up. Rate-limited. |
 | `/api/v0/links/:name` | GET | Read without spending. For a **one-time** link this returns **metadata only** — no `target`/`content` — because disclosing the payload without spending the use would defeat the burn-after-read tamper evidence. The exception is its creator: with `Authorization: Bearer <creator_token>` the payload is included and the use stays unspent (a wrong token just gets metadata). Unlimited links include their `target`/`content`. |
 | `/api/v0/links/:name` | DELETE | Withdraw, authorized by `Authorization: Bearer <creator_token>`. `204`; the name stays reserved as a 410 tombstone until expiry. Wrong/missing token or unknown name are both `404` (reveals nothing). |
 | `/api/v0/openapi.yaml` | GET | The OpenAPI 3.1 description (embedded from `server/openapi.yaml`, so the served spec matches the binary). |

@@ -11,6 +11,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::emoji;
 use crate::files::{self, Image};
+use crate::holds::Warning;
 use crate::joining;
 use crate::phone;
 use crate::uploads::FileInfo;
@@ -672,7 +673,7 @@ fn result_output(made: Option<&Made>) -> Markup {
                     // app.js turns a left click into a copy.
                     a.result-copy #copy-result href=[made.map(|m| m.url)] hidden {
                         (stroke("M8.4 6h4.8c1.3 0 2.4 1.1 2.4 2.4v4.8c0 1.3-1.1 2.4-2.4 2.4H8.4c-1.3 0-2.4-1.1-2.4-2.4V8.4C6 7.1 7.1 6 8.4 6ZM3.6 12A2 2 0 0 1 2.4 10V4.4a2 2 0 0 1 2-2H10a2 2 0 0 1 1.9 1.2"))
-                        span.label { "Copy" }
+                        span.label { "Copy Link" }
                     }
                 }
             }
@@ -711,6 +712,17 @@ fn file_icon(size: u8) -> Markup {
     }
 }
 
+/// A map pin, a location's mark: app.js `pinIcon`.
+fn pin_icon() -> Markup {
+    html! {
+        svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true" {
+            path d="M7 12.6S2.9 9.1 2.9 5.6a4.1 4.1 0 0 1 8.2 0C11.1 9.1 7 12.6 7 12.6Z"
+                stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" {}
+            circle cx="7" cy="5.6" r="1.4" fill="currentColor" {}
+        }
+    }
+}
+
 /// The control that picks a file. The input works by itself; with script it is
 /// drawn as the paper clip of its label, and app.js shows what was picked, takes
 /// a file dropped or pasted on the composer, and says when one is too large
@@ -734,6 +746,11 @@ fn file_control(max: u64) -> Markup {
                 span { "Name" }
                 input type="text" name="name" maxlength="200" autocomplete="off"
                     placeholder="Optional";
+            }
+            label.file-rename {
+                span { "Caption" }
+                input type="text" name="caption" maxlength=(files::CAPTION_MAX)
+                    autocomplete="off" placeholder="Optional";
             }
             label.keep-original {
                 input #original type="checkbox" name="original" value="true";
@@ -1047,9 +1064,18 @@ pub fn result_page(link: &CreatedLink, redo: Option<&ResultRedo>) -> Markup {
     });
     let details = file.and_then(|f| match f.not_shown {
         Some(why) => Some(not_shown_note(why)),
-        None => f.details.and_then(details_note).map(str::to_owned),
+        None => f
+            .details
+            .and_then(|d| details_note(d, f.location.is_some()))
+            .map(str::to_owned),
     });
-    let notes: Vec<String> = [refusal, details, crowded].into_iter().flatten().collect();
+    let warned = file
+        .and_then(|f| f.warning)
+        .map(|w| warned_note(w).to_owned());
+    let notes: Vec<String> = [refusal, details, warned, crowded]
+        .into_iter()
+        .flatten()
+        .collect();
     let note = (!notes.is_empty()).then(|| notes.join(" "));
     let trimmed = content.trim();
     let snippet: String = trimmed.chars().take(1000).collect();
@@ -1344,11 +1370,39 @@ pub fn file_kind(image: bool) -> &'static str {
 
 /// What the sender is told became of what the file says beside its contents
 /// (`FileInfo::details`); app.js says the same.
-fn details_note(details: &str) -> Option<&'static str> {
+fn details_note(details: &str, located: bool) -> Option<&'static str> {
     match details {
+        "removed" | "none" if located => {
+            Some("Shared with its location, and without any time and camera details.")
+        }
         "removed" | "none" => Some("Shared without any place, time and camera details."),
         "kept" => Some("Shared as the original file, with anything hidden in it."),
         _ => None,
+    }
+}
+
+/// What the sender is told of a file its page warns of; app.js says the same.
+fn warned_note(warning: Warning) -> &'static str {
+    match warning {
+        Warning::Program => "Whoever opens the link is told that it is a program.",
+        Warning::Misnamed => {
+            "Its name does not match what is in it, and whoever opens the link is told so."
+        }
+    }
+}
+
+/// What a file's page warns of, before the line that is on all of them.
+fn file_warning(f: &FileInfo) -> Option<String> {
+    let end = files::extension(&f.name);
+    match (f.warning?, end, f.holds) {
+        (Warning::Misnamed, Some(end), Some(holds)) => Some(format!(
+            "Its name ends in .{end}, but it holds {}. ",
+            holds.words()
+        )),
+        _ => Some(
+            "This is a program. Once you run it, it can do anything you can on your device. "
+                .into(),
+        ),
     }
 }
 
@@ -1403,11 +1457,23 @@ pub fn file_page(v: &FileView) -> Markup {
             span.file-mark { (file_icon(44)) }
         }
         @if named { p.file-name { (v.file.name) } }
+        @if let Some(caption) = v.file.caption.as_deref() {
+            p.file-caption dir="auto" { (caption) }
+        }
         p.file-facts {
             @if let Some(image) = image { (image.label()) " image \u{b7} " }
             (crate::files::human_size(v.file.size))
             @if let (Some(w), Some(h)) = (v.file.width, v.file.height) {
                 " \u{b7} " (w) " \u{d7} " (h)
+            }
+        }
+        @if let Some(at) = v.file.location.as_deref().and_then(files::Location::parse) {
+            // Said in the open, since the picture may carry it too.
+            p.file-place {
+                (pin_icon())
+                "Taken at "
+                a href=(at.map_url()) target="_blank" rel="noopener noreferrer"
+                    title="Open the map at openstreetmap.org" { (at.words()) }
             }
         }
         a.btn.btn-block href=(src) download=(v.file.name) { "Download" }
@@ -1424,7 +1490,8 @@ pub fn file_page(v: &FileView) -> Markup {
         }
         @if image.is_none() {
             span.pv-caution.single {
-                "YuioLink does not check files. Open it only if you trust who sent it."
+                @if let Some(warning) = file_warning(v.file) { strong { (warning) } }
+                "YuioLink does not check files for harm. Open it only if you trust who sent it."
                 @if v.file.clean_path.is_some() {
                     " This is the original photo, which may say where and when it was taken."
                 }
@@ -4441,10 +4508,17 @@ pub fn help_page(base_url: &str) -> Markup {
         p.help-p {
             "A file expires with its link, like everything here. An image shows on the link's "
             "page, without its name and without the place, time and camera details saved in it, as long "
-            "as it is no larger than " (files::human_size(files::IMAGE_MAX)) ". "
+            "as it is no larger than " (files::human_size(files::IMAGE_MAX)) ". A photo that knows "
+            "where it was taken says so in the form: turn Location on to share that too. "
             "Anything else is a file to download, exactly as it was, with its name and whatever "
             "is hidden in it: a document can say who wrote it, and a video where it was made. To "
-            "share a photo that way, open the menu beside its size and pick Original."
+            "share a photo that way, open the menu beside its size and pick File."
+        }
+        p.help-p {
+            "Any file can have a caption, which shows on the link's page. If a photo already "
+            "carries one, it stands in the form for you to change or remove. A file\u{2019}s page "
+            "says when it is a program, and when its name says something else than what is in it. "
+            "That is not a check for harm."
         }
         p.help-p {
             "A HEIC photo becomes a JPEG where your browser can turn it into one, as Safari can. "

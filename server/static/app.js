@@ -340,6 +340,13 @@
             ["circle", { fill: "currentColor", cx: "4.6", cy: "5.3", r: "1.05" }],
             ["path", { ...round, d: "m2 10.2 3-2.6 1.9 1.6L9.6 6.6l2.8 2.6", "stroke-width": "1.4" }],
         ]);
+    // A map pin, struck through while the place it stands for is left out.
+    const pinIcon = (off) =>
+        icon(14, "0 0 14 14", [
+            ["path", { ...round, d: "M7 12.6S2.9 9.1 2.9 5.6a4.1 4.1 0 0 1 8.2 0C11.1 9.1 7 12.6 7 12.6Z", "stroke-width": "1.4" }],
+            ["circle", { fill: "currentColor", cx: "7", cy: "5.6", r: "1.4" }],
+            ...(off ? [["path", { ...round, d: "M1.6 1.6 12.4 12.4", "stroke-width": "1.4" }]] : []),
+        ]);
     // --- small pictures of what was shared ---
     // A square from the middle of `picture`, on a canvas: the page's policy lets an
     // <img> show only what the site serves. White under it, for one that is
@@ -1791,7 +1798,7 @@
             copy.href = it.url;
             copy.append(copyIcon(), copiedIcon());
             copy.setAttribute("aria-label", `Copy Link ${rowName}`);
-            copy.title = "Copy the link";
+            copy.title = "Copy Link";
             copy.addEventListener("click", (event) => {
                 event.preventDefault();
                 copyToClipboard(it.url, copy);
@@ -3309,9 +3316,78 @@
         const isHeic = (file) => HEIC.test(file.type) || /\.hei[cf]$/i.test(file.name);
         const isPicture = (file) => isHeic(file) || /^image\/(png|jpeg|gif|webp|avif)$/.test(file.type);
         const cleanable = (file) => isPicture(file) && file.size <= Number(fileInput.dataset.imageMax);
-        // The chosen file made ready: { file, jpeg, picture }. `jpeg` is a HEIC photo
-        // turned into one, where the browser can read it, since few others can;
-        // `picture` is its small picture.
+        // What a photo says of itself that its sender may want to pass on: a caption
+        // (written on the phone, say) and where it was taken. The server takes both
+        // out unseen, so they are read here and sent again beside the file, once
+        // they have been shown. The same few blocks are in every kind of image, so
+        // they are searched for, not reached through each kind's own structure.
+        const readDetails = async (file) => {
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            // One character for each byte, so a place in the one is the same in the other.
+            const text = new TextDecoder("latin1").decode(bytes);
+            const utf8 = (from, to) => {
+                const part = bytes.subarray(from, to);
+                try { return new TextDecoder("utf-8", { fatal: true }).decode(part); } catch { return new TextDecoder("latin1").decode(part); }
+            };
+            const found = { caption: "", location: "" };
+
+            // XMP, where a caption is in full, then IPTC.
+            const xmp = /<dc:description>\s*<rdf:Alt>\s*<rdf:li[^>]*>/.exec(text);
+            if (xmp) {
+                const from = xmp.index + xmp[0].length;
+                found.caption = utf8(from, text.indexOf("<", from))
+                    .replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(lt|gt|quot|apos|amp));/gi, (all, hex, dec, name) => {
+                        if (name) return { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" }[name.toLowerCase()];
+                        const n = hex ? Number.parseInt(hex, 16) : Number(dec);
+                        return n <= 0x10ffff ? String.fromCodePoint(n) : all;
+                    });
+            }
+            const iptc = text.indexOf("8BIM\x04\x04");
+            const line = found.caption.trim() || iptc < 0 ? -1 : text.indexOf("\x1c\x02\x78", iptc);
+            if (line > 0 && line - iptc < 65000) {
+                found.caption = utf8(line + 5, line + 5 + bytes[line + 3] * 256 + bytes[line + 4]);
+            }
+
+            // Exif: a directory of numbered entries, led by the order of its bytes.
+            const exif = /(?:Exif\0\0|eXIf|EXIF[^]{4})(?=II\*\0|MM\0\*)/.exec(text);
+            if (exif) try {
+                const start = exif.index + exif[0].length;
+                const little = text[start] === "I";
+                const view = new DataView(bytes.buffer, start);
+                const long = (at) => view.getUint32(at, little);
+                const entries = (at) => new Map(Array.from({ length: view.getUint16(at, little) }, (_, i) => {
+                    const entry = at + 2 + i * 12;
+                    return [view.getUint16(entry, little), { count: long(entry + 4), at: entry + 8 }];
+                }));
+                const main = entries(long(4));
+                const said = main.get(0x010e);
+                if (!found.caption.trim() && said) {
+                    const from = start + (said.count > 4 ? long(said.at) : said.at);
+                    const words = utf8(from, from + said.count).replace(/\0[^]*$/, "");
+                    // Many cameras write their own name there: "OLYMPUS DIGITAL CAMERA".
+                    if (!/^[A-Z0-9 ._-]*$/.test(words.trim())) found.caption = words;
+                }
+                const gps = main.has(0x8825) && entries(long(main.get(0x8825).at));
+                if (gps && [1, 2, 3, 4].every((tag) => gps.has(tag))) {
+                    const degrees = (tag, minus) => {
+                        const at = long(gps.get(tag).at);
+                        const [d, m, s] = [0, 8, 16].map((n) => long(at + n) / (long(at + n + 4) || 1));
+                        const all = d + m / 60 + s / 3600;
+                        return String.fromCharCode(view.getUint8(gps.get(tag - 1).at)) === minus ? -all : all;
+                    };
+                    const [north, east] = [degrees(2, "S"), degrees(4, "W")];
+                    // Zero and zero is a camera that did not know.
+                    if (Math.abs(north) <= 90 && Math.abs(east) <= 180 && (north || east)) found.location = `${north.toFixed(5)},${east.toFixed(5)}`;
+                }
+            } catch { /* cut short or spoiled: nothing to pass on */ }
+            found.caption = found.caption.replace(/\r\n?/g, "\n").trim().slice(0, CAPTION_MAX);
+            return found;
+        };
+
+        // The chosen file made ready: { file, jpeg, picture, caption, location }.
+        // `jpeg` is a HEIC photo turned into one, where the browser can read it,
+        // since few others can; `picture` is its small picture; the others are what
+        // it says of itself (readDetails).
         let ready = null;
         const goesAsImage = () => !!ready && !originalBox.checked && cleanable(ready.file) && (!isHeic(ready.file) || !!ready.jpeg);
         // Drawn the right way up and in its own wide color, at a quality where the
@@ -3326,8 +3402,12 @@
             return blob?.type === "image/jpeg" && blob.size > 1000 ? new File([blob], name, { type: "image/jpeg" }) : null;
         };
         const prepare = async (file) => {
-            const out = { file, jpeg: null, picture: null };
-            if (!cleanable(file) || typeof createImageBitmap !== "function") return out;
+            const out = { file, jpeg: null, picture: null, caption: "", location: "" };
+            if (!cleanable(file)) return out;
+            try {
+                Object.assign(out, await readDetails(file));
+            } catch { /* gone, or not readable after all */ }
+            if (typeof createImageBitmap !== "function") return out;
             try {
                 const picture = await createImageBitmap(file);
                 out.picture = thumbCanvas(picture);
@@ -3341,9 +3421,12 @@
         fileNote = () => {
             const file = chosenFile();
             if (!file || (ready?.file !== file && cleanable(file))) return "";
-            if (goesAsImage()) return "";
+            const place = !canLocate() ? ""
+                : located ? "The link\u2019s page will say where this photo was taken."
+                    : "This photo says where it was taken. That will be removed, unless you turn Location on.";
+            if (goesAsImage()) return place;
             if (isPicture(file) && !cleanable(file)) return `This image is over ${fileInput.dataset.imageLimit}, too large to clean here. It will be shared as the original file, with hidden details, such as where it was taken.`;
-            if (cleanable(file) && !originalBox.checked) return "This browser can\u2019t turn a HEIC photo into a JPEG, so it will be a file to download, without its hidden details.";
+            if (cleanable(file) && !originalBox.checked) return `This browser can\u2019t turn a HEIC photo into a JPEG, so it will be a file to download, without its hidden details.${place && ` ${place}`}`;
             return cleanable(file)
                 ? "Shared as the original file, with hidden details, such as where it was taken."
                 : "Shared as a file, exactly as it is, with anything hidden in it.";
@@ -3360,6 +3443,64 @@
                 paintChosen();
                 attached.querySelector(".attached-as")?.focus();
             }));
+
+        // Whether to share where the photo was taken. Never unless asked: a photo
+        // from a computer can carry a place nobody chose to share. As the original
+        // file it goes along with everything else, so there is nothing to choose.
+        let located = false;
+        const canLocate = () => !!ready?.location && !originalBox.checked;
+        const placeButton = () => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "attached-as attached-place";
+            const paint = () => {
+                button.setAttribute("aria-pressed", String(located));
+                button.setAttribute("aria-label", "Share where it was taken");
+                button.title = located ? "The place it was taken is shared" : "The place it was taken will be removed";
+                button.replaceChildren(pinIcon(!located), located ? "Location On" : "Location Off");
+            };
+            button.addEventListener("click", () => {
+                located = !located;
+                paint();
+                updateSubmitLabel();
+            });
+            paint();
+            return button;
+        };
+
+        // The caption: a line under the rest, as tall as what is in it. One the photo
+        // carries is put there for its sender to see, change or remove, unless they
+        // have written in it already.
+        const CAPTION_MAX = 500;
+        let captioned = false;
+        const captionInput = () => attached.querySelector(".attached-caption textarea");
+        const setCaption = (text) => {
+            const input = captionInput();
+            if (input.value !== text) input.value = text;
+            // Holds the field as tall as what is in it; a last empty line counts.
+            input.previousElementSibling.textContent = `${text || input.placeholder}\u200b`;
+        };
+        const captionField = () => {
+            const input = document.createElement("textarea");
+            input.rows = 1;
+            input.maxLength = CAPTION_MAX;
+            input.placeholder = "Add a caption";
+            input.dir = "auto";
+            input.setAttribute("aria-label", "Caption");
+            input.addEventListener("input", () => { captioned = true; setCaption(input.value); });
+            input.addEventListener("keydown", (event) => {
+                // As in the name: Enter is done with it, and Shift makes a new line.
+                if (event.isComposing || event.key !== "Enter" || event.shiftKey) return;
+                event.preventDefault();
+                submitBtn.focus();
+            });
+            const room = span("attached-room", "");
+            room.setAttribute("aria-hidden", "true");
+            const field = document.createElement("label");
+            field.className = "attached-caption";
+            field.append(room, input);
+            return field;
+        };
 
         // What the file will be called. Its name is a field: what stands in it is
         // what people get, and empty means a random name. The end, which says what
@@ -3480,7 +3621,11 @@
                     else openSetting(kind, "Share As", asItems(), event.detail === 0);
                 });
             }
-            line.replaceChildren(span("attached-size", humanSize(file.size)), " \u00b7 ", kind);
+            const is = span("attached-is", "");
+            is.append(span("attached-size", humanSize(file.size)), " \u00b7 ", kind);
+            line.replaceChildren(is);
+            if (canLocate()) line.append(placeButton());
+            if (ready?.caption && !captioned) setCaption(ready.caption);
             attached.querySelector(".attached-end").textContent = endOf(file);
             if (!named) setName(staysOriginal(file) ? ownStem(file) : "", false);
             attached.querySelector(".attached-thumb").replaceChildren(
@@ -3500,8 +3645,8 @@
             }
             const words = document.createElement("span");
             words.className = "attached-words";
-            words.append(nameField(file), span("attached-line", ""));
-            named = false;
+            words.append(nameField(file), span("attached-line", ""), captionField());
+            named = located = captioned = false;
             const away = document.createElement("button");
             away.type = "button";
             away.className = "attached-remove";
@@ -3510,6 +3655,7 @@
             away.append(icon(10, "0 0 10 10", [["path", { ...round, d: "M1.5 1.5 8.5 8.5M8.5 1.5 1.5 8.5", "stroke-width": "1.8" }]]));
             away.addEventListener("click", () => { detach(); content.focus(); });
             attached.replaceChildren(span("attached-thumb", ""), words, away);
+            setCaption("");
             if (ready?.file !== file) {
                 ready = null;
                 preparing = prepare(file).then((done) => {
@@ -3580,6 +3726,9 @@
             const name = nameInput().value.trim();
             if (name) fields.name = name;
             else fields.random_name = "true";
+            const caption = captionInput().value.trim();
+            if (caption) fields.caption = caption;
+            if (located && canLocate()) fields.location = ready.location;
             const bar = document.createElement("progress");
             bar.max = 1;
             bar.value = 0;
@@ -3597,16 +3746,20 @@
                 if (!data) return; // taken back while it was being sent
                 const image = !!data.file.image;
                 const thumb = image && ready?.picture ? packThumb(ready.picture) : undefined;
-                // The same words as views.rs `details_note` and `not_shown_note`.
+                // The same words as views.rs `details_note`, `not_shown_note` and
+                // `warned_note`.
                 const note = data.file.not_shown
                     ? `${data.file.not_shown === "too_large" ? `This image is over ${fileInput.dataset.imageLimit}, too large to clean here` : "This image could not be cleaned"}, so it was shared as the original file, with hidden details, such as where it was taken.`
                     : data.file.details === "kept"
                         ? "Shared as the original file, with anything hidden in it."
-                        : "Shared without any place, time and camera details.";
+                        : data.file.location
+                            ? "Shared with its location, and without any time and camera details."
+                            : "Shared without any place, time and camera details.";
+                const warned = { program: "Whoever opens the link is told that it is a program.", misnamed: "Its name does not match what is in it, and whoever opens the link is told so." }[data.file.warning];
                 const entry = { url: data.url, name: data.name, kind: "file", uses, secret: priv, snippet: name ? data.file.name : file.name, size: data.file.size, image: image || undefined, thumb, expires: data.expires_at, token: data.creator_token, terms: data.terms, created: Date.now() };
                 addHistory(entry);
                 renderHistory();
-                showReady({ ...entry, words: data.words }, thumb, [note]);
+                showReady({ ...entry, words: data.words }, thumb, [note, warned].filter(Boolean));
                 scheduleTick();
                 fileInput.value = "";
             } catch (e) {

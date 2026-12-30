@@ -10,8 +10,9 @@
 //! Whether the sender may share files (`access.rs`) is settled before the first
 //! byte of the file is read, so nobody else can fill the disk or the connection.
 //!
-//! Every surface also takes `original`: `true` keeps an image as the file it was
-//! sent as (`files.rs`).
+//! Every surface also takes what the sender says of the file (`files::Said`):
+//! `name` or `random_name`, `caption`, `location`, and `original`, where `true`
+//! keeps an image as the file it was sent as.
 
 use std::collections::BTreeMap;
 
@@ -26,8 +27,10 @@ use crate::config::DEFAULT_TTL_SECS;
 use crate::db;
 use crate::error::AppError;
 use crate::files::{
-    self, FileError, Image, Naming, NotShown, Received, Receiving, disposition, human_size,
+    self, FileError, Image, Location, Naming, NotShown, Received, Receiving, Said, disposition,
+    human_size,
 };
+use crate::holds::{self, Holds, Warning};
 use crate::web::{self, AppState, CreateError, CreateResponse, FieldError};
 
 /// All fields but the file, together: a pasted text and some settings. The
@@ -215,8 +218,27 @@ pub async fn read(
             ));
         }
     };
+    let caption = fields
+        .remove("caption")
+        .map_or(Ok(None), |c| files::clean_caption(&c))
+        .map_err(|()| UploadError::Malformed("A caption can be up to 500 characters."))?;
+    let location = fields
+        .remove("location")
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| {
+            Location::parse(&l).ok_or(UploadError::Malformed(
+                "`location` must be degrees north and east, like `59.3293,18.0686`.",
+            ))
+        })
+        .transpose()?;
+    let said = Said {
+        naming,
+        original,
+        caption,
+        location,
+    };
     let file = match arrived {
-        Some((receiving, name)) => Some(receiving.finish(&name, naming, original).await?),
+        Some((receiving, name)) => Some(receiving.finish(&name, said).await?),
         None => None,
     };
     Ok(Sent { fields, file })
@@ -258,6 +280,18 @@ pub struct FileInfo {
     pub path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clean_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
+    /// Where it was taken, when the sender chose to say: `59.32930,18.06860`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    /// What its page warns of: that it is a `program`, or `misnamed`, holding
+    /// something its name does not say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<Warning>,
+    /// What is in it, where that is known.
+    #[serde(skip)]
+    pub holds: Option<Holds>,
     /// Whether its name is its own or one it was given, and not a random one.
     #[serde(skip)]
     pub named: bool,
@@ -286,6 +320,10 @@ impl FileInfo {
             not_shown: f.not_shown,
             path: Some(segment(&f.id, f.cleaned)),
             clean_path: f.copy.map(|(kind, _)| segment(&f.id, Some(kind))),
+            caption: f.caption.clone(),
+            location: f.location.map(|l| l.to_string()),
+            warning: holds::warning(&f.name, f.holds),
+            holds: f.holds,
             named: !f.name.starts_with(&files::address(&f.id)),
         }
     }
@@ -317,7 +355,12 @@ impl FileInfo {
         let cleaned = d.clean_type.as_deref().and_then(Image::from_media_type);
         let segment = segment(&d.content, cleaned);
         let copy = d.copy_type.as_deref().and_then(Image::from_media_type);
+        let holds = d.file_holds.as_deref().and_then(Holds::from_stored);
         Some(Self {
+            caption: d.file_caption.clone(),
+            location: d.file_location.clone(),
+            warning: holds::warning(&name, holds),
+            holds,
             path: Some(format!("/{}/{segment}", d.name)),
             clean_path: copy.map(|c| format!("/{}/{}", d.name, self::segment(&d.content, Some(c)))),
             not_shown: None,
@@ -459,6 +502,9 @@ pub async fn store(
                 pixels: file.pixels,
                 clean_type: file.cleaned.map(Image::media_type),
                 copy: file.copy.map(|(kind, size)| (kind.media_type(), size)),
+                caption: file.caption.as_deref(),
+                location: file.location.map(|l| l.to_string()),
+                holds: file.holds.map(Holds::as_str),
                 invite_id: who.and_then(Uploader::invite_id),
             }),
         },
@@ -685,6 +731,118 @@ mod tests {
             !f.body.windows(3).any(|w| w == b"GPS"),
             "a place was served"
         );
+    }
+
+    #[tokio::test]
+    async fn a_caption_and_a_place_are_shared_only_when_given() {
+        let st = test_state().await;
+        let photo = fixtures::phone_jpeg(6);
+        let fields = [
+            ("caption", "By the lake <3\r\nin May\u{202E}"),
+            ("location", "59.3293, 18.0686"),
+        ];
+        let j = share(&st, &fields, "a.jpg", &photo).await.json();
+        assert_eq!(j["file"]["caption"], "By the lake <3\nin May");
+        assert_eq!(j["file"]["location"], "59.32930,18.06860");
+        assert_eq!(j["file"]["details"], "removed");
+        let name = j["name"].as_str().unwrap().to_owned();
+        let html = from(&st, STRANGER, get(&format!("/{name}"))).await.text();
+        assert!(html.contains("By the lake &lt;3\nin May</p>"), "{html}");
+        assert!(html.contains("59.32930\u{b0} N, 18.06860\u{b0} E</a>"));
+        // The picture carries the place, and nothing else the camera wrote.
+        let bytes = from(&st, STRANGER, get(j["file"]["path"].as_str().unwrap()))
+            .await
+            .body;
+        assert!(bytes.windows(4).any(|w| w == [0x88, 0x25, 0, 4]));
+        assert!(!bytes.windows(3).any(|w| w == b"GPS"));
+        // Neither outlives the file.
+        sqlx::query("UPDATE links SET withdrawn = 1")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        files::sweep(&st.pool, &st.files).await.unwrap();
+        let left: (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT file_caption, file_location FROM links")
+                .fetch_one(&st.pool)
+                .await
+                .unwrap();
+        assert_eq!(left, (None, None));
+
+        // Unasked, the photo's own place is gone, and the page says neither.
+        let j = share(&st, &[("caption", " ")], "a.jpg", &photo)
+            .await
+            .json();
+        assert!(j["file"].get("location").is_none() && j["file"].get("caption").is_none());
+        let page = format!("/{}", j["name"].as_str().unwrap());
+        let html = from(&st, STRANGER, get(&page)).await.text();
+        assert!(!html.contains("Taken at") && !html.contains("file-caption"));
+
+        for (field, value) in [
+            ("location", "here"),
+            ("location", "91,0"),
+            ("caption", &"a".repeat(501)),
+        ] {
+            let a = from(
+                &st,
+                TRUSTED,
+                form(API, &[(field, value)], &[("a.jpg", &photo)]),
+            )
+            .await;
+            assert_eq!(a.status, StatusCode::BAD_REQUEST, "{field}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_one_time_files_caption_waits_for_its_reveal() {
+        let st = test_state().await;
+        let fields = [
+            ("caption", "A surprise"),
+            ("location", "1,2"),
+            ("max_uses", "1"),
+        ];
+        let j = share(&st, &fields, "a.jpg", &fixtures::phone_jpeg(1))
+            .await
+            .json();
+        let name = j["name"].as_str().unwrap();
+        for path in [format!("/{name}"), format!("/api/v0/links/{name}")] {
+            let said = from(&st, STRANGER, get(&path)).await.text();
+            assert!(
+                !said.contains("surprise") && !said.contains("1.00000"),
+                "{path}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_page_warns_of_programs_and_wrong_names() {
+        let st = test_state().await;
+        let exe = b"MZ\x90\0\x03\0\0\0\x04\0\0\0\xFF\xFF\0\0".as_slice();
+        for (name, bytes, warning, says) in [
+            (
+                "setup.exe",
+                exe,
+                Some("program"),
+                Some("This is a program."),
+            ),
+            (
+                "invoice.pdf",
+                exe,
+                Some("misnamed"),
+                Some("Its name ends in .pdf, but it holds a program."),
+            ),
+            ("invoice.pdf", b"%PDF-1.7 and so on", None, None),
+            ("notes.txt", b"MZ, and other letters", None, None),
+        ] {
+            let j = share(&st, &[], name, bytes).await.json();
+            assert_eq!(j["file"]["warning"].as_str(), warning, "{name}");
+            let page = format!("/{}", j["name"].as_str().unwrap());
+            let html = from(&st, STRANGER, get(&page)).await.text();
+            assert!(html.contains("does not check files for harm"));
+            match says {
+                Some(says) => assert!(html.contains(says), "{html}"),
+                None => assert!(!html.contains("<strong>"), "{name}"),
+            }
+        }
     }
 
     #[tokio::test]

@@ -85,6 +85,9 @@ ipnet = "2"
 # (place, time, device) without re-encoding the picture.
 imagesize = "0.13"
 img-parts = "0.4"
+# What an uploaded file holds, by its first bytes, to say when its name claims
+# something else. No dependencies of its own.
+infer = { version = "0.22", default-features = false }
 # How much room the disk has left (statvfs), which the room for files follows.
 rustix = { version = "1", features = ["fs"] }
 tower-http = { version = "0.6", features = ["trace", "cors"] }

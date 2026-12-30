@@ -71,10 +71,11 @@ give the pass up.
 | An uploaded page or script running as this site | Only PNG, JPEG, GIF, WebP and AVIF, told by their bytes, are served as what they are. All else is `application/octet-stream` with `nosniff`, as an attachment. SVG counts as a file. | A flaw in a browser's image decoder. |
 | A harmful download | Nothing. The page says that files are not checked. | The recipient has to trust the sender. |
 | A name that shows one extension and has another | Hidden and control characters are taken out on arrival, and the shown name is the saved one. A sender can choose the name but not its extension. | Letters that look like others. |
-| An image telling where it was taken, or by whom | Its name goes unless the sender picks it. JPEG, PNG, WebP, GIF, HEIC and AVIF keep a list of what stays (picture, color, which way up), and all else goes, with anything appended after the picture. An image this cannot be done to becomes a file. | What the picture itself shows. |
+| A name that says something else than the file holds | The first bytes are compared with the extension, and the page says when they disagree, or when it is a program (`server/src/holds.rs`). | Only common types are known, and only by how they begin. It is silent when unsure. This is no check for harm. |
+| An image telling where it was taken, or by whom | Its name goes unless the sender picks it. JPEG, PNG, WebP, GIF, HEIC and AVIF keep a list of what stays (picture, color, which way up), and all else goes, with anything appended after the picture. An image this cannot be done to becomes a file. | What the picture itself shows, and a caption or place the sender chose to share. |
 | A file telling more than its sender knows | It is kept as it was sent, and both the sender and the recipient are told so. | Whatever is in it: a document's author, a video's place. |
 | An address that comes to show something else | A link's name is used again once it has expired, so nothing on another site may lean on it. A file's own address holds a random part made for it, and shows that file or nothing. | |
-| A file outliving its link | Deleted at the next sweep (a minute) after it expires, or at once when its creator deletes it. Never in the database, so never in its backups. | Copies people saved. A disk's own snapshots, if the host takes them. |
+| A file outliving its link | Deleted at the next sweep (a minute) after it expires, or at once when its creator deletes it. Never in the database, so never in its backups. Its name, caption and place are in the database until then, and in the nightly backups for a week. | Copies people saved. A disk's own snapshots, if the host takes them. |
 
 A one-time file is spent at Reveal. It is fetched after its page, so it cannot go
 with that page as text does: it stays ten minutes for the browser that revealed
@@ -96,6 +97,19 @@ one, `random_name=true` a random one. Unless they say, a cleaned image gets a
 random name, since its own can say when it was taken, and any other file keeps
 its own. The extension always follows what the file is. The form shows the name
 as a field that holds exactly what people will get.
+
+A **caption** (`caption`, up to 500 characters) shows on the link's page as plain
+text. It is not written into the file. The **place** a photo was taken
+(`location`, as `59.3293,18.0686`) is only shared when the sender turns it on.
+Then the page shows it with a link to a map, and it is written back into a JPEG,
+PNG or WebP, alone, so that it is still there once the picture is saved.
+
+The rule behind both: what a sender cannot see is taken out, and what they have
+seen may stay. So the form reads a photo's own caption and place in the browser
+(`readDetails` in app.js) and shows them. The caption stands in its field to be
+changed or removed. The place is off until it is turned on, since a photo from a
+computer can carry one nobody chose to share. Without script neither is read, and
+only the caption can be given.
 
 The bytes are at `/NAME/ADDRESS`, where the address is twelve random characters
 made for the file, and in the page and the API's `file.path`. The characters are

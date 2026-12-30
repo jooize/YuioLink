@@ -15,7 +15,8 @@
 //! - A photo carries where and when it was taken, and by which device. That is
 //!   taken out on arrival ([`without_details`]), before the file has a name
 //!   anyone could open, and the picture itself is not re-encoded. Its own name
-//!   goes too. An image this cannot be done to is no image here but a file.
+//!   goes too. An image this cannot be done to is no image here but a file. The
+//!   place alone is written back when the sender asks for it ([`Location`]).
 //! - A file is kept exactly as it was sent, with whatever it holds, and the
 //!   sender and the recipient are told so. An image is one when its sender asks
 //!   for the original.
@@ -38,6 +39,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::io::ReaderStream;
 
+use crate::holds::Holds;
 use crate::{db, heif};
 
 /// Uploads received at once. More wait their turn.
@@ -58,6 +60,9 @@ const ORPHAN_AGE: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// Longest file name kept, in bytes: what common file systems take.
 const NAME_MAX: usize = 200;
+
+/// Longest caption taken, in characters. app.js stops typing there.
+pub const CAPTION_MAX: usize = 500;
 
 /// The images told apart from other files. SVG is a document that can hold
 /// script, and is not one of them.
@@ -233,6 +238,10 @@ pub struct Received {
     pub copy: Option<(Image, u64)>,
     /// Why an image sent to be shown is a file instead.
     pub not_shown: Option<NotShown>,
+    pub caption: Option<String>,
+    pub location: Option<Location>,
+    /// For a file kept as it was sent: what is in it, where that is known.
+    pub holds: Option<Holds>,
     on_disk: Vec<OnDisk>,
     _arriving: Arriving,
 }
@@ -422,14 +431,14 @@ impl Receiving {
     }
 
     /// All of it has arrived: give it its id, and see whether it is an image and
-    /// can be cleaned. With `original` it stays the file it was sent as, whatever
-    /// it is.
-    pub async fn finish(
-        mut self,
-        sent_name: &str,
-        naming: Naming,
-        original: bool,
-    ) -> Result<Received, FileError> {
+    /// can be cleaned.
+    pub async fn finish(mut self, sent_name: &str, said: Said) -> Result<Received, FileError> {
+        let Said {
+            naming,
+            original,
+            caption,
+            location,
+        } = said;
         let size = self.arriving.mine;
         if size == 0 {
             return Err(FileError::Empty);
@@ -447,7 +456,8 @@ impl Receiving {
         tokio::task::spawn_blocking(move || {
             let _turn = turn;
             let from = part.0.as_deref().expect("set until dropped");
-            let sniffed = Image::sniff(&read_head(from)?);
+            let head = read_head(from)?;
+            let sniffed = Image::sniff(&head);
             let image = sniffed.filter(|_| size <= IMAGE_MAX);
             let clean = match image {
                 Some(kind) => {
@@ -469,6 +479,9 @@ impl Receiving {
                     (None, Some(_)) if !original => Some(NotShown::Unreadable),
                     _ => None,
                 },
+                caption,
+                location,
+                holds: None,
                 on_disk: vec![OnDisk(Some(path.clone()))],
                 _arriving: arriving,
                 id,
@@ -485,7 +498,12 @@ impl Receiving {
                     received.copy = Some((kind, clean.len() as u64));
                 }
                 Some((kind, changed, clean)) => {
-                    if changed {
+                    let located = location.and_then(|l| with_location(kind, &clean, l));
+                    let clean = match &located {
+                        Some(located) => located.clone(),
+                        None => clean,
+                    };
+                    if changed || located.is_some() {
                         std::fs::write(from, &clean)?;
                     }
                     received.cleaned = Some(kind);
@@ -505,6 +523,9 @@ impl Receiving {
                 }
             }
             received.name = naming.name(&received.id, &sent_name, received.cleaned);
+            if received.cleaned.is_none() {
+                received.holds = Holds::sniff(&head);
+            }
             std::fs::rename(from, &path)?;
             Ok(received)
         })
@@ -814,6 +835,31 @@ fn orientation(exif: &[u8]) -> Option<u16> {
     })
 }
 
+/// A cleaned image with the place its sender chose to share written back, alone,
+/// so that it is still there once the image is saved. `None` for a format this
+/// does not write; then only the link's page says it.
+fn with_location(kind: Image, clean: &Bytes, location: Location) -> Option<Bytes> {
+    let exif = |old: Option<Bytes>| Some(location.exif(old.and_then(|e| orientation(&e))));
+    match kind {
+        Image::Jpeg => {
+            let mut jpeg = Jpeg::from_bytes(clean.clone()).ok()?;
+            jpeg.set_exif(exif(jpeg.exif()));
+            Some(jpeg.encoder().bytes())
+        }
+        Image::Png => {
+            let mut png = Png::from_bytes(clean.clone()).ok()?;
+            png.set_exif(exif(png.exif()));
+            Some(png.encoder().bytes())
+        }
+        Image::WebP => {
+            let mut webp = WebP::from_bytes(clean.clone()).ok()?;
+            webp.set_exif(exif(webp.exif()));
+            Some(webp.encoder().bytes())
+        }
+        Image::Gif | Image::Avif | Image::Heic => None,
+    }
+}
+
 /// An Exif block that says which way up the picture is and nothing else.
 fn only_orientation(turn: u16) -> Bytes {
     let mut out = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01".to_vec();
@@ -830,6 +876,133 @@ fn is_turned(jpeg: &Bytes) -> bool {
         .and_then(|j| j.exif())
         .and_then(|e| orientation(&e))
         .is_some_and(|turn| turn >= 5)
+}
+
+// --------------------------------------------------------------------------
+// What the sender says of a file
+// --------------------------------------------------------------------------
+
+/// Everything but the file and the link's terms.
+#[derive(Debug, Default)]
+pub struct Said {
+    pub naming: Naming,
+    /// Keep an image as the file it was sent as.
+    pub original: bool,
+    pub caption: Option<String>,
+    pub location: Option<Location>,
+}
+
+/// A place on Earth in degrees, north and east positive.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Location {
+    north: f64,
+    east: f64,
+}
+
+impl Location {
+    /// From `59.3293,18.0686`.
+    pub fn parse(s: &str) -> Option<Self> {
+        let (north, east) = s.split_once(',')?;
+        let within = |s: &str, max: f64| {
+            let n = s.trim().parse::<f64>().ok()?;
+            (n.abs() <= max).then_some(n)
+        };
+        Some(Self {
+            north: within(north, 90.0)?,
+            east: within(east, 180.0)?,
+        })
+    }
+
+    /// For a person: `59.32930\u{b0} N, 18.06860\u{b0} E`.
+    pub fn words(self) -> String {
+        format!(
+            "{:.5}\u{b0} {}, {:.5}\u{b0} {}",
+            self.north.abs(),
+            if self.north < 0.0 { 'S' } else { 'N' },
+            self.east.abs(),
+            if self.east < 0.0 { 'W' } else { 'E' },
+        )
+    }
+
+    /// A map with a pin there.
+    pub fn map_url(self) -> String {
+        let (n, e) = (self.north, self.east);
+        format!("https://www.openstreetmap.org/?mlat={n:.5}&mlon={e:.5}#map=15/{n:.5}/{e:.5}")
+    }
+
+    /// An Exif block with this place and which way up the picture is, and nothing
+    /// else.
+    fn exif(self, turn: Option<u16>) -> Bytes {
+        /// One entry of a directory: its tag, type and count, then its value or
+        /// where that is.
+        fn entry(out: &mut Vec<u8>, tag: u16, kind: u16, count: u32, value: [u8; 4]) {
+            out.extend(tag.to_be_bytes());
+            out.extend(kind.to_be_bytes());
+            out.extend(count.to_be_bytes());
+            out.extend(value);
+        }
+        const BYTE: u16 = 1;
+        const ASCII: u16 = 2;
+        const SHORT: u16 = 3;
+        const LONG: u16 = 4;
+        const RATIONAL: u16 = 5;
+        let mut out = b"MM\0*\0\0\0\x08".to_vec();
+        let entries = 1 + u16::from(turn.is_some());
+        out.extend(entries.to_be_bytes());
+        if let Some(turn) = turn {
+            let [a, b] = turn.to_be_bytes();
+            entry(&mut out, 0x0112, SHORT, 1, [a, b, 0, 0]);
+        }
+        // Past this entry and the end of the directory.
+        let gps = out.len() as u32 + 12 + 4;
+        entry(&mut out, 0x8825, LONG, 1, gps.to_be_bytes());
+        out.extend([0; 4]);
+        // The place has five entries, and its two angles after them.
+        let angles = gps + 2 + 5 * 12 + 4;
+        let side = |n: f64, plus: u8, minus: u8| [if n < 0.0 { minus } else { plus }, 0, 0, 0];
+        out.extend(5u16.to_be_bytes());
+        entry(&mut out, 0, BYTE, 4, [2, 3, 0, 0]);
+        entry(&mut out, 1, ASCII, 2, side(self.north, b'N', b'S'));
+        entry(&mut out, 2, RATIONAL, 3, angles.to_be_bytes());
+        entry(&mut out, 3, ASCII, 2, side(self.east, b'E', b'W'));
+        entry(&mut out, 4, RATIONAL, 3, (angles + 24).to_be_bytes());
+        out.extend([0; 4]);
+        for angle in [self.north, self.east] {
+            // Degrees, minutes, and thousandths of a second: about 3 cm.
+            let all = (angle.abs() * 3_600_000.0).round() as u32;
+            for (n, of) in [
+                (all / 3_600_000, 1),
+                (all / 60_000 % 60, 1),
+                (all % 60_000, 1000u32),
+            ] {
+                out.extend(n.to_be_bytes());
+                out.extend(of.to_be_bytes());
+            }
+        }
+        out.into()
+    }
+}
+
+/// As it is stored and as [`Location::parse`] reads it. Five decimals are a meter.
+impl std::fmt::Display for Location {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:.5},{:.5}", self.north, self.east)
+    }
+}
+
+/// A caption as it is kept: without characters that hide, its line breaks plain.
+/// `Ok(None)` when nothing is left, `Err` when it is over [`CAPTION_MAX`].
+pub fn clean_caption(sent: &str) -> Result<Option<String>, ()> {
+    let plain = sent.replace("\r\n", "\n").replace('\r', "\n");
+    let plain: String = crate::views::without_hidden(&plain, false)
+        .chars()
+        .filter(|&c| c == '\n' || !c.is_control())
+        .collect();
+    let plain = plain.trim();
+    if plain.chars().count() > CAPTION_MAX {
+        return Err(());
+    }
+    Ok((!plain.is_empty()).then(|| plain.to_owned()))
 }
 
 // --------------------------------------------------------------------------
@@ -874,7 +1047,7 @@ impl Naming {
 
 /// The end of a name that says what a file is: short, with no space in it, and
 /// with something before its dot. app.js reads it the same way.
-fn extension(name: &str) -> Option<&str> {
+pub fn extension(name: &str) -> Option<&str> {
     let (stem, end) = name.rsplit_once('.')?;
     let fits = !stem.is_empty() && (1..=15).contains(&end.len()) && !end.contains(' ');
     fits.then_some(end)
@@ -1055,6 +1228,53 @@ pub mod tests {
         assert_eq!(jpeg.dimensions(), Some((4, 2)));
         // Nothing left to take: a second pass changes nothing.
         assert_eq!(without_details(Image::Jpeg, &clean).unwrap(), clean);
+    }
+
+    #[test]
+    fn a_place_is_written_back_alone_when_asked_for() {
+        let place = Location::parse("-59.3293, 18.0686").unwrap();
+        assert_eq!(place.to_string(), "-59.32930,18.06860");
+        assert_eq!(place.words(), "59.32930\u{b0} S, 18.06860\u{b0} E");
+        for not in ["", "59", "91,0", "0,181", "NaN,0", "inf,0", "a,b", "1,2,3"] {
+            assert_eq!(Location::parse(not), None, "{not}");
+        }
+        // Two directories, then 59\u{b0} 19' 45.480" and 18\u{b0} 4' 6.960".
+        let angles: Vec<u8> = [59, 1, 19, 1, 45480, 1000, 18, 1, 4, 1, 6960, 1000u32]
+            .iter()
+            .flat_map(|n| n.to_be_bytes())
+            .collect();
+        for turn in [1, 6] {
+            let clean = without_details(Image::Jpeg, &phone_jpeg(turn).into()).unwrap();
+            let sent = with_location(Image::Jpeg, &clean, place).unwrap();
+            let exif = Jpeg::from_bytes(sent.clone()).unwrap().exif().unwrap();
+            assert!(exif.ends_with(&angles));
+            assert_eq!(orientation(&exif), (turn > 1).then_some(turn));
+            // Nothing else came with it, and it cleans away again.
+            assert!(!has(&sent, b"GPS"));
+            assert_eq!(without_details(Image::Jpeg, &sent).unwrap(), clean);
+        }
+        let sent = with_location(Image::Png, &Bytes::from(png(&[])), place).unwrap();
+        assert!(
+            Png::from_bytes(sent)
+                .unwrap()
+                .exif()
+                .unwrap()
+                .ends_with(&angles)
+        );
+        assert!(with_location(Image::Gif, &gif().into(), place).is_none());
+    }
+
+    #[test]
+    fn a_caption_is_plain_text() {
+        let kept = |s: &str| clean_caption(s).unwrap();
+        assert_eq!(
+            kept("  By the lake\r\nin May "),
+            Some("By the lake\nin May".into())
+        );
+        assert_eq!(kept("a\u{202E}b\0c"), Some("abc".into()));
+        assert_eq!(kept(" \n\u{200B}"), None);
+        assert!(clean_caption(&"\u{e5}".repeat(CAPTION_MAX)).is_ok());
+        assert!(clean_caption(&"a".repeat(CAPTION_MAX + 1)).is_err());
     }
 
     #[test]

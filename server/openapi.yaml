@@ -130,6 +130,18 @@ paths:
                   type: boolean
                   default: false
                   description: Give any file a random name. Not with `name`.
+                caption:
+                  type: string
+                  maxLength: 500
+                  description: Plain text shown with the file on its page.
+                location:
+                  type: string
+                  example: "59.3293,18.0686"
+                  description: >-
+                    Where a photo was taken, in degrees north and east. Shown on
+                    its page, and written into a cleaned JPEG, PNG or WebP. A
+                    photo's own is always removed, so it is only shared when
+                    given here.
                 original:
                   type: boolean
                   default: false
@@ -518,6 +530,19 @@ components:
         clean_path:
           type: string
           description: The same for the cleaned copy of an image kept as sent.
+        caption:
+          type: string
+        location:
+          type: string
+          example: "59.32930,18.06860"
+          description: Where it was taken, when its sender chose to say.
+        warning:
+          type: string
+          enum: [program, misnamed]
+          description: >-
+            What its page warns of: that it is a program, or that it holds
+            something else than its name says. Absent when neither is known. This
+            is no check for harm.
 
     Display:
       type: array

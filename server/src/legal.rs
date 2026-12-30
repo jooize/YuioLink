@@ -416,8 +416,9 @@ fn terms_2026_12_30() -> Markup {
         p.help-p {
             strong { "Deleted means removed, not destroyed." }
             " We don't wipe the disk, and whoever opened your link may have kept a "
-            "copy. Backups made each night keep addresses and text, never files, for "
-            "seven more nights. Don't share what you couldn't bear to have get out."
+            "copy. Backups made each night keep addresses, text, and the names, captions "
+            "and locations of files, never the files themselves, for seven more nights. "
+            "Don't share what you couldn't bear to have get out."
         }
         p.help-p {
             "A public link has a short name that anyone can guess. For anything private, "
@@ -428,8 +429,8 @@ fn terms_2026_12_30() -> Markup {
         p.help-p {
             "There are no accounts, no ads and no tracking. We keep what you share, when "
             "it ends, and whether it has been opened if it works once. For a file we keep "
-            "its size and the name it was given. If you were invited to "
-            "share files, we keep who the invite was for and which files came with it."
+            "its size, the name it was given, and a caption or location you chose to add. "
+            "If you were invited to share files, we keep who the invite was for and which files came with it."
         }
         p.help-p {
             "Your network address is used to stop abuse. It is held in memory for that, "
@@ -794,7 +795,7 @@ mod tests {
         ),
         (
             "2026-12-30T120000Z",
-            "328b585dec239398e11c85be22698456be26d4067111c6c96d996282da84a373",
+            "d9dd9510a5916a2fb44ff2b3d31ea90d4bf7dd3d522b847581dd4da8142e908d",
         ),
     ];
 

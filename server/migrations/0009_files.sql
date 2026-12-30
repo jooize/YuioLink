@@ -29,6 +29,13 @@ CREATE TABLE links_new (
     -- For an image that was cleaned, also one that only downloads: its type,
     -- which its address ends in. NULL for a file kept as it was sent.
     clean_type   TEXT,
+    -- What the sender wrote to go with it, and where a photo was taken when they
+    -- chose to share that ("59.32930,18.06860"). Both are blanked with the file.
+    file_caption  TEXT,
+    file_location TEXT,
+    -- For a file kept as it was sent: what its first bytes say it is, where that
+    -- is known (server/src/holds.rs). Its page warns by it.
+    file_holds   TEXT,
     -- For an image kept as the file it was sent as: the type and size of the
     -- cleaned copy beside it.
     copy_type    TEXT,

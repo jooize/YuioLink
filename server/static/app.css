@@ -1059,7 +1059,7 @@ html.js .attach input:focus-visible + label {
     align-items: center;
     gap: 13px;
     min-height: 84px;
-    padding: 14px 14px 12px 16px;
+    padding: 10px 14px 9px 16px;
     text-align: left;
 }
 
@@ -1153,7 +1153,7 @@ html.js .attach input:focus-visible + label {
 
 /* Under 16px, an iPhone zooms the page in on a field. */
 @media (pointer: coarse) {
-    .attached-name { font-size: 16px; }
+    .attached-name, .attached-caption { font-size: 16px; }
 }
 
 .attached-names {
@@ -1177,12 +1177,65 @@ html.js .attach input:focus-visible + label {
 .attached.sending .attached-name { pointer-events: none; }
 
 .attached-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 14px;
     font-size: 13px;
     line-height: 18px;
     color: var(--text-secondary);
 }
 
 .attached-kind { font-weight: 600; color: var(--text); }
+
+/* The caption: words under the rest until they are pointed at. The text is in the
+   grid once more, unseen, which makes the field as tall as what is in it. */
+.attached-caption {
+    display: grid;
+    margin: -1px 0 -4px -7px;
+    padding: 3px 7px;
+    border-radius: 9px;
+    font-size: 14px;
+    line-height: 19px;
+    cursor: text;
+}
+
+.attached-caption > * { grid-area: 1 / 1; min-width: 0; }
+.attached-caption:hover { background: var(--soft); }
+
+.attached-caption:focus-within {
+    background: var(--soft);
+    box-shadow: 0 0 0 2px var(--accent);
+}
+
+.attached-caption .attached-room {
+    padding: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.attached-caption textarea {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    resize: none;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font: inherit;
+    color: inherit;
+    background: none;
+}
+
+.attached-caption textarea::placeholder {
+    color: var(--text-secondary);
+    opacity: 1;
+}
+
+.attached.sending .attached-caption { pointer-events: none; }
 
 .attached-size {
     font-variant-numeric: tabular-nums;
@@ -1208,6 +1261,11 @@ html.js .attach input:focus-visible + label {
 .attached-as:is(:hover, [aria-expanded="true"]) { background: var(--soft); }
 .attached-as:focus-visible { outline: 2px solid var(--accent); }
 .attached.sending .attached-as { visibility: hidden; }
+
+/* On a phone the location has a line of its own, with room for a finger. */
+@media (max-width: 420px) {
+    .attached-place { margin-block: 2px 0; }
+}
 
 .attached progress {
     display: block;
@@ -1972,7 +2030,7 @@ a.setting:hover { background: color-mix(in srgb, var(--composer-line) 38%, var(-
     align-items: center;
     justify-content: center;
     gap: 7px;
-    min-width: 104px;
+    min-width: 128px;
     min-height: 40px;
     margin-left: auto;
     padding: 0 16px;
@@ -1993,7 +2051,7 @@ a.setting:hover { background: color-mix(in srgb, var(--composer-line) 38%, var(-
 .result-copy.copied { background: #0a7854; }
 
 @media (max-width: 389px) {
-    .result-copy { min-width: 0; padding: 0 14px; }
+    .result-copy { min-width: 94px; padding: 0 12px; }
     .result-copy svg { display: none; }
 }
 
@@ -5287,6 +5345,34 @@ main p.file-name {
 }
 
 .file-shot + p.file-facts { margin-top: 14px; }
+
+/* The sender's words, as they broke them. */
+main p.file-caption {
+    max-width: 60ch;
+    margin: 16px auto 0;
+    font-size: 16px;
+    line-height: 1.45;
+    text-align: center;
+    color: var(--text);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+main p.file-name + p.file-caption { margin-top: 6px; }
+
+main p.file-place {
+    max-width: none;
+    margin: -12px 0 18px;
+    font-size: 13px;
+    text-align: center;
+    color: var(--text-secondary);
+}
+
+.file-place svg {
+    display: inline-block;
+    margin-right: 5px;
+    vertical-align: -2px;
+}
 
 main p.file-facts {
     max-width: none;

@@ -6,6 +6,7 @@ mod emoji;
 mod error;
 mod files;
 mod heif;
+mod holds;
 mod invites;
 mod joining;
 mod legal;
