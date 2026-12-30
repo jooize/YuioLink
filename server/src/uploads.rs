@@ -824,6 +824,12 @@ mod tests {
             .execute(&st.pool)
             .await
             .unwrap();
+        // Over from that moment, before any sweep; and asking must not make the
+        // row forget the file it still has to delete.
+        let over = from(&st, STRANGER, with(get(&page), "cookie", &cookie)).await;
+        assert_eq!(over.status, StatusCode::GONE);
+        let over = from(&st, STRANGER, with(get(&file), "cookie", &cookie)).await;
+        assert_eq!(over.status, StatusCode::NOT_FOUND);
         assert_eq!(files::sweep(&st.pool, &st.files).await.unwrap(), 1);
         assert!(files::tests::files_in(&st.files).is_empty());
         let after = from(&st, STRANGER, with(get(&page), "cookie", &cookie)).await;

@@ -159,6 +159,9 @@ pub async fn get_link_any(
 /// reveal token's window finds `content = ''` and reads as `None`, at which
 /// point the caller falls back to the ordinary tombstone (410 Gone). Scoped to
 /// unexpired rows only — an already-redacted, expired row still reads `None`.
+///
+/// Never a file: its `content` is the id its bytes are found by, and blanking it
+/// here would leave them on disk with nothing to delete them by.
 pub async fn reveal_and_redact(
     pool: &SqlitePool,
     name: &str,
@@ -167,7 +170,8 @@ pub async fn reveal_and_redact(
     let sql = concat!(
         "SELECT ",
         link_columns!(),
-        " FROM links WHERE name = ? AND expires_at > datetime('now') AND content != ''"
+        " FROM links WHERE name = ? AND expires_at > datetime('now') AND content != '' \
+         AND kind != 'file'"
     );
     let row: Option<LinkDetail> = sqlx::query_as(sql)
         .bind(name)
