@@ -1877,7 +1877,7 @@ html:not(.js) :is(#show-qr, #preview-result) { display: none; }
 html:not(.js) #new-link { display: inline-flex; }
 
 /* A deleted link has nothing left to show, scan or explain. */
-.result.withdrawn :is(#show-qr, #preview-result, .result-code, .result-note, .file-row, .type-say) { display: none; }
+.result.withdrawn :is(#show-qr, #preview-result, .result-code, .result-note, .file-row) { display: none; }
 
 .result-code img {
     display: block;

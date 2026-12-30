@@ -304,7 +304,7 @@ pub struct FileInfo {
     pub state: Fidelity,
     /// The SHA-256 of what is at `path`.
     pub sha256: String,
-    /// What it is, for a person: its type, size and measures. Its page and the
+    /// What it is, for a person: its size, with an image its type and measures. Its page and the
     /// form both say it.
     pub about: String,
     /// `state` in a sentence, for the same two places.
@@ -355,14 +355,15 @@ impl FileInfo {
     }
 
     fn in_words(mut self) -> Self {
-        let end = files::extension(&self.name);
-        let is = match (self.cleaned, self.holds) {
-            (Some(image), _) => format!("{} image", image.label()),
-            (_, Some(holds)) => format!("Appears to be {}", holds.words()),
-            _ => "Type not recognized".to_owned(),
+        // An image was read whole, so what it is is known. Anything else is only
+        // guessed at, and its name already says as much: the guess is spoken of
+        // where it matters, when the two disagree (`warning`).
+        let is = match self.cleaned {
+            Some(image) => format!("{} image \u{b7} ", image.label()),
+            None if files::extension(&self.name).is_none() => "No extension \u{b7} ".to_owned(),
+            None => String::new(),
         };
-        let bare = if end.is_none() { ", no extension" } else { "" };
-        self.about = format!("{is}{bare} \u{b7} {}", human_size(self.size));
+        self.about = format!("{is}{}", human_size(self.size));
         if let (Some(w), Some(h)) = (self.width, self.height) {
             self.about.push_str(&format!(" \u{b7} {w} \u{d7} {h}"));
         }
@@ -899,7 +900,7 @@ mod tests {
                 "LICENSE",
                 b"MIT",
                 "original",
-                "Appears to be text, no extension",
+                "No extension \u{b7} 3 bytes",
             ),
         ] {
             let j = share(&st, fields, name, bytes).await.json();

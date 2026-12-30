@@ -3228,7 +3228,7 @@
             rowEl.hidden = !file;
             if (file) {
                 const words = document.createElement("div");
-                for (const [cls, text] of [["file-name", file.name], ["file-about", file.about], ["file-said", file.caption && `\u201c${file.caption}\u201d`], ["file-state", file.details === "kept" ? "Shared exactly as it is, with anything hidden in it." : file.state_says]]) {
+                for (const [cls, text] of [["file-name", file.name], ["file-about", file.about], ["file-said", file.caption], ["file-state", file.details === "kept" ? "Shared exactly as it is, with anything hidden in it." : file.state_says]]) {
                     if (!text) continue;
                     const line = document.createElement("p");
                     line.className = cls;
@@ -3240,7 +3240,6 @@
             }
             resultNoteEl.textContent = notes.join(" ");
             resultNoteEl.hidden = !notes.length;
-            document.getElementById("result-say").textContent = form.querySelector(`.type-say .for-${type}`).textContent;
             setupResultActions(entry);
             panel.hidden = false;
             // On Copy, so the key that made the link copies it too. ⌘C works

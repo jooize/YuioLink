@@ -598,7 +598,6 @@ fn result_output(made: Option<&Made>) -> Markup {
     let terms = crate::legal::receipt();
     let snippet = made.map(|m| &m.snippet);
     let file = snippet.and_then(|s| s.file);
-    let link_type = made.map_or("public", |m| m.link_type);
     // Same-origin, so the CSP's `img-src 'self'` covers it; app.js points it at
     // the new name on the in-place path.
     let qr = made.map(|m| format!("/{}/qr.svg", link_name(m.url)));
@@ -686,7 +685,6 @@ fn result_output(made: Option<&Made>) -> Markup {
             p.result-note #result-note hidden[made.is_none_or(|m| m.note.is_none())] {
                 @if let Some(n) = made.and_then(|m| m.note) { (n) }
             }
-            p.type-say #result-say { (type_says(link_type)) }
         }
     }
 }
@@ -1381,7 +1379,7 @@ fn file_row(f: &FileInfo) -> Markup {
             p.file-name dir="auto" { (f.name) }
             p.file-about { (f.about) }
             @if let Some(caption) = f.caption.as_deref() {
-                p.file-said dir="auto" { "\u{201c}" (caption) "\u{201d}" }
+                p.file-said dir="auto" { (caption) }
             }
             p.file-state {
                 // Its sender is told what goes along; app.js says the same.
