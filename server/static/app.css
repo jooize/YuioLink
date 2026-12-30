@@ -93,10 +93,8 @@
     --card-shadow: 0 24px 70px -22px rgba(20, 24, 40, 0.42), 0 8px 22px -14px rgba(20, 24, 40, 0.28);
     --lift: 0 1px 2px rgba(20, 24, 40, 0.07), 0 5px 14px -8px rgba(20, 24, 40, 0.22), inset 0 1px 0 var(--card-highlight);
 
-    /* A link's bubble: its kind's color over --well. */
+    /* A link's bubble: one color for every kind; the mark beside it says which. */
     --well: #fff;
-    --well-redirect: color-mix(in srgb, var(--accent) 14%, var(--well));
-    --well-text: color-mix(in srgb, #ff9500 18%, var(--well));
     --stripe-1: 6%;
     --stripe-2: 13%;
     --menu-bg: #fff;
@@ -172,12 +170,10 @@
         --card-shadow: 0 28px 80px -24px rgba(0, 0, 0, 0.7), 0 10px 26px -16px rgba(0, 0, 0, 0.6);
         --lift: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 20px -10px rgba(0, 0, 0, 0.9), inset 0 1px 0 var(--card-highlight);
 
-        --well: #2b2b30;
-        --well-redirect: color-mix(in srgb, var(--accent) 34%, var(--well));
-        --well-text: color-mix(in srgb, #e87000 36%, var(--well));
+        --well: var(--card-bg);
         --stripe-1: 10%;
-        --stripe-2: 24%;
-        --menu-bg: #3a3a40;
+        --stripe-2: 20%;
+        --menu-bg: oklch(0.36 0.045 275);
 
         --field-bg: rgba(255, 255, 255, 0.06);
         --field-border: rgba(255, 255, 255, 0.12);
@@ -4171,9 +4167,9 @@ html.history-collapsed .history-body {
     color: var(--text-kind);
 }
 
-/* What the link holds: a bubble in its kind's color (the Redirect blue, the Text
-   orange), as wide as its contents, whose tail corner points at the link under
-   it. The kind's mark stands outside on the left and the dots outside on the
+/* What the link holds: a plain bubble, as wide as its contents, whose tail corner
+   points at the link under it. The kind's mark stands outside on the left, in
+   its color (the Redirect blue, the Text orange), and the dots outside on the
    right, so the bubble holds nothing but the contents. */
 .history-well {
     position: relative;
@@ -4191,8 +4187,6 @@ html.history-collapsed .history-body {
     box-shadow: var(--lift);
 }
 
-.history-well.redirect { background: var(--well-redirect); }
-.history-well.text { background: var(--well-text); }
 /* Nothing in it: a dead link, or a row saved before contents were kept. */
 .history-well.none {
     background: color-mix(in srgb, var(--text) 4%, var(--sheet));
@@ -4268,20 +4262,9 @@ html.history-collapsed .history-body {
 }
 
 .history-well .pv-url::after { content: none; }
-/* The domain without the preview's blue wash, which the blue bubble would
-   swallow. Bold and blue set it apart on their own. Dark mode lifts the
-   address's colors for the bubble's own blue. */
+/* The domain without the preview's blue wash: bold and blue set it apart on
+   their own at this size. */
 .history-well .pv-url .reg { font-size: 1em; padding: 0; background: none; }
-.history-well .pv-url .port { color: #8a5300; }
-
-@media (prefers-color-scheme: dark) {
-    .history-well.redirect .history-mark { color: #8cc4ff; }
-    .history-well .pv-url .reg { color: #a3d0ff; }
-    .history-well .pv-url .sub { color: #a5c8e8; }
-    .history-well .pv-url .ps { color: #7fdcab; }
-    .history-well .pv-url .qk { color: #cdbcf5; }
-    .history-well .pv-url .port { color: #ffb84d; }
-}
 
 /* Rows saved before the dress was sent: host and path, plainly. */
 .history-well.redirect .history-well-body:not(.pv-url) {
