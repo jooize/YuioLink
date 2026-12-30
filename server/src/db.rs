@@ -187,7 +187,10 @@ pub async fn reveal_and_redact(
     pool: &SqlitePool,
     name: &str,
 ) -> Result<Option<LinkDetail>, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    // It reads before it writes, and SQLite refuses at once to let such a
+    // transaction start writing while another one is. By then the use is spent,
+    // so it asks to write from the start, which waits its turn.
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let sql = concat!(
         "SELECT ",
         link_columns!(),
@@ -792,6 +795,32 @@ mod tests {
             .execute(pool)
             .await
             .unwrap();
+    }
+
+    /// A visitor whose use is spent must get the content, however busy the
+    /// database is just then.
+    #[tokio::test]
+    async fn a_reveal_waits_for_another_writer() {
+        let pool = test_pool().await;
+        let l = insert_link(
+            &pool,
+            redirect("https://a.example", Some(1)),
+            &EMPTY_OCCUPANCY,
+        )
+        .await
+        .unwrap();
+        let mut other = pool.begin().await.unwrap();
+        sqlx::query("UPDATE links SET uses = 1 WHERE name = ?")
+            .bind(&l.name)
+            .execute(&mut *other)
+            .await
+            .unwrap();
+        let hold = async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            other.commit().await.unwrap();
+        };
+        let (revealed, ()) = tokio::join!(reveal_and_redact(&pool, &l.name), hold);
+        assert_eq!(revealed.unwrap().unwrap().content, "https://a.example");
     }
 
     #[tokio::test]
