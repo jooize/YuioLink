@@ -65,12 +65,32 @@ give the pass up.
 | An uploaded page or script running as this site | Only PNG, JPEG, GIF, WebP and AVIF, told by their bytes, are served as what they are. All else is `application/octet-stream` with `nosniff`, as an attachment. SVG counts as a file. | A flaw in a browser's image decoder. |
 | A harmful download | Nothing. The page says that files are not checked. | The recipient has to trust the sender. |
 | A name that shows one extension and has another | Hidden and control characters are taken out on arrival, and the shown name is the saved one. | Letters that look like others. |
-| A photo telling where it was taken | JPEG, PNG and WebP keep a list of what stays (picture, color, which way up). All else goes, and so does anything appended after a JPEG's picture. | HEIC, AVIF, TIFF and videos are kept as they are, and the sender is told. So is a photo that cannot be taken apart. |
+| An image telling where it was taken, or by whom | Its name goes. JPEG, PNG, WebP, GIF, HEIC and AVIF keep a list of what stays (picture, color, which way up), and all else goes, with anything appended after the picture. An image this cannot be done to becomes a file. | What the picture itself shows. |
+| A file telling more than its sender knows | It is kept as it was sent, name included, and both the sender and the recipient are told so. | Whatever is in it: a document's author, a video's place. |
+| An address that comes to show something else | A link's name is used again once it has expired, so nothing on another site may lean on it. A file's own address holds a random part made for it, and shows that file or nothing. | |
 | A file outliving its link | Deleted at the next sweep (a minute) after it expires, or at once when its creator deletes it. Never in the database, so never in its backups. | Copies people saved. A disk's own snapshots, if the host takes them. |
 
 A one-time file is spent at Reveal. It is fetched after its page, so it cannot go
 with that page as text does: it stays ten minutes for the browser that revealed
 it, then it is deleted.
+
+## Images and files
+
+An **image** is a PNG, JPEG, GIF, WebP or AVIF of at most 32 MB that could be
+cleaned. Its page shows it. A HEIC photo is turned into a JPEG by the sender's
+browser where it can (Safari); otherwise it is cleaned here and offered as a
+download, since few browsers draw one.
+
+Everything else is a **file**. So is an image sent with `original=true`, which
+the form's menu calls Original. A cleaned copy is then kept beside it, and its
+page offers both.
+
+The bytes are at `/NAME/ADDRESS`, where the address is random, made once, and in
+the page and in the API's `file.path`. Other sites may show an image by it, unless
+the link is one-time. No chat app or cache is told it may keep the image, but
+nothing stops one.
+
+Deleting removes a file. It does not wipe the disk under it.
 
 An unfurl says "Image on YuioLink" and never carries the picture. A chat service
 keeps its copy of a card for as long as it likes.
@@ -82,5 +102,5 @@ keeps its copy of a card for as long as it likes.
 | `YUIOLINK_UPLOAD_IPS` | nobody | Trusted networks. |
 | `YUIOLINK_TRUSTED_PROXIES` | `127.0.0.0/8 ::1` | Whose `X-Forwarded-For` counts. |
 | `YUIOLINK_FILES` | `yuiolink-files` beside the database | The directory, made for the server's user alone. |
-| `YUIOLINK_MAX_FILE_MB` | 25 | Largest file. A photo is cleaned in memory, so the server needs about four times this free. |
-| `YUIOLINK_FILES_TOTAL_MB` | 1000 | Room for all files. Uploads that finish at the same moment can pass it by one file. |
+| `YUIOLINK_MAX_FILE_MB` | 250 | Largest file. It goes straight to disk. Images are cleaned in memory, one at a time, which takes up to about 130 MB. |
+| `YUIOLINK_FILES_PERCENT` | 50 | Room for all files, in percent of the disk's free space and what they already take. It shrinks as anything else fills the disk. |

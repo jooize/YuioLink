@@ -127,7 +127,7 @@ pub fn router(state: AppState) -> Router {
         // on the preview page. It was a POST that 303'd, which CSP
         // `form-action 'self'` blocks at the redirect hop in Chrome and Safari.
         .route("/{name}/reveal", post(reveal))
-        .route("/{name}/file", get(uploads::serve))
+        .route("/{name}/{address}", get(uploads::serve))
         .route("/{name}/card.png", get(card_image))
         .route("/{name}/qr.svg", get(qr_image))
         .fallback(not_found_fallback)
@@ -1192,7 +1192,7 @@ async fn create_plain_file(
     let Some(file) = sent.file else {
         return refuse(
             StatusCode::BAD_REQUEST,
-            "usage: curl -F file=@photo.jpg [-F ttl=1d] [-F uses=1] https://yuio.link/create",
+            "usage: curl -F file=@photo.jpg [-F ttl=1d] [-F uses=1] [-F original=true] https://yuio.link/create",
         );
     };
     if let Some(name) = sent
@@ -1202,12 +1202,13 @@ async fn create_plain_file(
     {
         return refuse(
             StatusCode::BAD_REQUEST,
-            &format!("There is no field `{name}` beside `file`, `ttl` and `uses`."),
+            &format!("There is no field `{name}` beside `file`, `ttl`, `uses` and `original`."),
         );
     }
     let field = |k: &str| sent.fields.get(k).map(String::as_str);
     let (ttl_seconds, max_uses) = plain_terms(field("ttl"), field("uses"));
     let info = FileInfo::of_received(&file);
+    let uses = max_uses.as_ref().copied().unwrap_or_default();
     match uploads::store(
         state,
         who.as_ref(),
@@ -1219,7 +1220,10 @@ async fn create_plain_file(
     )
     .await
     {
-        Ok(link) => plain_answer(state, &headers, link, RowDisplay::default(), Some(info)),
+        Ok(link) => {
+            let info = info.at(&link.name, uses);
+            plain_answer(state, &headers, link, RowDisplay::default(), Some(info))
+        }
         Err(CreateError::BadRequest(errors)) => {
             refuse(StatusCode::BAD_REQUEST, &join_messages(&errors, "\n"))
         }
@@ -1519,7 +1523,7 @@ pub struct ApiLink {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
     /// The file, for file links, on the same terms. Its bytes are at
-    /// `/{name}/file`.
+    /// `file.path`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<FileInfo>,
     /// Uses spent. Only ever 0 or 1: it exists to gate a one-time link, not to
@@ -1849,7 +1853,10 @@ pub async fn api_get_link(
         "text" => Some(Kind::Text),
         _ => None,
     };
-    let file = disclosed.then(|| FileInfo::of_link(&d)).flatten();
+    let file = disclosed
+        .then(|| FileInfo::of_link(&d))
+        .flatten()
+        .map(|f| f.without_paths_if(d.max_uses.is_some()));
     let row = match kind {
         Some(kind) if query.display && disclosed => row_display(kind, &d.content, true),
         _ => RowDisplay::default(),
@@ -2173,9 +2180,9 @@ pub mod tests {
         );
         assert_eq!(uses(&st, &l.name).await, 0);
 
-        // And the route it used to post to no longer exists.
+        // And nothing takes the post it used to be.
         let (s, _, _) = send(&st, post(&format!("/{}/go", l.name))).await;
-        assert_eq!(s, StatusCode::NOT_FOUND);
+        assert_eq!(s, StatusCode::METHOD_NOT_ALLOWED);
     }
 
     #[tokio::test]

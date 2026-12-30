@@ -9,12 +9,15 @@
 //!
 //! Whether the sender may share files (`access.rs`) is settled before the first
 //! byte of the file is read, so nobody else can fill the disk or the connection.
+//!
+//! Every surface also takes `original`: `true` keeps an image as the file it was
+//! sent as (`files.rs`).
 
 use std::collections::BTreeMap;
 
 use axum::Json;
 use axum::extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Request, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
@@ -22,7 +25,7 @@ use crate::access::{MayUpload, Uploader, from_another_site};
 use crate::config::DEFAULT_TTL_SECS;
 use crate::db;
 use crate::error::AppError;
-use crate::files::{FileError, Received, Receiving, Shown, disposition, human_size};
+use crate::files::{self, FileError, Image, Received, Receiving, disposition, human_size};
 use crate::web::{self, AppState, CreateError, CreateResponse, FieldError};
 
 /// All fields but the file, together: a pasted text and some settings. The
@@ -127,7 +130,7 @@ pub async fn read(
 
     let mut fields = BTreeMap::new();
     let mut room = FIELDS_MAX;
-    let mut file = None;
+    let mut arrived = None;
     while let Some(mut part) = Receiving::patiently(form.next_field())
         .await?
         .map_err(broken)?
@@ -170,7 +173,7 @@ pub async fn read(
         if who.is_none() {
             return Err(UploadError::NotAllowed);
         }
-        if file.is_some() {
+        if arrived.is_some() {
             return Err(UploadError::Malformed("Share one file at a time."));
         }
         if !state.limiter.allow(&client) {
@@ -181,8 +184,22 @@ pub async fn read(
         while let Some(chunk) = Receiving::patiently(part.chunk()).await?.map_err(broken)? {
             receiving.write(&chunk).await?;
         }
-        file = Some(receiving.finish(&sent_name).await?);
+        arrived = Some((receiving, sent_name));
     }
+    // Only now, since the field may come after the file.
+    let original = match fields.remove("original").as_deref() {
+        None | Some("false") => false,
+        Some("true") => true,
+        Some(_) => {
+            return Err(UploadError::Malformed(
+                "`original` must be `true` or `false`.",
+            ));
+        }
+    };
+    let file = match arrived {
+        Some((receiving, name)) => Some(receiving.finish(&name, original).await?),
+        None => None,
+    };
     Ok(Sent { fields, file })
 }
 
@@ -207,10 +224,32 @@ pub struct FileInfo {
     pub width: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
-    /// Only on creation: whether place, time and device were `removed` from it,
-    /// may still be in it (`kept`), or were not there (`none`).
+    /// Whether place, time and device were `removed` from it, may still be in it
+    /// (`kept`), or were not there (`none`). When it is read, only whether they
+    /// may be in it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub details: Option<&'static str>,
+    /// Where its bytes are, and its cleaned copy's: addresses that show this file
+    /// or nothing, also after the link's name goes to someone else.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clean_path: Option<String>,
+}
+
+/// The last part of a file's address: an image's name, which is made from it, or
+/// a file's bare address.
+fn segment(id: &str, name: &str) -> String {
+    let address = files::address(id);
+    match name.strip_prefix(address) {
+        Some(ext) if ext.starts_with('.') => name.to_owned(),
+        _ => address.to_owned(),
+    }
+}
+
+/// The same for its cleaned copy, which is told from it by an extension.
+fn copy_segment(id: &str, copy: Image) -> String {
+    format!("{}.{}", files::address(id), copy.extension())
 }
 
 impl FileInfo {
@@ -218,11 +257,30 @@ impl FileInfo {
         Self {
             name: f.name.clone(),
             size: f.size,
-            image: f.shown.map(Shown::media_type),
+            image: f.shown.map(Image::media_type),
             width: f.pixels.map(|(w, _)| w),
             height: f.pixels.map(|(_, h)| h),
             details: Some(f.details.as_str()),
+            path: Some(segment(&f.id, &f.name)),
+            clean_path: f.copy.map(|(kind, _)| copy_segment(&f.id, kind)),
         }
+    }
+
+    /// Completes what `of_received` says, now that the link has its name. A
+    /// one-time link's file has no address for anyone but who reveals it.
+    pub fn at(mut self, link: &str, max_uses: Option<i64>) -> Self {
+        let whole = |part: String| max_uses.is_none().then(|| format!("/{link}/{part}"));
+        self.path = self.path.and_then(whole);
+        self.clean_path = self.clean_path.and_then(whole);
+        self
+    }
+
+    /// Leaves out the addresses, which only work for who reveals a one-time link.
+    pub fn without_paths_if(mut self, one_time: bool) -> Self {
+        if one_time {
+            (self.path, self.clean_path) = (None, None);
+        }
+        self
     }
 
     /// From a link's row; `None` when it is no file or the file is gone.
@@ -231,17 +289,23 @@ impl FileInfo {
             return None;
         }
         let pixels = |n: Option<i64>| n.and_then(|n| u32::try_from(n).ok());
+        let name = d.file_name.clone()?;
+        let segment = segment(&d.content, &name);
+        let copy = d.copy_type.as_deref().and_then(Image::from_media_type);
         Some(Self {
-            name: d.file_name.clone()?,
+            path: Some(format!("/{}/{segment}", d.name)),
+            clean_path: copy.map(|c| format!("/{}/{}", d.name, copy_segment(&d.content, c))),
+            // An image's name is its address; only a file keeps its own.
+            details: (segment != name).then_some("kept"),
+            name,
             size: d.file_size?.max(0) as u64,
             image: d
                 .content_type
                 .as_deref()
-                .and_then(Shown::from_media_type)
-                .map(Shown::media_type),
+                .and_then(Image::from_media_type)
+                .map(Image::media_type),
             width: pixels(d.file_width),
             height: pixels(d.file_height),
-            details: None,
         })
     }
 }
@@ -298,6 +362,7 @@ pub async fn api_create_file(
 
     let info = FileInfo::of_received(&file);
     let token = yuiolink_core::generate_token();
+    let max_uses = uses.as_ref().copied().unwrap_or_default();
     let link = match store(
         &state,
         who.as_ref(),
@@ -318,13 +383,13 @@ pub async fn api_create_file(
         [(header::LOCATION, location)],
         Json(CreateResponse {
             url: format!("{}{}", state.base_url, link.name),
-            name: link.name,
+            name: link.name.clone(),
             expires_at: link.expires_at,
             words: link.words,
             creator_token: Some(token),
             display: None,
             cast: None,
-            file: Some(info),
+            file: Some(info.at(&link.name, max_uses)),
             terms: crate::legal::receipt(),
         }),
     )
@@ -357,7 +422,7 @@ pub async fn store(
         db::NewLink {
             kind: "file",
             content: &file.id,
-            content_type: file.shown.map(Shown::media_type),
+            content_type: file.shown.map(Image::media_type),
             ttl_seconds,
             max_uses,
             secret,
@@ -366,6 +431,7 @@ pub async fn store(
                 name: &file.name,
                 size: file.size,
                 pixels: file.pixels,
+                copy: file.copy.map(|(kind, size)| (kind.media_type(), size)),
                 invite_id: who.and_then(Uploader::invite_id),
             }),
         },
@@ -380,13 +446,16 @@ pub async fn store(
     Ok(link)
 }
 
-/// `GET /{name}/file` — the file itself: an image as what it is, anything else as
-/// plain bytes to save. Spends no use. A one-time link's file is only for the
-/// browser that spent the use, which holds the reveal cookie, and for as long as
-/// that lasts.
+/// `GET /{name}/{address}` — the file itself: an image as what it is, anything
+/// else as plain bytes to save. Spends no use. A one-time link's file is only for
+/// the browser that spent the use, which holds the reveal cookie, and for as long
+/// as that lasts.
+///
+/// The address is the file's own ([`files::address`]), so unlike the link it never
+/// comes to mean another one. That is why other sites may show an image by it.
 pub async fn serve(
     State(state): State<AppState>,
-    Path(name): Path<String>,
+    Path((name, asked)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
     let revealed = web::holds_reveal(&state, &headers, &name);
@@ -404,29 +473,48 @@ pub async fn serve(
         Ok(None) => return AppError::NotFound.into_response(),
         Err(e) => return AppError::internal(e).into_response(),
     };
-    let (body, size) = match state.files.stream(&d.content).await {
+    let own_name = d.file_name.as_deref().unwrap_or("file");
+    let copy = d.copy_type.as_deref().and_then(Image::from_media_type);
+    let copy_name = copy.map(|c| copy_segment(&d.content, c));
+    let (is_copy, save_as) = if asked == segment(&d.content, own_name) {
+        (false, own_name)
+    } else if let Some(copy_name) = copy_name.as_deref().filter(|c| *c == asked) {
+        (true, copy_name)
+    } else {
+        return AppError::NotFound.into_response();
+    };
+    let (body, size) = match state.files.stream(&d.content, is_copy).await {
         Ok(Some(found)) => found,
         // Deleted between the two looks.
         Ok(None) => return AppError::NotFound.into_response(),
         Err(e) => return AppError::internal(e).into_response(),
     };
-    let shown = d.content_type.as_deref().and_then(Shown::from_media_type);
-    let name = d.file_name.as_deref().unwrap_or("file");
+    let shown = d.content_type.as_deref().and_then(Image::from_media_type);
+    let anywhere = shown.is_some() && !revealed;
     (
         [
             (
                 header::CONTENT_TYPE,
                 shown
-                    .map_or("application/octet-stream", Shown::media_type)
+                    .map_or("application/octet-stream", Image::media_type)
                     .to_owned(),
             ),
             (header::CONTENT_LENGTH, size.to_string()),
             (
                 header::CONTENT_DISPOSITION,
-                disposition(name, shown.is_none()),
+                disposition(save_as, shown.is_none()),
             ),
             // The link ends, so no copy is left with a cache on the way.
             (header::CACHE_CONTROL, "private, no-store".to_owned()),
+            (
+                HeaderName::from_static("cross-origin-resource-policy"),
+                if anywhere {
+                    "cross-origin"
+                } else {
+                    "same-origin"
+                }
+                .to_owned(),
+            ),
         ],
         body,
     )
@@ -551,14 +639,16 @@ mod tests {
         let page = from(&st, STRANGER, get(&format!("/{name}"))).await;
         assert_eq!(page.status, StatusCode::OK);
         let html = page.text();
-        assert!(
-            html.contains(&format!("<img src=\"/{name}/file\"")),
-            "{html}"
-        );
         assert!(html.contains("width=\"2\" height=\"4\""));
-        assert!(html.contains("IMG 1.jpg"));
+        // The sender's name for it is nobody's business.
+        assert!(!html.contains("IMG 1") && !j.to_string().contains("IMG 1"));
 
-        let f = from(&st, STRANGER, get(&format!("/{name}/file"))).await;
+        // By an address made from the file, which other sites may show it by.
+        let path = j["file"]["path"].as_str().unwrap();
+        assert!(html.contains(&format!("<img src=\"{path}\"")), "{html}");
+        assert!(path.starts_with(&format!("/{name}/")) && path.ends_with(".jpeg"));
+        let f = from(&st, STRANGER, get(path)).await;
+        assert_eq!(f.header("cross-origin-resource-policy"), "cross-origin");
         assert_eq!(f.header("content-type"), "image/jpeg");
         assert!(f.header("content-disposition").starts_with("inline; "));
         assert_eq!(f.header("x-content-type-options"), "nosniff");
@@ -567,6 +657,112 @@ mod tests {
             !f.body.windows(3).any(|w| w == b"GPS"),
             "a place was served"
         );
+    }
+
+    #[tokio::test]
+    async fn an_original_is_a_file_with_a_cleaned_copy_beside_it() {
+        let st = test_state().await;
+        let photo = fixtures::phone_jpeg(6);
+        let j = share(&st, &[("original", "true")], "Me at home.jpg", &photo)
+            .await
+            .json();
+        assert_eq!(j["file"]["name"], "Me at home.jpg");
+        assert_eq!(j["file"]["details"], "kept");
+        assert!(j["file"].get("image").is_none());
+        let page = from(
+            &st,
+            STRANGER,
+            get(&format!("/{}", j["name"].as_str().unwrap())),
+        )
+        .await
+        .text();
+        assert!(page.contains("Me at home.jpg") && !page.contains("<img"));
+        assert!(page.contains("Download Without Hidden Details"));
+
+        let of = |key: &str| get(j["file"][key].as_str().unwrap());
+        let whole = from(&st, STRANGER, of("path")).await;
+        assert_eq!(whole.body, photo);
+        let clean = from(&st, STRANGER, of("clean_path")).await;
+        assert!(!clean.body.windows(3).any(|w| w == b"GPS"));
+        for a in [&whole, &clean] {
+            assert_eq!(a.header("content-type"), "application/octet-stream");
+        }
+        assert!(!clean.header("content-disposition").contains("home"));
+
+        // Both count, and both go.
+        let kept = db::files_total(&st.pool).await.unwrap();
+        assert_eq!(kept, (whole.body.len() + clean.body.len()) as u64);
+        sqlx::query("UPDATE links SET expires_at = datetime('now', '-1 second')")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        files::sweep(&st.pool, &st.files).await.unwrap();
+        assert!(files::tests::files_in(&st.files).is_empty());
+
+        // Of a file that is no image, or an image with nothing to take, there is
+        // none; and any other answer is a mistake.
+        for (name, bytes) in [("a.txt", b"hi".to_vec()), ("b.png", fixtures::png(&[]))] {
+            let j = share(&st, &[("original", "true")], name, &bytes)
+                .await
+                .json();
+            assert!(j["file"].get("clean_path").is_none(), "{name}");
+        }
+        let a = from(
+            &st,
+            TRUSTED,
+            form(API, &[("original", "1")], &[("a", b"hi")]),
+        )
+        .await;
+        assert_eq!(a.status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn a_heic_is_cleaned_and_saved_and_what_cannot_be_is_a_file() {
+        let st = test_state().await;
+        let heic = crate::heif::tests::phone_heic(b"heic", b"hvc1", &[]);
+        let j = share(&st, &[], "IMG 2.HEIC", &heic).await.json();
+        assert_eq!(j["file"]["details"], "removed");
+        assert!(j["file"].get("image").is_none());
+        let path = j["file"]["path"].as_str().unwrap();
+        assert!(path.ends_with(".heic"));
+        let f = from(&st, STRANGER, get(path)).await;
+        assert_eq!(f.header("content-type"), "application/octet-stream");
+        assert!(!f.body.windows(3).any(|w| w == b"GPS"));
+
+        // An image that cannot be taken apart is no image here.
+        let j = share(&st, &[], "cut.jpg", &fixtures::phone_jpeg(1)[..60])
+            .await
+            .json();
+        assert_eq!(j["file"]["details"], "kept");
+        assert_eq!(j["file"]["name"], "cut.jpg");
+        assert!(j["file"].get("image").is_none());
+    }
+
+    /// A link's name goes to someone else in time. An address does not.
+    #[tokio::test]
+    async fn an_address_never_shows_another_file() {
+        let st = test_state().await;
+        let first = share(&st, &[], "a.png", &fixtures::png(&[])).await.json();
+        let second = share(&st, &[], "b.jpg", &fixtures::phone_jpeg(1))
+            .await
+            .json();
+        let path = first["file"]["path"].as_str().unwrap();
+        assert_eq!(from(&st, STRANGER, get(path)).await.status, StatusCode::OK);
+        // The first link ends, and its name is given to the second.
+        let name = first["name"].as_str().unwrap();
+        for sql in [
+            "DELETE FROM links WHERE name = ?1",
+            "UPDATE links SET name = ?1",
+        ] {
+            sqlx::query(sql).bind(name).execute(&st.pool).await.unwrap();
+        }
+        let page = from(&st, STRANGER, get(&format!("/{name}"))).await;
+        assert!(page.text().contains("JPEG image"));
+        assert_eq!(
+            from(&st, STRANGER, get(path)).await.status,
+            StatusCode::NOT_FOUND
+        );
+        assert_ne!(second["file"]["path"], first["file"]["path"]);
     }
 
     /// The sender calls every test file `text/html`: neither that nor the name
@@ -585,7 +781,8 @@ mod tests {
             let j = share(&st, &[], name, bytes).await.json();
             assert!(j["file"].get("image").is_none(), "{name}");
             let link = j["name"].as_str().unwrap().to_owned();
-            let f = from(&st, STRANGER, get(&format!("/{link}/file"))).await;
+            let f = from(&st, STRANGER, get(j["file"]["path"].as_str().unwrap())).await;
+            assert_eq!(f.header("cross-origin-resource-policy"), "same-origin");
             assert_eq!(f.header("content-type"), "application/octet-stream");
             assert!(f.header("content-disposition").starts_with("attachment; "));
             assert_eq!(f.body, bytes);
@@ -771,7 +968,13 @@ mod tests {
             .await
             .json();
         let name = j["name"].as_str().unwrap();
-        let (page, file) = (format!("/{name}"), format!("/{name}/file"));
+        // Its address is told to nobody, so take it from the disk.
+        assert!(j["file"].get("path").is_none(), "{j}");
+        let id = files::tests::files_in(&st.files).remove(0);
+        let (page, file) = (
+            format!("/{name}"),
+            format!("/{name}/{}", files::address(&id)),
+        );
 
         // Before: that it is a file, and nothing about it.
         let blind = from(&st, STRANGER, get(&page)).await.text();
@@ -853,7 +1056,7 @@ mod tests {
             StatusCode::NO_CONTENT
         );
         assert!(files::tests::files_in(&st.files).is_empty());
-        let gone = from(&st, STRANGER, get(&format!("/{name}/file"))).await;
+        let gone = from(&st, STRANGER, get(j["file"]["path"].as_str().unwrap())).await;
         assert_eq!(gone.status, StatusCode::NOT_FOUND);
 
         // Expired: the row waits for its file, and then its name is free.
@@ -1030,9 +1233,8 @@ mod tests {
         let mut want = vec!["c".repeat(32), "not ours".to_owned(), kept[0].clone()];
         want.sort();
         assert_eq!(left, want);
-        let link = j["name"].as_str().unwrap();
         assert_eq!(
-            from(&st, STRANGER, get(&format!("/{link}/file")))
+            from(&st, STRANGER, get(j["file"]["path"].as_str().unwrap()))
                 .await
                 .body,
             b"hi"

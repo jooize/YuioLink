@@ -8,18 +8,23 @@
 //!
 //! What arrives is trusted to be nothing in particular, whoever sent it:
 //!
-//! - Only an image a browser draws by itself ([`Shown`]), recognized by its own
+//! - Only an image a browser draws by itself ([`Image`]), recognized by its own
 //!   bytes, is ever served as what it is. Everything else is
 //!   `application/octet-stream`, to be saved: a page or a script uploaded here
 //!   never runs as this site.
 //! - A photo carries where and when it was taken, and by which device. That is
 //!   taken out on arrival ([`without_details`]), before the file has a name
-//!   anyone could open, and the picture itself is not re-encoded.
-//! - The name is reduced to plain visible characters ([`clean_name`]), so the
-//!   page cannot be made to show one extension while the file has another.
+//!   anyone could open, and the picture itself is not re-encoded. Its own name
+//!   goes too. An image this cannot be done to is no image here but a file.
+//! - A file is kept exactly as it was sent, with whatever it holds, and the
+//!   sender and the recipient are told so. An image is one when its sender asks
+//!   for the original.
+//! - A file's name is reduced to plain visible characters ([`clean_name`]), so
+//!   the page cannot be made to show one extension while the file has another.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use axum::body::Body;
@@ -33,11 +38,15 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::io::ReaderStream;
 
-use crate::db;
+use crate::{db, heif};
 
-/// Uploads received at once. More wait their turn: it bounds what is held in
-/// memory while photos are cleaned, on a server with little of it.
-const AT_ONCE: usize = 2;
+/// Uploads received at once. More wait their turn.
+const AT_ONCE: usize = 4;
+
+/// The largest image that is cleaned, which happens in memory, one at a time and
+/// in about four times its size, on a server with little of it. A larger one is
+/// kept as a file. Phones and screenshots stay well under this.
+pub const IMAGE_MAX: u64 = 32_000_000;
 
 /// An upload that sends nothing for this long is given up on, so a stalled
 /// connection does not hold one of the [`AT_ONCE`] places.
@@ -50,67 +59,79 @@ const ORPHAN_AGE: Duration = Duration::from_secs(6 * 60 * 60);
 /// Longest file name kept, in bytes: what common file systems take.
 const NAME_MAX: usize = 200;
 
-/// The images shown on a link's page: the types every current browser draws.
-/// SVG is a document that can hold script, and is not one of them.
+/// The images told apart from other files. SVG is a document that can hold
+/// script, and is not one of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Shown {
+pub enum Image {
     Png,
     Jpeg,
     Gif,
     WebP,
     Avif,
+    Heic,
 }
 
-impl Shown {
-    const ALL: [Shown; 5] = [
-        Shown::Png,
-        Shown::Jpeg,
-        Shown::Gif,
-        Shown::WebP,
-        Shown::Avif,
+impl Image {
+    const ALL: [Image; 6] = [
+        Image::Png,
+        Image::Jpeg,
+        Image::Gif,
+        Image::WebP,
+        Image::Avif,
+        Image::Heic,
     ];
+
+    /// Whether a link's page shows it: every current browser draws these. Only
+    /// Safari draws HEIC, so it is there to save.
+    pub fn is_shown(self) -> bool {
+        self != Image::Heic
+    }
 
     /// Told by the file's first bytes, never by its name or by what the sender
     /// called it.
     pub fn sniff(head: &[u8]) -> Option<Self> {
         use imagesize::{Compression, ImageType};
         match imagesize::image_type(head).ok()? {
-            ImageType::Png => Some(Shown::Png),
-            ImageType::Jpeg => Some(Shown::Jpeg),
-            ImageType::Gif => Some(Shown::Gif),
-            ImageType::Webp => Some(Shown::WebP),
-            ImageType::Heif(Compression::Av1) => Some(Shown::Avif),
+            ImageType::Png => Some(Image::Png),
+            ImageType::Jpeg => Some(Image::Jpeg),
+            ImageType::Gif => Some(Image::Gif),
+            ImageType::Webp => Some(Image::WebP),
+            ImageType::Heif(Compression::Av1) => Some(Image::Avif),
+            ImageType::Heif(Compression::Hevc) => Some(Image::Heic),
             _ => None,
         }
     }
 
     pub fn media_type(self) -> &'static str {
         match self {
-            Shown::Png => "image/png",
-            Shown::Jpeg => "image/jpeg",
-            Shown::Gif => "image/gif",
-            Shown::WebP => "image/webp",
-            Shown::Avif => "image/avif",
+            Image::Png => "image/png",
+            Image::Jpeg => "image/jpeg",
+            Image::Gif => "image/gif",
+            Image::WebP => "image/webp",
+            Image::Avif => "image/avif",
+            Image::Heic => "image/heic",
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Shown::Png => "PNG",
-            Shown::Jpeg => "JPEG",
-            Shown::Gif => "GIF",
-            Shown::WebP => "WebP",
-            Shown::Avif => "AVIF",
+            Image::Png => "PNG",
+            Image::Jpeg => "JPEG",
+            Image::Gif => "GIF",
+            Image::WebP => "WebP",
+            Image::Avif => "AVIF",
+            Image::Heic => "HEIC",
         }
     }
 
-    fn extension(self) -> &'static str {
+    pub fn extension(self) -> &'static str {
         match self {
-            Shown::Png => "png",
-            Shown::Jpeg => "jpg",
-            Shown::Gif => "gif",
-            Shown::WebP => "webp",
-            Shown::Avif => "avif",
+            Image::Png => "png",
+            Image::Jpeg => "jpeg",
+            Image::Gif => "gif",
+            Image::WebP => "webp",
+            Image::Avif => "avif",
+            Image::Heic => "heic",
         }
     }
 
@@ -123,11 +144,11 @@ impl Shown {
 /// What became of what a camera wrote into the file: place, time, device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Details {
-    /// There was none, or it is not a file a camera makes.
+    /// An image that held none.
     None,
     Removed,
-    /// A photo or a video this server cannot take apart, so it may hold them.
-    /// The sender is told.
+    /// A file, kept as it was sent, so it may hold them and anything else. The
+    /// sender is told, and so is whoever opens the link.
     Kept,
 }
 
@@ -160,13 +181,27 @@ impl From<std::io::Error> for FileError {
     }
 }
 
+/// How much room all files together may take.
+#[derive(Clone, Copy, Debug)]
+pub enum Room {
+    /// This many percent of what the disk has for them: its free space and what
+    /// files already take. It shrinks as anything else fills the disk.
+    Percent(u8),
+    #[cfg(test)]
+    Bytes(u64),
+}
+
 /// Where files are kept, and how much of them.
 #[derive(Clone)]
 pub struct Store {
     dir: Arc<Path>,
     pub max_file: u64,
-    max_total: u64,
+    room: Room,
     places: Arc<Semaphore>,
+    /// Held while an image is cleaned: one at a time.
+    cleaning: Arc<Semaphore>,
+    /// Bytes received for files that have no link yet.
+    arriving: Arc<AtomicU64>,
 }
 
 /// A file received in full, cleaned and on disk under its id, with no link yet.
@@ -176,16 +211,23 @@ pub struct Received {
     pub id: String,
     pub name: String,
     pub size: u64,
-    pub shown: Option<Shown>,
+    /// The type its page shows it as.
+    pub shown: Option<Image>,
     pub pixels: Option<(u32, u32)>,
     pub details: Details,
-    on_disk: OnDisk,
+    /// For an image kept as the file it was sent as: a copy of it cleaned, and
+    /// that copy's size.
+    pub copy: Option<(Image, u64)>,
+    on_disk: Vec<OnDisk>,
+    _arriving: Arriving,
 }
 
 impl Received {
     /// The link exists: the file stays.
     pub fn keep(mut self) {
-        self.on_disk.0 = None;
+        for path in &mut self.on_disk {
+            path.0 = None;
+        }
     }
 }
 
@@ -202,20 +244,43 @@ impl Drop for OnDisk {
     }
 }
 
+/// One upload's part of [`Store::arriving`], given back when dropped.
+#[derive(Debug)]
+struct Arriving {
+    all: Arc<AtomicU64>,
+    mine: u64,
+}
+
+impl Arriving {
+    /// Adds to it, and returns what is arriving in all.
+    fn add(&mut self, bytes: u64) -> u64 {
+        self.mine += bytes;
+        self.all.fetch_add(bytes, Ordering::Relaxed) + bytes
+    }
+}
+
+impl Drop for Arriving {
+    fn drop(&mut self) {
+        self.all.fetch_sub(self.mine, Ordering::Relaxed);
+    }
+}
+
 /// An upload under way: chunks go to a `.part` file as they come.
 pub struct Receiving {
     store: Store,
-    /// Bytes of files already kept, when this one started.
+    /// Bytes of files already kept when this one started, and how many there may
+    /// be in all.
     kept: u64,
+    room: u64,
     file: tokio::fs::File,
     part: OnDisk,
-    size: u64,
+    arriving: Arriving,
     _place: OwnedSemaphorePermit,
 }
 
 impl Store {
     /// Opens the directory, making it if needed, for this user alone.
-    pub fn open(dir: &Path, max_file: u64, max_total: u64) -> std::io::Result<Self> {
+    pub fn open(dir: &Path, max_file: u64, room: Room) -> std::io::Result<Self> {
         let mut make = std::fs::DirBuilder::new();
         make.recursive(true);
         #[cfg(unix)]
@@ -224,8 +289,10 @@ impl Store {
         Ok(Self {
             dir: Arc::from(dir),
             max_file,
-            max_total,
+            room,
             places: Arc::new(Semaphore::new(AT_ONCE)),
+            cleaning: Arc::new(Semaphore::new(1)),
+            arriving: Arc::default(),
         })
     }
 
@@ -234,14 +301,28 @@ impl Store {
         is_id(id).then(|| self.dir.join(id))
     }
 
+    /// How many bytes all files may take now, when links hold `kept`.
+    fn room(&self, kept: u64) -> std::io::Result<u64> {
+        match self.room {
+            Room::Percent(percent) => {
+                let disk = rustix::fs::statvfs(&*self.dir)?;
+                let ours = kept + self.arriving.load(Ordering::Relaxed);
+                let usable = disk.f_bavail.saturating_mul(disk.f_frsize) + ours;
+                Ok(usable / 100 * u64::from(percent))
+            }
+            #[cfg(test)]
+            Room::Bytes(n) => Ok(n),
+        }
+    }
+
     /// Starts an upload, once there is a place for it and room to keep it.
     pub async fn receive(&self, pool: &SqlitePool) -> Result<Receiving, FileError> {
-        let place = Arc::clone(&self.places)
-            .acquire_owned()
+        let place = take(&self.places).await?;
+        let kept = db::files_total(pool)
             .await
             .map_err(|e| FileError::Internal(e.to_string()))?;
-        let kept = self.kept(pool).await?;
-        if kept >= self.max_total {
+        let room = self.room(kept)?;
+        if kept >= room {
             return Err(FileError::Full);
         }
         let path = self.dir.join(format!("{}.part", new_id()));
@@ -253,25 +334,27 @@ impl Store {
         Ok(Receiving {
             store: self.clone(),
             kept,
+            room,
             file,
             part: OnDisk(Some(path)),
-            size: 0,
+            arriving: Arriving {
+                all: Arc::clone(&self.arriving),
+                mine: 0,
+            },
             _place: place,
         })
     }
 
-    async fn kept(&self, pool: &SqlitePool) -> Result<u64, FileError> {
-        db::files_total(pool)
-            .await
-            .map_err(|e| FileError::Internal(e.to_string()))
-    }
-
-    /// The file's bytes as a response body, read from disk as they are sent,
-    /// and their number. `None` when the file is gone.
-    pub async fn stream(&self, id: &str) -> std::io::Result<Option<(Body, u64)>> {
-        let Some(path) = self.path_of(id) else {
+    /// The bytes of a file, or of its cleaned copy, as a response body, read from
+    /// disk as they are sent, and their number. `None` when the file is gone. One
+    /// deleted while it is being sent is still sent whole.
+    pub async fn stream(&self, id: &str, copy: bool) -> std::io::Result<Option<(Body, u64)>> {
+        let Some(mut path) = self.path_of(id) else {
             return Ok(None);
         };
+        if copy {
+            path.set_extension("copy");
+        }
         let file = match tokio::fs::File::open(path).await {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -281,16 +364,26 @@ impl Store {
         Ok(Some((Body::from_stream(ReaderStream::new(file)), size)))
     }
 
-    /// Deletes a file. Already gone is as good as deleted.
+    /// Deletes a file and its copy. Already gone is as good as deleted.
     fn delete(&self, id: &str) -> std::io::Result<()> {
         let Some(path) = self.path_of(id) else {
             return Ok(());
         };
-        match std::fs::remove_file(path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
+        for path in [path.with_extension("copy"), path] {
+            match std::fs::remove_file(path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
         }
+        Ok(())
     }
+}
+
+async fn take(places: &Arc<Semaphore>) -> Result<OwnedSemaphorePermit, FileError> {
+    Arc::clone(places)
+        .acquire_owned()
+        .await
+        .map_err(|e| FileError::Internal(e.to_string()))
 }
 
 impl Receiving {
@@ -302,71 +395,104 @@ impl Receiving {
     }
 
     pub async fn write(&mut self, chunk: &[u8]) -> Result<(), FileError> {
-        self.size += chunk.len() as u64;
-        if self.size > self.store.max_file {
+        let arriving = self.arriving.add(chunk.len() as u64);
+        if self.arriving.mine > self.store.max_file {
             return Err(FileError::TooLarge(self.store.max_file));
         }
-        if self.kept + self.size > self.store.max_total {
+        if self.kept + arriving > self.room {
             return Err(FileError::Full);
         }
         self.file.write_all(chunk).await?;
         Ok(())
     }
 
-    /// All of it has arrived: clean it, look at it, and give it its id.
-    pub async fn finish(mut self, sent_name: &str) -> Result<Received, FileError> {
-        if self.size == 0 {
+    /// All of it has arrived: give it its id, and see whether it is an image and
+    /// can be cleaned. With `original` it stays the file it was sent as, whatever
+    /// it is.
+    pub async fn finish(mut self, sent_name: &str, original: bool) -> Result<Received, FileError> {
+        let size = self.arriving.mine;
+        if size == 0 {
             return Err(FileError::Empty);
         }
         self.file.flush().await?;
+        // Its place is free while it waits to be cleaned.
+        drop(self._place);
+        let turn = take(&self.store.cleaning).await?;
         let id = new_id();
         let path = self.store.dir.join(&id);
-        let part = self.part;
         let sent_name = sent_name.to_owned();
+        let (part, arriving) = (self.part, self.arriving);
         // Reading, cleaning and writing a photo is work for a thread that may
-        // block. The place is held until it is done.
-        let place = self._place;
+        // block.
         tokio::task::spawn_blocking(move || {
-            let _place = place;
+            let _turn = turn;
             let from = part.0.as_deref().expect("set until dropped");
-            let head = read_head(from)?;
-            let shown = Shown::sniff(&head);
-            let details = match shown {
-                Some(Shown::Jpeg | Shown::Png | Shown::WebP) => {
+            let image = Image::sniff(&read_head(from)?).filter(|_| size <= IMAGE_MAX);
+            let clean = match image {
+                Some(kind) => {
                     let sent = Bytes::from(std::fs::read(from)?);
-                    match without_details(shown.expect("just matched"), &sent) {
-                        Some(clean) if clean == sent => Details::None,
-                        Some(clean) => {
-                            std::fs::write(from, &clean)?;
-                            Details::Removed
-                        }
-                        None => Details::Kept,
-                    }
+                    without_details(kind, &sent).map(|clean| (kind, clean != sent, clean))
                 }
-                _ if from_a_camera(&head) => Details::Kept,
-                _ => Details::None,
+                None => None,
             };
-            let pixels = shown.and_then(|_| {
-                let s = imagesize::size(from).ok()?;
-                let turned = matches!(shown, Some(Shown::Jpeg)) && is_turned(from);
-                let (w, h) = (u32::try_from(s.width).ok()?, u32::try_from(s.height).ok()?);
-                Some(if turned { (h, w) } else { (w, h) })
-            });
-            let size = std::fs::metadata(from)?.len();
-            std::fs::rename(from, &path)?;
-            Ok(Received {
-                id,
-                name: clean_name(&sent_name, shown),
+            let mut received = Received {
+                name: clean_name(&sent_name),
                 size,
-                shown,
-                pixels,
-                details,
-                on_disk: OnDisk(Some(path)),
-            })
+                shown: None,
+                pixels: None,
+                details: Details::Kept,
+                copy: None,
+                on_disk: vec![OnDisk(Some(path.clone()))],
+                _arriving: arriving,
+                id,
+            };
+            match clean {
+                // Nothing in it to clean, so the copy would be the same.
+                None | Some((_, false, _)) if original => {}
+                None => {}
+                Some((kind, _, clean)) if original => {
+                    let copy = path.with_extension("copy");
+                    received.on_disk.push(OnDisk(Some(copy.clone())));
+                    write_new(&copy, &clean)?;
+                    received._arriving.add(clean.len() as u64);
+                    received.copy = Some((kind, clean.len() as u64));
+                }
+                Some((kind, changed, clean)) => {
+                    if changed {
+                        std::fs::write(from, &clean)?;
+                    }
+                    received.name = format!("{}.{}", address(&received.id), kind.extension());
+                    received.size = clean.len() as u64;
+                    received.shown = Some(kind).filter(|k| k.is_shown());
+                    received.details = if changed {
+                        Details::Removed
+                    } else {
+                        Details::None
+                    };
+                    received.pixels = received.shown.and_then(|_| {
+                        let s = imagesize::size(from).ok()?;
+                        let turned = kind == Image::Jpeg && is_turned(&clean);
+                        let (w, h) = (u32::try_from(s.width).ok()?, u32::try_from(s.height).ok()?);
+                        Some(if turned { (h, w) } else { (w, h) })
+                    });
+                }
+            }
+            std::fs::rename(from, &path)?;
+            Ok(received)
         })
         .await
         .map_err(|e| FileError::Internal(e.to_string()))?
     }
+}
+
+/// Writes a file only this server's user may read.
+fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)?.write_all(bytes)
 }
 
 /// Deletes the files of links that are over: expired, withdrawn, or a one-time
@@ -399,7 +525,7 @@ async fn sweep_orphans(pool: &SqlitePool, store: &Store) -> anyhow::Result<()> {
             continue;
         };
         // Only names this server gives, in case the directory is shared.
-        if !is_id(name.strip_suffix(".part").unwrap_or(&name)) {
+        if !is_id(file_of(&name)) {
             continue;
         }
         let age = SystemTime::now()
@@ -414,7 +540,7 @@ async fn sweep_orphans(pool: &SqlitePool, store: &Store) -> anyhow::Result<()> {
     }
     let known = db::files_known(pool).await?;
     for name in old {
-        if !known.contains(&name) {
+        if !known.contains(file_of(&name)) {
             std::fs::remove_file(store.dir.join(&name))?;
             tracing::info!("deleted a leftover file");
         }
@@ -426,6 +552,19 @@ fn new_id() -> String {
     let mut bytes = [0u8; 16];
     rand::rngs::OsRng.fill_bytes(&mut bytes);
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The id in the name of anything in the directory.
+fn file_of(name: &str) -> &str {
+    name.split('.').next().unwrap_or_default()
+}
+
+/// What a file is called in its own address, `/NAME/ADDRESS`: the start of its
+/// id, so random and made once. A link's name goes back to be used again when it
+/// expires, and `/NAME` can then lead to something else. An address with this in
+/// it shows this file or nothing, for good.
+pub fn address(id: &str) -> &str {
+    id.get(..12).unwrap_or(id)
 }
 
 fn is_id(s: &str) -> bool {
@@ -454,20 +593,14 @@ fn read_head(path: &Path) -> std::io::Result<Vec<u8>> {
 /// Each format keeps a list of what stays, not of what goes, so a kind of note
 /// nobody here has heard of goes too. The color profile stays, and so does which
 /// way up a photo is, written back alone.
-fn without_details(kind: Shown, bytes: &Bytes) -> Option<Bytes> {
+fn without_details(kind: Image, bytes: &Bytes) -> Option<Bytes> {
     match kind {
-        Shown::Jpeg => clean_jpeg(bytes.clone()),
-        Shown::Png => clean_png(bytes.clone()),
-        Shown::WebP => clean_webp(bytes.clone()),
-        Shown::Gif | Shown::Avif => None,
+        Image::Jpeg => clean_jpeg(bytes.clone()),
+        Image::Png => clean_png(bytes.clone()),
+        Image::WebP => clean_webp(bytes.clone()),
+        Image::Gif => clean_gif(bytes),
+        Image::Avif | Image::Heic => heif::without_details(bytes).map(Bytes::from),
     }
-}
-
-/// Whether `head` opens a photo or a video of a kind that can hold where it was
-/// taken and is not cleaned here: HEIC, AVIF, MP4 and QuickTime, which share one
-/// container, and TIFF, which most raw formats are.
-fn from_a_camera(head: &[u8]) -> bool {
-    head.get(4..8) == Some(b"ftyp") || head.starts_with(b"II*\0") || head.starts_with(b"MM\0*")
 }
 
 fn clean_jpeg(bytes: Bytes) -> Option<Bytes> {
@@ -554,6 +687,57 @@ fn clean_webp(bytes: Bytes) -> Option<Bytes> {
     Some(webp.encoder().bytes())
 }
 
+/// A GIF's frames, their timing and how often they repeat. Comments go, and what
+/// programs add, which is where XMP is.
+fn clean_gif(bytes: &Bytes) -> Option<Bytes> {
+    /// The end of a run of sub-blocks, each led by its length, the last empty.
+    fn past(bytes: &[u8], mut at: usize) -> Option<usize> {
+        loop {
+            let len = usize::from(*bytes.get(at)?);
+            at += 1 + len;
+            if len == 0 {
+                return Some(at);
+            }
+        }
+    }
+    /// The colors a flags byte says follow it.
+    fn colors(flags: u8) -> usize {
+        if flags & 0x80 == 0 {
+            0
+        } else {
+            3 << ((flags & 7) + 1)
+        }
+    }
+    let mut at = 13 + colors(*bytes.get(10)?);
+    let mut out = bytes.get(..at)?.to_vec();
+    loop {
+        let start = at;
+        let keep = match *bytes.get(at)? {
+            // The end. Anything after it goes.
+            0x3B => {
+                out.push(0x3B);
+                return Some(out.into());
+            }
+            // A frame: its place and size, its colors, and its pixels.
+            0x2C => {
+                at = past(bytes, at + 11 + colors(*bytes.get(at + 9)?))?;
+                true
+            }
+            0x21 => {
+                let kind = *bytes.get(at + 1)?;
+                let looping =
+                    matches!(bytes.get(at + 3..at + 14)?, b"NETSCAPE2.0" | b"ANIMEXTS1.0");
+                at = past(bytes, at + 2)?;
+                kind == 0xF9 || (kind == 0xFF && looping)
+            }
+            _ => return None,
+        };
+        if keep {
+            out.extend_from_slice(&bytes[start..at]);
+        }
+    }
+}
+
 /// Which way up the picture is, 2 to 8, from its Exif block's first directory.
 /// `None` for upright, which needs no saying.
 fn orientation(exif: &[u8]) -> Option<u16> {
@@ -595,10 +779,9 @@ fn only_orientation(turn: u16) -> Bytes {
 
 /// Whether a JPEG lies on its side, so that it is drawn with its width and
 /// height exchanged.
-fn is_turned(path: &Path) -> bool {
-    std::fs::read(path)
+fn is_turned(jpeg: &Bytes) -> bool {
+    Jpeg::from_bytes(jpeg.clone())
         .ok()
-        .and_then(|b| Jpeg::from_bytes(b.into()).ok())
         .and_then(|j| j.exif())
         .and_then(|e| orientation(&e))
         .is_some_and(|turn| turn >= 5)
@@ -611,7 +794,7 @@ fn is_turned(path: &Path) -> bool {
 /// The name a file is shown and saved under: the last part of any path, without
 /// hidden or control characters, at most [`NAME_MAX`] bytes with its extension
 /// kept. A file sent without a usable name gets a plain one.
-pub fn clean_name(sent: &str, shown: Option<Shown>) -> String {
+pub fn clean_name(sent: &str) -> String {
     let base = sent.rsplit(['/', '\\']).next().unwrap_or_default();
     // Everything a page would mark as hidden, reading the name as an address:
     // the strict reading, since nobody can inspect a file name.
@@ -623,10 +806,7 @@ pub fn clean_name(sent: &str, shown: Option<Shown>) -> String {
         .collect();
     let base = base.trim();
     if base.is_empty() || base.chars().all(|c| c == '.') {
-        return match shown {
-            Some(kind) => format!("image.{}", kind.extension()),
-            None => "file".to_owned(),
-        };
+        return "file".to_owned();
     }
     if base.len() <= NAME_MAX {
         return base.to_owned();
@@ -698,7 +878,7 @@ pub mod tests {
     pub fn test_store(max_file: u64, max_total: u64) -> Store {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("yuiolink-files-{}-{n}", std::process::id()));
-        Store::open(&dir, max_file, max_total).expect("open test store")
+        Store::open(&dir, max_file, Room::Bytes(max_total)).expect("open test store")
     }
 
     impl Store {
@@ -773,7 +953,7 @@ pub mod tests {
 
     #[test]
     fn a_photo_loses_its_details_and_keeps_its_picture() {
-        let clean = without_details(Shown::Jpeg, &phone_jpeg(6).into()).unwrap();
+        let clean = without_details(Image::Jpeg, &phone_jpeg(6).into()).unwrap();
         assert!(!has(&clean, b"GPS"), "a place survived");
         assert!(!has(&clean, b"second picture"));
         assert!(has(&clean, b"ICC_PROFILE\0\x01\x01profile"));
@@ -785,12 +965,12 @@ pub mod tests {
         assert_eq!(orientation(&jpeg.exif().unwrap()), Some(6));
         assert_eq!(jpeg.dimensions(), Some((4, 2)));
         // Nothing left to take: a second pass changes nothing.
-        assert_eq!(without_details(Shown::Jpeg, &clean).unwrap(), clean);
+        assert_eq!(without_details(Image::Jpeg, &clean).unwrap(), clean);
     }
 
     #[test]
     fn an_upright_photo_keeps_no_exif_at_all() {
-        let clean = without_details(Shown::Jpeg, &phone_jpeg(1).into()).unwrap();
+        let clean = without_details(Image::Jpeg, &phone_jpeg(1).into()).unwrap();
         assert!(!has(&clean, b"Exif"));
     }
 
@@ -802,11 +982,11 @@ pub mod tests {
             (b"eXIf", &exif(1)),
             (b"caBX", b"GPS in a box nobody here knows"),
         ]);
-        let clean = without_details(Shown::Png, &sent.into()).unwrap();
+        let clean = without_details(Image::Png, &sent.into()).unwrap();
         assert!(!has(&clean, b"GPS"));
         assert!(has(&clean, b"gAMA") && has(&clean, b"pixels"));
         let plain = Bytes::from(png(&[]));
-        assert_eq!(without_details(Shown::Png, &plain).unwrap(), plain);
+        assert_eq!(without_details(Image::Png, &plain).unwrap(), plain);
     }
 
     #[test]
@@ -829,9 +1009,47 @@ pub mod tests {
         let mut file = b"RIFF".to_vec();
         file.extend((body.len() as u32).to_le_bytes());
         file.extend(body);
-        assert_eq!(Shown::sniff(&file), Some(Shown::WebP));
-        let clean = without_details(Shown::WebP, &file.into()).unwrap();
+        assert_eq!(Image::sniff(&file), Some(Image::WebP));
+        let clean = without_details(Image::WebP, &file.into()).unwrap();
         assert!(!has(&clean, b"GPS") && has(&clean, b"VP8 "));
+    }
+
+    /// Two frames that repeat, with a comment and XMP between them, and a table
+    /// of two colors.
+    pub fn gif() -> Vec<u8> {
+        let frame = [0x2C, 0, 0, 0, 0, 3, 0, 2, 0, 0, 2, 2, 0x4C, 1, 0];
+        let mut out = b"GIF89a\x03\0\x02\0\x80\0\0\0\0\0\xFF\xFF\xFF".to_vec();
+        out.extend(b"\x21\xFF\x0BNETSCAPE2.0\x03\x01\0\0\0");
+        out.extend(b"\x21\xFE\x0BGPS comment\0");
+        out.extend(b"\x21\xF9\x04\0\x0A\0\0\0");
+        out.extend(frame);
+        out.extend(b"\x21\xFF\x0BXMP DataXMP\x03GPS\0");
+        out.extend(frame);
+        out.extend(b"\x3BGPS after the end");
+        out
+    }
+
+    #[test]
+    fn a_gif_loses_its_notes_and_keeps_moving() {
+        let clean = without_details(Image::Gif, &gif().into()).unwrap();
+        assert!(!has(&clean, b"GPS") && !has(&clean, b"XMP"));
+        assert!(has(&clean, b"NETSCAPE2.0"));
+        assert_eq!(clean.iter().filter(|&&b| b == 0x4C).count(), 2);
+        assert_eq!(clean.last(), Some(&0x3B));
+        assert_eq!(without_details(Image::Gif, &clean).unwrap(), clean);
+        for cut in 0..gif().len() - 18 {
+            assert!(without_details(Image::Gif, &gif()[..cut].to_vec().into()).is_none());
+        }
+    }
+
+    #[test]
+    fn room_follows_the_disk() {
+        let mut store = test_store(1, 1);
+        store.room = Room::Percent(50);
+        let half = store.room(0).unwrap();
+        // What files take already counts as theirs to use.
+        let more = store.room(1_000_000_000_000).unwrap();
+        assert!(half > 0 && more >= half / 2 + 500_000_000_000);
     }
 
     #[test]
@@ -839,16 +1057,20 @@ pub mod tests {
         // Cut short, or nothing but a header: not ours to repair.
         let whole = phone_jpeg(1);
         for cut in [2, 4, 30, 150, whole.len() - 60] {
-            let _ = without_details(Shown::Jpeg, &Bytes::from(whole[..cut].to_vec()));
+            let _ = without_details(Image::Jpeg, &Bytes::from(whole[..cut].to_vec()));
         }
-        assert!(without_details(Shown::Jpeg, &Bytes::from_static(b"\xFF\xD8\xFF")).is_none());
+        assert!(without_details(Image::Jpeg, &Bytes::from_static(b"\xFF\xD8\xFF")).is_none());
     }
 
     #[test]
     fn only_real_images_are_shown() {
-        assert_eq!(Shown::sniff(&phone_jpeg(1)), Some(Shown::Jpeg));
-        assert_eq!(Shown::sniff(&png(&[])), Some(Shown::Png));
-        assert_eq!(Shown::sniff(b"GIF89a\x01\0\x01\0\0\0\0"), Some(Shown::Gif));
+        assert_eq!(Image::sniff(&phone_jpeg(1)), Some(Image::Jpeg));
+        assert_eq!(Image::sniff(&png(&[])), Some(Image::Png));
+        assert_eq!(Image::sniff(&gif()), Some(Image::Gif));
+        let heic = heif::tests::phone_heic(b"heic", b"hvc1", &[]);
+        assert_eq!(Image::sniff(&heic), Some(Image::Heic));
+        let avif = heif::tests::phone_heic(b"avif", b"av01", &[]);
+        assert_eq!(Image::sniff(&avif), Some(Image::Avif));
         for not in [
             b"<svg xmlns='http://www.w3.org/2000/svg'><script/></svg>".as_slice(),
             b"<!doctype html><script>alert(1)</script>",
@@ -856,7 +1078,7 @@ pub mod tests {
             b"",
             b"x",
         ] {
-            assert_eq!(Shown::sniff(not), None);
+            assert_eq!(Image::sniff(not), None);
         }
     }
 
@@ -877,10 +1099,9 @@ pub mod tests {
             ("..", "file"),
             ("", "file"),
         ] {
-            assert_eq!(clean_name(sent, None), kept, "{sent:?}");
+            assert_eq!(clean_name(sent), kept, "{sent:?}");
         }
-        assert_eq!(clean_name("", Some(Shown::Jpeg)), "image.jpg");
-        let long = clean_name(&format!("{}.tar", "\u{e5}".repeat(300)), None);
+        let long = clean_name(&format!("{}.tar", "\u{e5}".repeat(300)));
         assert!(long.len() <= NAME_MAX && long.ends_with(".tar"), "{long}");
     }
 

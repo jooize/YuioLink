@@ -10,7 +10,7 @@ use maud::{DOCTYPE, Markup, PreEscaped, html};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::emoji;
-use crate::files::Shown;
+use crate::files::{self, Image};
 use crate::joining;
 use crate::phone;
 use crate::uploads::FileInfo;
@@ -560,6 +560,16 @@ fn result_output(
             data-size=[snippet.and_then(|s| s.file).map(|f| f.size)]
             data-image=[snippet.and_then(|s| s.file).and_then(|f| f.image)]
             data-secret=[secret.then_some("1")] {
+            // What was shared, small: the picture, or a sheet for a file. The page
+            // that made the link draws its own (app.js); without script it is
+            // the image itself.
+            @let file = snippet.and_then(|s| s.file);
+            span.result-thumb #result-thumb hidden[file.is_none()] {
+                @match file.and_then(|f| f.path.as_deref().filter(|_| f.image.is_some())) {
+                    Some(path) => { img src=(path) alt=""; }
+                    None => { (file_icon(26)) }
+                }
+            }
             div.result-id {
                 @if let Some(u) = url {
                     (hero_name(link_name(u)))
@@ -648,6 +658,17 @@ fn setting_button(id: &str, label: &str, value: &str) -> Markup {
     }
 }
 
+/// A sheet with a folded corner, a file's mark: app.js `fileIcon`.
+fn file_icon(size: u8) -> Markup {
+    html! {
+        svg width=(size) height=(size) viewBox="0 0 14 14" fill="none" aria-hidden="true"
+            stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" {
+            path d="M3 2.6c0-.8.6-1.4 1.4-1.4h3.7L11 4.1v7.3c0 .8-.6 1.4-1.4 1.4H4.4c-.8 0-1.4-.6-1.4-1.4Z" {}
+            path d="M7.9 1.4v2.8h2.9" {}
+        }
+    }
+}
+
 /// The control that picks a file. The input works by itself; with script it is
 /// drawn as the paper clip of its label, and app.js shows what was picked, takes
 /// a file dropped or pasted on the composer, and says when one is too large
@@ -657,12 +678,18 @@ fn file_control(max: u64) -> Markup {
     html! {
         span.attach {
             input #file type="file" name="file" data-max=(max) data-limit=(limit)
+                data-image-max=(files::IMAGE_MAX)
                 aria-label={ "File or image to share, up to " (limit) };
             label for="file" title={ "Add a file or image, up to " (limit) } {
                 svg width="17" height="17" viewBox="0 0 17 17" fill="none" aria-hidden="true" {
                     path d="M14.2 7.9 8.5 13.6a3.6 3.6 0 0 1-5.1-5.1l5.9-5.9a2.4 2.4 0 0 1 3.4 3.4l-5.9 5.9a1.2 1.2 0 0 1-1.7-1.7l5.2-5.2"
                         stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" {}
                 }
+            }
+            // With script the chosen file's own menu asks this (app.js).
+            label.keep-original {
+                input #original type="checkbox" name="original" value="true";
+                span { "Keep a photo\u{2019}s name and hidden details" }
             }
         }
     }
@@ -767,9 +794,9 @@ pub fn index_page(max_ttl_secs: i64, max_file: Option<u64>) -> Markup {
             // What the chosen type means for the link, in its color. CSS shows the
             // one that is checked, so it follows the choice without script too.
             p.type-say aria-live="polite" {
-                span.for-public { "Short and easy to say, but anyone can find it." }
-                span.for-secret { "Four words, practically impossible to guess." }
-                span.for-once { "Unguessable, and deleted after one use." }
+                span.for-public { "Short link, easy to say. Anyone can find it." }
+                span.for-secret { "Four-word link, practically impossible to guess." }
+                span.for-once { "Unguessable link, deleted after one use." }
             }
 
             // Hidden with script until the time menu's Specify… asks for it.
@@ -1264,12 +1291,14 @@ pub fn file_kind(image: bool) -> &'static str {
     if image { "Image" } else { "File" }
 }
 
-/// What the sender is told about the details a camera writes into a file
+/// What the sender is told became of what the file says beside its contents
 /// (`FileInfo::details`); app.js says the same.
 fn details_note(details: &str) -> Option<&'static str> {
     match details {
-        "removed" => Some("Any place, time and camera details were removed from it."),
-        "kept" => Some("It may still hold details such as where and when it was taken."),
+        "removed" | "none" => {
+            Some("Shared without its name, or any place, time and camera details.")
+        }
+        "kept" => Some("Shared as the original file, with its name and anything hidden in it."),
         _ => None,
     }
 }
@@ -1288,23 +1317,27 @@ pub struct FileView<'a> {
 
 /// The image itself, or the file's name, then what it is and a way to save it.
 pub fn file_page(v: &FileView) -> Markup {
-    let image = v.file.image.and_then(Shown::from_media_type);
+    let image = v.file.image.and_then(Image::from_media_type);
     let kind = if image.is_some() {
         Kind::Image
     } else {
         Kind::File
     };
-    let src = format!("/{}/file", v.name);
+    let src = v.file.path.as_deref().unwrap_or_default();
+    // An image goes by a made-up name, which would tell nobody anything.
+    let named = v.file.details.is_some();
     let body = html! {
         (link_heading(kind, v.name, v.base_host, home_chip("/", "Go to YuioLink")))
         @if image.is_some() {
             // Its size in pixels is on the element, so the page keeps the room
             // and nothing moves when the picture arrives.
             a.file-shot href=(src) title="Open the image by itself" {
-                img src=(src) alt=(v.file.name) width=[v.file.width] height=[v.file.height];
+                img src=(src) alt="The shared image" width=[v.file.width] height=[v.file.height];
             }
+        } @else {
+            span.file-mark { (file_icon(44)) }
         }
-        p.file-name { (v.file.name) }
+        @if named { p.file-name { (v.file.name) } }
         p.file-facts {
             @if let Some(image) = image { (image.label()) " image \u{b7} " }
             (crate::files::human_size(v.file.size))
@@ -1313,6 +1346,9 @@ pub fn file_page(v: &FileView) -> Markup {
             }
         }
         a.btn.btn-block href=(src) download=(v.file.name) { "Download" }
+        @if let Some(clean) = v.file.clean_path.as_deref() {
+            a.file-clean href=(clean) download { "Download Without Hidden Details" }
+        }
         @if let Some(gone_at) = v.gone_at {
             p.pv-revealed {
                 "Only this browser can open it, for " (humanize_expires_in(gone_at))
@@ -1324,6 +1360,9 @@ pub fn file_page(v: &FileView) -> Markup {
         @if image.is_none() {
             span.pv-caution.single {
                 "YuioLink does not check files. Open it only if you trust who sent it."
+                @if named && v.file.clean_path.is_some() {
+                    " This is the original photo, which may say where and when it was taken."
+                }
             }
         }
     };
@@ -4336,10 +4375,21 @@ pub fn help_page(base_url: &str) -> Markup {
         }
         p.help-p {
             "A file expires with its link, like everything here. An image shows on the link's "
-            "page; anything else is offered as a download. Photos in JPEG, PNG and WebP lose "
-            "the place, time and camera details saved in them. Other kinds, such as HEIC photos "
-            "and videos, are kept as they are, and the form says so. A one-time file can be "
-            "opened for ten minutes by the browser that revealed it, and is then deleted."
+            "page, without its name and without the place, time and camera details saved in it. "
+            "Anything else is a file to download, exactly as it was, with its name and whatever "
+            "is hidden in it: a document can say who wrote it, and a video where it was made. To "
+            "share a photo that way, open the menu beside its size and pick Original."
+        }
+        p.help-p {
+            "A HEIC photo becomes a JPEG where your browser can turn it into one, as Safari can. "
+            "Elsewhere it is a file to download, still without its hidden details. A one-time "
+            "file can be opened for ten minutes by the browser that revealed it, and is then "
+            "deleted. A download that has started finishes."
+        }
+        p.help-p {
+            "The link can come to lead to something else once it has expired and its name is "
+            "used again. An image\u{2019}s own address cannot: it shows that image or nothing, so "
+            "you can put it on another page. Open the image and copy its address."
         }
 
         h3.help-h #hidden { "Hidden characters" }

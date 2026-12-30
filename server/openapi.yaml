@@ -90,9 +90,11 @@ paths:
         gets a `403` before the body is read, as does a request from another
         site's page. Rate-limited like creating a link.
 
-        The bytes are at `/{name}/file`. An image a browser draws (PNG, JPEG,
-        GIF, WebP, AVIF, told by its bytes) is served as that; anything else as
-        `application/octet-stream`.
+        An image (PNG, JPEG, GIF, WebP or AVIF, told by its bytes, up to 32 MB)
+        loses its name and hidden details, and is served as what it is. HEIC
+        loses them too, and is offered as a download. Anything else is kept as
+        it was sent and served as `application/octet-stream`. The bytes are at
+        `file.path`.
       requestBody:
         required: true
         content:
@@ -105,7 +107,7 @@ paths:
                   type: string
                   format: binary
                   description: >-
-                    The file, sent with its name. One per request, 25 MB unless
+                    The file, sent with its name. One per request, 250 MB unless
                     the server is set otherwise.
                 ttl_seconds:
                   type: integer
@@ -118,6 +120,12 @@ paths:
                 secret:
                   type: boolean
                   default: false
+                original:
+                  type: boolean
+                  default: false
+                  description: >-
+                    Keep an image as the file it was sent as, with its name and
+                    hidden details. A cleaned copy is offered beside it.
               additionalProperties: false
       responses:
         "201":
@@ -465,8 +473,8 @@ components:
         name:
           type: string
           description: >-
-            Its name as kept: the last part of any path, without hidden or
-            control characters.
+            For a cleaned image, one made up for it. For a file, its own: the
+            last part of any path, without hidden or control characters.
         size:
           type: integer
           description: Bytes, as kept.
@@ -482,9 +490,18 @@ components:
           type: string
           enum: [none, removed, kept]
           description: >-
-            Only on creation: whether the place, time and camera details in it
-            were `removed`, may still be there (`kept`, for kinds the server
-            cannot clean), or were not found (`none`).
+            Whether the place, time and camera details in it were `removed`,
+            may still be there (`kept`, for every file), or were not found
+            (`none`). When a link is read, only `kept` is said.
+        path:
+          type: string
+          description: >-
+            Where its bytes are, from the site's root. This address shows this
+            file or nothing, also after the link's name is used again. Absent
+            for a one-time link.
+        clean_path:
+          type: string
+          description: The same for the cleaned copy of an image kept as sent.
 
     Display:
       type: array

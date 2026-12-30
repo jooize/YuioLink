@@ -5,6 +5,7 @@ mod db;
 mod emoji;
 mod error;
 mod files;
+mod heif;
 mod invites;
 mod joining;
 mod legal;
@@ -121,7 +122,7 @@ async fn main() -> anyhow::Result<()> {
     let files = files::Store::open(
         &config.files_dir,
         config.max_file_bytes,
-        config.files_total_bytes,
+        files::Room::Percent(config.files_percent),
     )
     .map_err(|e| anyhow::anyhow!("cannot use {}: {e}", config.files_dir.display()))?;
 

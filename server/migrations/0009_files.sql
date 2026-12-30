@@ -26,6 +26,10 @@ CREATE TABLE links_new (
     file_size    INTEGER,
     file_width   INTEGER,
     file_height  INTEGER,
+    -- For an image kept as the file it was sent as: the type and size of the
+    -- cleaned copy beside it.
+    copy_type    TEXT,
+    copy_size    INTEGER,
     -- When a revealed one-time file goes: the browser that spent the use has
     -- until then to fetch it. NULL until the use is spent.
     file_until   TEXT,

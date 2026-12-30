@@ -16,10 +16,10 @@ pub const DEFAULT_TTL_SECS: i64 = 24 * 60 * 60;
 pub const DEFAULT_MAX_TTL_SECS: i64 = 7 * 24 * 60 * 60;
 /// Default interval between reaper sweeps (seconds).
 pub const DEFAULT_REAP_SECS: u64 = 60;
-/// Default largest file, in megabytes: a phone's photos and short clips.
-pub const DEFAULT_MAX_FILE_MB: u64 = 25;
-/// Default room for all files together, in megabytes.
-pub const DEFAULT_FILES_TOTAL_MB: u64 = 1000;
+/// Default largest file, in megabytes.
+pub const DEFAULT_MAX_FILE_MB: u64 = 250;
+/// Default room for all files together, in percent of what the disk has for them.
+pub const DEFAULT_FILES_PERCENT: u8 = 50;
 /// Whose `X-Forwarded-For` is believed: a proxy on this machine.
 pub const DEFAULT_TRUSTED_PROXIES: &str = "127.0.0.0/8 ::1";
 
@@ -43,10 +43,11 @@ pub struct Config {
     /// Where shared files are kept (`YUIOLINK_FILES`): `yuiolink-files` beside
     /// the database unless set.
     pub files_dir: PathBuf,
-    /// Largest file, and room for all of them, in bytes
-    /// (`YUIOLINK_MAX_FILE_MB`, `YUIOLINK_FILES_TOTAL_MB`).
+    /// Largest file, in bytes (`YUIOLINK_MAX_FILE_MB`).
     pub max_file_bytes: u64,
-    pub files_total_bytes: u64,
+    /// Room for all of them, in percent of the disk's free space and what they
+    /// already take (`YUIOLINK_FILES_PERCENT`).
+    pub files_percent: u8,
     /// Who may share files without an invite, and which proxies say who is
     /// asking (`YUIOLINK_UPLOAD_IPS`, `YUIOLINK_TRUSTED_PROXIES`).
     pub networks: Networks,
@@ -60,18 +61,17 @@ fn networks(name: &str, default: &str) -> anyhow::Result<Vec<ipnet::IpNet>> {
     parse_networks(&list).map_err(|e| anyhow::anyhow!("{name}: {e}"))
 }
 
-/// A size in whole megabytes from variable `name`, as bytes.
-fn megabytes(name: &str, default: u64) -> anyhow::Result<u64> {
-    let mb = match env::var(name) {
+/// A whole number of `what`, from 1 to `max`, from variable `name`.
+fn number(name: &str, default: u64, max: u64, what: &str) -> anyhow::Result<u64> {
+    match env::var(name) {
         Ok(v) => v
             .trim()
             .parse::<u64>()
             .ok()
-            .filter(|n| (1..=1_000_000).contains(n))
-            .ok_or_else(|| anyhow::anyhow!("{name}: `{v}` is not a number of megabytes"))?,
-        Err(_) => default,
-    };
-    Ok(mb * 1_000_000)
+            .filter(|n| (1..=max).contains(n))
+            .ok_or_else(|| anyhow::anyhow!("{name}: `{v}` is not a number of {what}, 1 to {max}")),
+        Err(_) => Ok(default),
+    }
 }
 
 impl Config {
@@ -114,8 +114,18 @@ impl Config {
 
         Ok(Self {
             files_dir,
-            max_file_bytes: megabytes("YUIOLINK_MAX_FILE_MB", DEFAULT_MAX_FILE_MB)?,
-            files_total_bytes: megabytes("YUIOLINK_FILES_TOTAL_MB", DEFAULT_FILES_TOTAL_MB)?,
+            max_file_bytes: number(
+                "YUIOLINK_MAX_FILE_MB",
+                DEFAULT_MAX_FILE_MB,
+                1_000_000,
+                "megabytes",
+            )? * 1_000_000,
+            files_percent: number(
+                "YUIOLINK_FILES_PERCENT",
+                DEFAULT_FILES_PERCENT.into(),
+                100,
+                "percent",
+            )? as u8,
             networks: Networks {
                 trusted: networks("YUIOLINK_UPLOAD_IPS", "")?,
                 proxies: networks("YUIOLINK_TRUSTED_PROXIES", DEFAULT_TRUSTED_PROXIES)?,
