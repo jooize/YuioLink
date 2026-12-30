@@ -880,7 +880,7 @@ mod tests {
                 "cleaned",
                 "hidden details are removed. The image",
             ),
-            (&[], "a.png", &plain, "original", "Exactly as it was sent."),
+            (&[], "a.png", &plain, "original", "Download"),
             (
                 &[("original", "true")],
                 "a.jpg",

@@ -1494,7 +1494,10 @@ pub fn file_page(v: &FileView) -> Markup {
         a.btn.btn-block href=(src) download=(v.file.name) {
             "Download"
         }
-        p.file-state { (v.file.state_says) }
+        // An original goes without saying, unless a lesser copy stands beside it.
+        @if v.file.state != Fidelity::Original || v.file.clean_path.is_some() {
+            p.file-state { (v.file.state_says) }
+        }
         @if let Some(clean) = v.file.clean_path.as_deref() {
             a.file-clean href=(clean) download { "Download Cleaned Copy" }
             p.file-state { "Not the original: its name and hidden details are removed." }
