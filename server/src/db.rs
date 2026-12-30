@@ -24,6 +24,8 @@ pub struct LinkDetail {
     pub file_size: Option<i64>,
     pub file_width: Option<i64>,
     pub file_height: Option<i64>,
+    /// The type of an image that was cleaned; `None` for a file kept as sent.
+    pub clean_type: Option<String>,
     /// The type of the cleaned copy beside an image kept as it was sent.
     pub copy_type: Option<String>,
     /// When a revealed one-time file goes; set as its use is spent.
@@ -38,7 +40,7 @@ pub struct LinkDetail {
 macro_rules! link_columns {
     () => {
         "name, kind, content, content_type, uses, created_at, expires_at, max_uses, \
-         file_name, file_size, file_width, file_height, copy_type, file_until"
+         file_name, file_size, file_width, file_height, clean_type, copy_type, file_until"
     };
 }
 
@@ -74,6 +76,8 @@ pub struct NewFile<'a> {
     pub name: &'a str,
     pub size: u64,
     pub pixels: Option<(u32, u32)>,
+    /// Its type, if it is an image that was cleaned.
+    pub clean_type: Option<&'a str>,
     /// The type and size of its cleaned copy, if it has one.
     pub copy: Option<(&'a str, u64)>,
     /// The invite it was shared with, if any.
@@ -244,8 +248,8 @@ pub async fn insert_link(
         let name = generate_name(words);
         let result: Result<String, sqlx::Error> = sqlx::query_scalar(
             "INSERT INTO links (name, kind, content, content_type, expires_at, max_uses, creator_token_hash, words, \
-                 file_name, file_size, file_width, file_height, invite_id, copy_type, copy_size) \
-             VALUES (?, ?, ?, ?, datetime('now', '+' || ? || ' seconds'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+                 file_name, file_size, file_width, file_height, invite_id, clean_type, copy_type, copy_size) \
+             VALUES (?, ?, ?, ?, datetime('now', '+' || ? || ' seconds'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
              RETURNING expires_at",
         )
         .bind(&name)
@@ -261,6 +265,7 @@ pub async fn insert_link(
         .bind(link.file.as_ref().and_then(|f| f.pixels).map(|(w, _)| w))
         .bind(link.file.as_ref().and_then(|f| f.pixels).map(|(_, h)| h))
         .bind(link.file.as_ref().and_then(|f| f.invite_id))
+        .bind(link.file.as_ref().and_then(|f| f.clean_type))
         .bind(link.file.as_ref().and_then(|f| f.copy).map(|(t, _)| t))
         .bind(link.file.as_ref().and_then(|f| f.copy).map(|(_, n)| n as i64))
         .fetch_one(pool)

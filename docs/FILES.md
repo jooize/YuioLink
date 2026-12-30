@@ -70,9 +70,9 @@ give the pass up.
 | Another site's page sharing through a visitor on a trusted network | Refused by `Sec-Fetch-Site`, or by `Origin` where a browser does not send that. | Nothing known in a browser. A program on that network is trusted. |
 | An uploaded page or script running as this site | Only PNG, JPEG, GIF, WebP and AVIF, told by their bytes, are served as what they are. All else is `application/octet-stream` with `nosniff`, as an attachment. SVG counts as a file. | A flaw in a browser's image decoder. |
 | A harmful download | Nothing. The page says that files are not checked. | The recipient has to trust the sender. |
-| A name that shows one extension and has another | Hidden and control characters are taken out on arrival, and the shown name is the saved one. | Letters that look like others. |
-| An image telling where it was taken, or by whom | Its name goes. JPEG, PNG, WebP, GIF, HEIC and AVIF keep a list of what stays (picture, color, which way up), and all else goes, with anything appended after the picture. An image this cannot be done to becomes a file. | What the picture itself shows. |
-| A file telling more than its sender knows | It is kept as it was sent, name included, and both the sender and the recipient are told so. | Whatever is in it: a document's author, a video's place. |
+| A name that shows one extension and has another | Hidden and control characters are taken out on arrival, and the shown name is the saved one. A sender can choose the name but not its extension. | Letters that look like others. |
+| An image telling where it was taken, or by whom | Its name goes unless the sender picks it. JPEG, PNG, WebP, GIF, HEIC and AVIF keep a list of what stays (picture, color, which way up), and all else goes, with anything appended after the picture. An image this cannot be done to becomes a file. | What the picture itself shows. |
+| A file telling more than its sender knows | It is kept as it was sent, and both the sender and the recipient are told so. | Whatever is in it: a document's author, a video's place. |
 | An address that comes to show something else | A link's name is used again once it has expired, so nothing on another site may lean on it. A file's own address holds a random part made for it, and shows that file or nothing. | |
 | A file outliving its link | Deleted at the next sweep (a minute) after it expires, or at once when its creator deletes it. Never in the database, so never in its backups. | Copies people saved. A disk's own snapshots, if the host takes them. |
 
@@ -88,8 +88,14 @@ browser where it can (Safari); otherwise it is cleaned here and offered as a
 download, since few browsers draw one.
 
 Everything else is a **file**. So is an image sent with `original=true`, which
-the form's menu calls Original. A cleaned copy is then kept beside it, and its
+the form's menu calls File. A cleaned copy is then kept beside it, and its
 page offers both.
+
+The **name** a file is shown and saved under is the sender's to choose: `name` gives
+one, `random_name=true` a random one. Unless they say, a cleaned image gets a
+random name, since its own can say when it was taken, and any other file keeps
+its own. The extension always follows what the file is. The form shows the name
+as a field that holds exactly what people will get.
 
 The bytes are at `/NAME/ADDRESS`, where the address is twelve random characters
 made for the file, and in the page and the API's `file.path`. The characters are

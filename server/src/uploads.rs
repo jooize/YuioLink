@@ -26,7 +26,7 @@ use crate::config::DEFAULT_TTL_SECS;
 use crate::db;
 use crate::error::AppError;
 use crate::files::{
-    self, FileError, Image, NotShown, Received, Receiving, disposition, human_size,
+    self, FileError, Image, Naming, NotShown, Received, Receiving, disposition, human_size,
 };
 use crate::web::{self, AppState, CreateError, CreateResponse, FieldError};
 
@@ -198,8 +198,25 @@ pub async fn read(
             ));
         }
     };
+    // A form with an empty field for it leaves the name unsaid.
+    let name = fields.remove("name").filter(|n| !n.trim().is_empty());
+    let naming = match (fields.remove("random_name").as_deref(), name) {
+        (None | Some("false"), None) => Naming::Unsaid,
+        (None | Some("false"), Some(name)) => Naming::As(name),
+        (Some("true"), None) => Naming::Random,
+        (Some("true"), Some(_)) => {
+            return Err(UploadError::Malformed(
+                "Give `name` or `random_name`, not both.",
+            ));
+        }
+        (Some(_), _) => {
+            return Err(UploadError::Malformed(
+                "`random_name` must be `true` or `false`.",
+            ));
+        }
+    };
     let file = match arrived {
-        Some((receiving, name)) => Some(receiving.finish(&name, original).await?),
+        Some((receiving, name)) => Some(receiving.finish(&name, naming, original).await?),
         None => None,
     };
     Ok(Sent { fields, file })
@@ -241,21 +258,20 @@ pub struct FileInfo {
     pub path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clean_path: Option<String>,
+    /// Whether its name is its own or one it was given, and not a random one.
+    #[serde(skip)]
+    pub named: bool,
 }
 
-/// The last part of a file's address: an image's name, which is made from it, or
-/// a file's bare address.
-fn segment(id: &str, name: &str) -> String {
+/// The last part of a file's address: with its type for an image that was cleaned,
+/// also when that is the copy beside the original, and bare for anything else.
+/// Never with its name, which may be the sender's.
+fn segment(id: &str, cleaned: Option<Image>) -> String {
     let address = files::address(id);
-    match name.strip_prefix(&address) {
-        Some(ext) if ext.starts_with('.') => name.to_owned(),
-        _ => address,
+    match cleaned {
+        Some(kind) => format!("{address}.{}", kind.extension()),
+        None => address,
     }
-}
-
-/// The same for its cleaned copy, which is told from it by an extension.
-fn copy_segment(id: &str, copy: Image) -> String {
-    format!("{}.{}", files::address(id), copy.extension())
 }
 
 impl FileInfo {
@@ -268,8 +284,9 @@ impl FileInfo {
             height: f.pixels.map(|(_, h)| h),
             details: Some(f.details.as_str()),
             not_shown: f.not_shown,
-            path: Some(segment(&f.id, &f.name)),
-            clean_path: f.copy.map(|(kind, _)| copy_segment(&f.id, kind)),
+            path: Some(segment(&f.id, f.cleaned)),
+            clean_path: f.copy.map(|(kind, _)| segment(&f.id, Some(kind))),
+            named: !f.name.starts_with(&files::address(&f.id)),
         }
     }
 
@@ -297,14 +314,15 @@ impl FileInfo {
         }
         let pixels = |n: Option<i64>| n.and_then(|n| u32::try_from(n).ok());
         let name = d.file_name.clone()?;
-        let segment = segment(&d.content, &name);
+        let cleaned = d.clean_type.as_deref().and_then(Image::from_media_type);
+        let segment = segment(&d.content, cleaned);
         let copy = d.copy_type.as_deref().and_then(Image::from_media_type);
         Some(Self {
             path: Some(format!("/{}/{segment}", d.name)),
-            clean_path: copy.map(|c| format!("/{}/{}", d.name, copy_segment(&d.content, c))),
+            clean_path: copy.map(|c| format!("/{}/{}", d.name, self::segment(&d.content, Some(c)))),
             not_shown: None,
-            // An image's name is its address; only a file keeps its own.
-            details: (segment != name).then_some("kept"),
+            details: cleaned.is_none().then_some("kept"),
+            named: !name.starts_with(&files::address(&d.content)),
             name,
             size: d.file_size?.max(0) as u64,
             image: d
@@ -439,6 +457,7 @@ pub async fn store(
                 name: &file.name,
                 size: file.size,
                 pixels: file.pixels,
+                clean_type: file.cleaned.map(Image::media_type),
                 copy: file.copy.map(|(kind, size)| (kind.media_type(), size)),
                 invite_id: who.and_then(Uploader::invite_id),
             }),
@@ -483,8 +502,9 @@ pub async fn serve(
     };
     let own_name = d.file_name.as_deref().unwrap_or("file");
     let copy = d.copy_type.as_deref().and_then(Image::from_media_type);
-    let copy_name = copy.map(|c| copy_segment(&d.content, c));
-    let (is_copy, save_as) = if asked == segment(&d.content, own_name) {
+    let copy_name = copy.map(|c| segment(&d.content, Some(c)));
+    let cleaned = d.clean_type.as_deref().and_then(Image::from_media_type);
+    let (is_copy, save_as) = if asked == segment(&d.content, cleaned) {
         (false, own_name)
     } else if let Some(copy_name) = copy_name.as_deref().filter(|c| *c == asked) {
         (true, copy_name)
@@ -722,6 +742,57 @@ mod tests {
         )
         .await;
         assert_eq!(a.status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn a_file_can_be_given_a_name_or_a_random_one() {
+        let st = test_state().await;
+        let photo = fixtures::phone_jpeg(1);
+        let a = share(&st, &[("name", "Trip")], "IMG 1.jpg", &photo).await;
+        let j = a.json();
+        assert_eq!(j["file"]["name"], "Trip.jpeg");
+        assert!(!j.to_string().contains("IMG 1"));
+        // On its page and when it is saved, but not in its address.
+        let page = from(
+            &st,
+            STRANGER,
+            get(&format!("/{}", j["name"].as_str().unwrap())),
+        )
+        .await
+        .text();
+        assert!(page.contains("<p class=\"file-name\">Trip.jpeg</p>"));
+        let path = j["file"]["path"].as_str().unwrap();
+        assert!(path.ends_with(".jpeg") && !path.contains("Trip"));
+        let f = from(&st, STRANGER, get(path)).await;
+        assert!(f.header("content-disposition").contains("Trip.jpeg"));
+
+        // A HEIC under a name is still known to be cleaned.
+        let heic = crate::heif::tests::phone_heic(b"heic", b"hvc1", &[]);
+        let j = share(&st, &[("name", "Trip")], "IMG 2.HEIC", &heic)
+            .await
+            .json();
+        let (path, link) = (&j["file"]["path"], j["name"].as_str().unwrap());
+        assert!(path.as_str().unwrap().ends_with(".heic"));
+        let read = from(&st, STRANGER, get(&format!("/api/v0/links/{link}"))).await;
+        assert_eq!(&read.json()["file"]["path"], path);
+        assert!(read.json()["file"].get("details").is_none());
+
+        // An empty field says nothing; a random name is asked for.
+        let j = share(&st, &[("name", " ")], "plan.pdf", b"hi").await.json();
+        assert_eq!(j["file"]["name"], "plan.pdf");
+        let j = share(&st, &[("random_name", "true")], "plan.pdf", b"hi")
+            .await
+            .json();
+        let path = j["file"]["path"].as_str().unwrap();
+        let address = path.rsplit('/').next().unwrap();
+        assert_eq!(j["file"]["name"], format!("{address}.pdf"));
+        for fields in [
+            &[("random_name", "yes")][..],
+            &[("random_name", "true"), ("name", "a")],
+        ] {
+            let a = from(&st, TRUSTED, form(API, fields, &[("a", b"hi")])).await;
+            assert_eq!(a.status, StatusCode::BAD_REQUEST);
+        }
     }
 
     #[tokio::test]

@@ -120,12 +120,22 @@ paths:
                 secret:
                   type: boolean
                   default: false
+                name:
+                  type: string
+                  description: >-
+                    What to call the file. Its extension stays what the file is,
+                    and is added when left out. Unless given, a cleaned image
+                    gets a random name and anything else keeps its own.
+                random_name:
+                  type: boolean
+                  default: false
+                  description: Give any file a random name. Not with `name`.
                 original:
                   type: boolean
                   default: false
                   description: >-
-                    Keep an image as the file it was sent as, with its name and
-                    hidden details. A cleaned copy is offered beside it.
+                    Keep an image as the file it was sent as, with its hidden
+                    details. A cleaned copy is offered beside it.
               additionalProperties: false
       responses:
         "201":

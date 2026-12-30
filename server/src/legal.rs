@@ -428,7 +428,7 @@ fn terms_2026_12_30() -> Markup {
         p.help-p {
             "There are no accounts, no ads and no tracking. We keep what you share, when "
             "it ends, and whether it has been opened if it works once. For a file we keep "
-            "its size and, unless it is a cleaned image, its name. If you were invited to "
+            "its size and the name it was given. If you were invited to "
             "share files, we keep who the invite was for and which files came with it."
         }
         p.help-p {
@@ -794,7 +794,7 @@ mod tests {
         ),
         (
             "2026-12-30T120000Z",
-            "e6eac35a243542cc7980aed8b13eaa82cbd3fec4733aff030949aed9e4a9a631",
+            "328b585dec239398e11c85be22698456be26d4067111c6c96d996282da84a373",
         ),
     ];
 

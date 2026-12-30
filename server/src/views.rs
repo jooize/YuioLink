@@ -729,7 +729,12 @@ fn file_control(max: u64) -> Markup {
                         stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" {}
                 }
             }
-            // With script the chosen file's own menu asks this (app.js).
+            // With script the chosen file asks these itself (app.js).
+            label.file-rename {
+                span { "Name" }
+                input type="text" name="name" maxlength="200" autocomplete="off"
+                    placeholder="Optional";
+            }
             label.keep-original {
                 input #original type="checkbox" name="original" value="true";
                 span { "Keep a photo\u{2019}s name and hidden details" }
@@ -1341,10 +1346,8 @@ pub fn file_kind(image: bool) -> &'static str {
 /// (`FileInfo::details`); app.js says the same.
 fn details_note(details: &str) -> Option<&'static str> {
     match details {
-        "removed" | "none" => {
-            Some("Shared without its name, or any place, time and camera details.")
-        }
-        "kept" => Some("Shared as the original file, with its name and anything hidden in it."),
+        "removed" | "none" => Some("Shared without any place, time and camera details."),
+        "kept" => Some("Shared as the original file, with anything hidden in it."),
         _ => None,
     }
 }
@@ -1354,12 +1357,12 @@ fn not_shown_note(why: files::NotShown) -> String {
     match why {
         files::NotShown::TooLarge => format!(
             "This image is over {}, too large to clean here, so it was shared as the original \
-             file, with its name and hidden details, such as where it was taken.",
+             file, with hidden details, such as where it was taken.",
             files::human_size(files::IMAGE_MAX)
         ),
         files::NotShown::Unreadable => {
-            "This image could not be cleaned, so it was shared as the original file, with its \
-             name and hidden details, such as where it was taken."
+            "This image could not be cleaned, so it was shared as the original file, with \
+             hidden details, such as where it was taken."
                 .to_owned()
         }
     }
@@ -1386,8 +1389,8 @@ pub fn file_page(v: &FileView) -> Markup {
         Kind::File
     };
     let src = v.file.path.as_deref().unwrap_or_default();
-    // An image goes by a made-up name, which would tell nobody anything.
-    let named = v.file.details.is_some();
+    // A made-up name tells nobody anything, but for a file's type at its end.
+    let named = v.file.named || v.file.details.is_some();
     let body = html! {
         (link_heading(kind, v.name, v.base_host, home_chip("/", "Go to YuioLink")))
         @if image.is_some() {
@@ -1422,7 +1425,7 @@ pub fn file_page(v: &FileView) -> Markup {
         @if image.is_none() {
             span.pv-caution.single {
                 "YuioLink does not check files. Open it only if you trust who sent it."
-                @if named && v.file.clean_path.is_some() {
+                @if v.file.clean_path.is_some() {
                     " This is the original photo, which may say where and when it was taken."
                 }
             }

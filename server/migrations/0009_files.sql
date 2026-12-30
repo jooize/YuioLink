@@ -26,6 +26,9 @@ CREATE TABLE links_new (
     file_size    INTEGER,
     file_width   INTEGER,
     file_height  INTEGER,
+    -- For an image that was cleaned, also one that only downloads: its type,
+    -- which its address ends in. NULL for a file kept as it was sent.
+    clean_type   TEXT,
     -- For an image kept as the file it was sent as: the type and size of the
     -- cleaned copy beside it.
     copy_type    TEXT,

@@ -1195,7 +1195,7 @@ async fn create_plain_file(
     let Some(file) = sent.file else {
         return refuse(
             StatusCode::BAD_REQUEST,
-            "usage: curl -F file=@photo.jpg [-F ttl=1d] [-F uses=1] [-F original=true] https://yuio.link/create",
+            "usage: curl -F file=@photo.jpg [-F ttl=1d] [-F uses=1] [-F name=Trip] [-F original=true] https://yuio.link/create",
         );
     };
     if let Some(name) = sent
@@ -1205,7 +1205,9 @@ async fn create_plain_file(
     {
         return refuse(
             StatusCode::BAD_REQUEST,
-            &format!("There is no field `{name}` beside `file`, `ttl`, `uses` and `original`."),
+            &format!(
+                "There is no field `{name}` beside `file`, `ttl`, `uses`, `name`, `random_name` and `original`."
+            ),
         );
     }
     let field = |k: &str| sent.fields.get(k).map(String::as_str);

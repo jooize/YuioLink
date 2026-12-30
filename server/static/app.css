@@ -991,7 +991,26 @@ main p.type-say {
 }
 
 .keep-original input { margin: 0; }
-html.js .keep-original { display: none; }
+
+.file-rename {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.file-rename input {
+    flex: 1;
+    min-width: 0;
+    max-width: 300px;
+    padding: 6px 10px;
+    border: 1px solid var(--field-border);
+    border-radius: 10px;
+    font: inherit;
+    color: var(--text);
+    background: var(--field-bg);
+}
+
+html.js :is(.keep-original, .file-rename) { display: none; }
 
 html.js .attach {
     position: relative;
@@ -1065,15 +1084,97 @@ html.js .attach input:focus-visible + label {
     min-width: 0;
 }
 
+.attached-call {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
+/* The name is a field that looks like a name until it is pointed at. */
 .attached-name {
+    display: flex;
+    align-items: baseline;
+    min-width: 0;
+    margin: -4px 0 -4px -7px;
+    padding: 4px 5px 4px 7px;
+    border-radius: 9px;
     font-size: 15px;
     font-weight: 600;
-    overflow-wrap: anywhere;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
+    cursor: text;
 }
+
+.attached-name:hover { background: var(--soft); }
+
+.attached-name:focus-within {
+    background: var(--soft);
+    box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* As wide as what is typed: the text is in the grid once more, unseen, and the
+   field fills the room it takes. */
+.attached-typed {
+    display: grid;
+    min-width: 0;
+}
+
+.attached-typed > * { grid-area: 1 / 1; }
+
+.attached-room {
+    visibility: hidden;
+    min-width: 1ch;
+    padding-right: 2px;
+    overflow: hidden;
+    white-space: pre;
+}
+
+.attached-name input {
+    /* Asks for no room of its own, which would be twenty characters. */
+    width: 0;
+    min-width: 100%;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    font: inherit;
+    color: inherit;
+    background: none;
+    text-overflow: ellipsis;
+}
+
+.attached-name input::placeholder {
+    color: var(--text-secondary);
+    opacity: 1;
+}
+
+.attached-end {
+    flex: none;
+    font-weight: 500;
+    color: var(--text-secondary);
+}
+
+/* Under 16px, an iPhone zooms the page in on a field. */
+@media (pointer: coarse) {
+    .attached-name { font-size: 16px; }
+}
+
+.attached-names {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    margin: -3px 0;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    color: var(--text);
+    background: none;
+    cursor: pointer;
+}
+
+.attached-names:is(:hover, [aria-expanded="true"]) { background: var(--soft); }
+.attached-names:focus-visible { outline: 2px solid var(--accent); }
+.attached.sending .attached-names { visibility: hidden; }
+.attached.sending .attached-name { pointer-events: none; }
 
 .attached-line {
     font-size: 13px;
@@ -1231,6 +1332,12 @@ html.js .attach input:focus-visible + label {
 .setting-item:not(.t-time) .setting-name { color: var(--own-ink); }
 .t-time .setting-name { min-width: 76px; }
 .setting-line { font-size: 13px; white-space: nowrap; color: var(--text-secondary); }
+.t-name .setting-line {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .setting-tick { visibility: hidden; }
 .setting-tick svg { display: block; }
 .setting-item[aria-checked="true"] .setting-tick { visibility: visible; }

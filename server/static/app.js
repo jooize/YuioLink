@@ -420,6 +420,15 @@
     // A small down chevron: a cut row's note opens the rest.
     const chevronIcon = () =>
         icon(12, "0 0 10 10", [["path", { ...round, d: "M2.5 3.8 5 6.3l2.5-2.5", "stroke-width": "1.5" }]]);
+    // Two paths that cross, and a pencil: a random name, and one you write.
+    const randomIcon = (size = 16) =>
+        icon(size, "0 0 16 16", [
+            ["path", { ...round, d: "M11 2.6h2.8v2.8M13.6 2.8 2.4 13.4M13.8 10.6v2.8H11M9.8 9.6l3.8 3.6M2.4 2.8l3.9 3.7", "stroke-width": "1.5" }],
+        ]);
+    const pencilIcon = (size = 16) =>
+        icon(size, "0 0 16 16", [
+            ["path", { ...round, d: "M10.6 2.9a1.6 1.6 0 0 1 2.3 2.3L5.4 12.7l-3 .8.8-3ZM9.3 4.2l2.4 2.4", "stroke-width": "1.5" }],
+        ]);
     // A flame: burns after one use.
     const flameIcon = () =>
         icon(11, "0 0 14 14", [
@@ -3292,7 +3301,7 @@
         };
 
         // What becomes of the chosen file. An image is shown on its link's page,
-        // without its name and what a camera wrote into it. Anything else is a file
+        // without what a camera wrote into it. Anything else is a file
         // to download, exactly as it is, and so is an image on request (#original).
         // The server decides by the file's bytes; this says it beforehand.
         const originalBox = document.getElementById("original");
@@ -3333,29 +3342,132 @@
             const file = chosenFile();
             if (!file || (ready?.file !== file && cleanable(file))) return "";
             if (goesAsImage()) return "";
-            if (isPicture(file) && !cleanable(file)) return `This image is over ${fileInput.dataset.imageLimit}, too large to clean here. It will be shared as the original file, with its name and hidden details, such as where it was taken.`;
-            if (cleanable(file) && !originalBox.checked) return "This browser can\u2019t turn a HEIC photo into a JPEG, so it will be a file to download, without its name or hidden details.";
+            if (isPicture(file) && !cleanable(file)) return `This image is over ${fileInput.dataset.imageLimit}, too large to clean here. It will be shared as the original file, with hidden details, such as where it was taken.`;
+            if (cleanable(file) && !originalBox.checked) return "This browser can\u2019t turn a HEIC photo into a JPEG, so it will be a file to download, without its hidden details.";
             return cleanable(file)
-                ? "Shared as the original file, with its name and hidden details, such as where it was taken."
-                : "Shared as a file, exactly as it is, with its name and anything hidden in it.";
+                ? "Shared as the original file, with hidden details, such as where it was taken."
+                : "Shared as a file, exactly as it is, with anything hidden in it.";
         };
+        // A HEIC photo no browser here reads is a file either way: cleaned, or not.
+        const onlyCleaned = () => isHeic(chosenFile()) && !ready?.jpeg;
         const asItems = () => [
-            [false, "Image", "Hidden details removed", imageIcon],
-            [true, "Original", "Hidden details kept", fileIcon],
+            [false, onlyCleaned() ? "Cleaned File" : "Image", "Hidden details removed", onlyCleaned() ? fileIcon : imageIcon],
+            [true, "File", "Hidden details kept", fileIcon],
         ].map(([original, name, line, mark]) =>
-            settingItem("t-file", mark(16), !original && isHeic(chosenFile()) && !ready?.jpeg ? "File" : name, line, original === originalBox.checked, () => {
+            settingItem("t-file", mark(16), name, line, original === originalBox.checked, () => {
                 originalBox.checked = original;
                 closeMenu();
                 paintChosen();
                 attached.querySelector(".attached-as")?.focus();
             }));
+
+        // What the file will be called. Its name is a field: what stands in it is
+        // what people get, and empty means a random name. The end, which says what
+        // the file is, stands after it and cannot be changed. An image starts with
+        // a random name, since its own can say when it was taken, and any other
+        // file with its own. `named` says the person has chosen; until then the
+        // name follows what the file goes as.
+        let named = false;
+        const TYPE_ENDS = { "image/png": ".png", "image/jpeg": ".jpeg", "image/gif": ".gif", "image/webp": ".webp", "image/avif": ".avif" };
+        // As files.rs `extension` reads it.
+        const ownEnd = (file) => /[^]\.([^. ]{1,15})$/.exec(file.name) ? file.name.slice(file.name.lastIndexOf(".")) : "";
+        const ownStem = (file) => file.name.slice(0, file.name.length - ownEnd(file).length);
+        const staysOriginal = (file) => originalBox.checked || !cleanable(file);
+        const endOf = (file) => staysOriginal(file) ? ownEnd(file)
+            : isHeic(file) ? (ready?.jpeg ? ".jpeg" : ".heic")
+                : TYPE_ENDS[file.type];
+        const nameInput = () => attached.querySelector(".attached-name input");
+        const setName = (name, chosen = true) => {
+            const input = nameInput();
+            input.value = name;
+            named = chosen;
+            // Holds the field as wide as what is in it.
+            input.previousElementSibling.textContent = name || input.placeholder;
+        };
+        const nameItems = () => {
+            const file = chosenFile();
+            const now = nameInput().value.trim();
+            const own = ownStem(file);
+            const pick = (name) => () => {
+                setName(name);
+                closeMenu(true);
+            };
+            return [
+                settingItem("t-file t-name", randomIcon(), "Random", "", now === "", pick("")),
+                settingItem("t-file t-name", fileIcon(16), "Its Own", own + endOf(file), now === own, pick(own)),
+                settingItem("t-file t-name", pencilIcon(), "Specify\u2026", "", now !== "" && now !== own, () => {
+                    closeMenu();
+                    nameInput().focus();
+                    nameInput().select();
+                }),
+            ];
+        };
+        const nameField = (file) => {
+            const input = document.createElement("input");
+            input.type = "text";
+            input.maxLength = 200;
+            input.autocomplete = "off";
+            input.spellcheck = false;
+            input.placeholder = "Random name";
+            input.setAttribute("aria-label", "File name");
+            let before = "";
+            let emptied = false; // by hand, since it got the focus
+            input.addEventListener("focus", () => { before = input.value; emptied = false; });
+            input.addEventListener("input", () => {
+                setName(input.value);
+                emptied = input.value === "";
+            });
+            // Pointed at, a random name gives way to the file's own, selected, to
+            // keep or type over. Not when Tab passes by: nobody would have asked.
+            input.addEventListener("click", () => {
+                if (input.value !== "" || emptied) return;
+                setName(ownStem(file));
+                input.select();
+            });
+            input.addEventListener("blur", () => {
+                if (input.value !== input.value.trim()) setName(input.value.trim());
+            });
+            input.addEventListener("keydown", (event) => {
+                if (event.isComposing) return;
+                if (event.key === "Enter") {
+                    // Done with the name. Creating the link is the next Enter.
+                    event.preventDefault();
+                    submitBtn.focus();
+                } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    setName(before);
+                    input.select();
+                }
+            });
+            const field = document.createElement("label");
+            field.className = "attached-name";
+            const room = span("attached-room", "");
+            room.setAttribute("aria-hidden", "true");
+            const typed = span("attached-typed", "");
+            typed.append(room, input);
+            field.append(typed, span("attached-end", ""));
+            const more = document.createElement("button");
+            more.type = "button";
+            more.className = "attached-names";
+            more.setAttribute("aria-label", "Choose a name");
+            more.setAttribute("aria-haspopup", "menu");
+            more.setAttribute("aria-expanded", "false");
+            more.append(chevronIcon());
+            more.addEventListener("click", (event) => {
+                if (openedMenu?.opener === more) closeMenu(true);
+                else openSetting(more, "Name", nameItems(), event.detail === 0);
+            });
+            const line = span("attached-call", "");
+            line.append(field, more);
+            return line;
+        };
         // Its line under the name: the size, and what it goes as. A menu where there
         // is a choice.
         const paintChosen = () => {
             const file = chosenFile();
             const line = attached.querySelector(".attached-line");
             if (!file || !line) return;
-            const as = goesAsImage() ? "Image" : originalBox.checked ? "Original" : "File";
+            const as = goesAsImage() ? "Image" : staysOriginal(file) ? "File" : "Cleaned File";
             const kind = cleanable(file) ? document.createElement("button") : span("attached-kind", as);
             if (cleanable(file)) {
                 kind.type = "button";
@@ -3369,6 +3481,8 @@
                 });
             }
             line.replaceChildren(span("attached-size", humanSize(file.size)), " \u00b7 ", kind);
+            attached.querySelector(".attached-end").textContent = endOf(file);
+            if (!named) setName(staysOriginal(file) ? ownStem(file) : "", false);
             attached.querySelector(".attached-thumb").replaceChildren(
                 ready?.picture && !originalBox.checked ? ready.picture : cleanable(file) && !originalBox.checked ? imageIcon(22) : fileIcon(22));
             updateSubmitLabel();
@@ -3386,7 +3500,8 @@
             }
             const words = document.createElement("span");
             words.className = "attached-words";
-            words.append(span("attached-name", file.name), span("attached-line", ""));
+            words.append(nameField(file), span("attached-line", ""));
+            named = false;
             const away = document.createElement("button");
             away.type = "button";
             away.className = "attached-remove";
@@ -3434,7 +3549,8 @@
         const sendFile = (file, fields, onSent) => new Promise((resolve, reject) => {
             const body = new FormData();
             for (const [k, v] of Object.entries(fields)) body.append(k, v);
-            body.append("file", file, file.name);
+            // Its own name stays here unless it was chosen; the end says what it is.
+            body.append("file", file, `file${ownEnd(file)}`);
             const xhr = new XMLHttpRequest();
             sending = xhr;
             xhr.open("POST", `${API_BASE}/api/v0/files`);
@@ -3461,6 +3577,9 @@
             const fields = { ttl_seconds: String(ttlSeconds()), secret: String(priv), original: String(original) };
             if (uses) fields.max_uses = String(uses);
             const sent = (!original && ready?.jpeg) || file;
+            const name = nameInput().value.trim();
+            if (name) fields.name = name;
+            else fields.random_name = "true";
             const bar = document.createElement("progress");
             bar.max = 1;
             bar.value = 0;
@@ -3480,11 +3599,11 @@
                 const thumb = image && ready?.picture ? packThumb(ready.picture) : undefined;
                 // The same words as views.rs `details_note` and `not_shown_note`.
                 const note = data.file.not_shown
-                    ? `${data.file.not_shown === "too_large" ? `This image is over ${fileInput.dataset.imageLimit}, too large to clean here` : "This image could not be cleaned"}, so it was shared as the original file, with its name and hidden details, such as where it was taken.`
+                    ? `${data.file.not_shown === "too_large" ? `This image is over ${fileInput.dataset.imageLimit}, too large to clean here` : "This image could not be cleaned"}, so it was shared as the original file, with hidden details, such as where it was taken.`
                     : data.file.details === "kept"
-                        ? "Shared as the original file, with its name and anything hidden in it."
-                        : "Shared without its name, or any place, time and camera details.";
-                const entry = { url: data.url, name: data.name, kind: "file", uses, secret: priv, snippet: file.name, size: data.file.size, image: image || undefined, thumb, expires: data.expires_at, token: data.creator_token, terms: data.terms, created: Date.now() };
+                        ? "Shared as the original file, with anything hidden in it."
+                        : "Shared without any place, time and camera details.";
+                const entry = { url: data.url, name: data.name, kind: "file", uses, secret: priv, snippet: name ? data.file.name : file.name, size: data.file.size, image: image || undefined, thumb, expires: data.expires_at, token: data.creator_token, terms: data.terms, created: Date.now() };
                 addHistory(entry);
                 renderHistory();
                 showReady({ ...entry, words: data.words }, thumb, [note]);

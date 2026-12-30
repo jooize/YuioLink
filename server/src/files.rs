@@ -221,6 +221,8 @@ pub struct Store {
 pub struct Received {
     pub id: String,
     pub name: String,
+    /// Its type, if it is an image that was cleaned, shown or not.
+    pub cleaned: Option<Image>,
     pub size: u64,
     /// The type its page shows it as.
     pub shown: Option<Image>,
@@ -422,7 +424,12 @@ impl Receiving {
     /// All of it has arrived: give it its id, and see whether it is an image and
     /// can be cleaned. With `original` it stays the file it was sent as, whatever
     /// it is.
-    pub async fn finish(mut self, sent_name: &str, original: bool) -> Result<Received, FileError> {
+    pub async fn finish(
+        mut self,
+        sent_name: &str,
+        naming: Naming,
+        original: bool,
+    ) -> Result<Received, FileError> {
         let size = self.arriving.mine;
         if size == 0 {
             return Err(FileError::Empty);
@@ -450,7 +457,8 @@ impl Receiving {
                 None => None,
             };
             let mut received = Received {
-                name: clean_name(&sent_name),
+                name: String::new(),
+                cleaned: None,
                 size,
                 shown: None,
                 pixels: None,
@@ -480,7 +488,7 @@ impl Receiving {
                     if changed {
                         std::fs::write(from, &clean)?;
                     }
-                    received.name = format!("{}.{}", address(&received.id), kind.extension());
+                    received.cleaned = Some(kind);
                     received.size = clean.len() as u64;
                     received.shown = Some(kind).filter(|k| k.is_shown());
                     received.details = if changed {
@@ -496,6 +504,7 @@ impl Receiving {
                     });
                 }
             }
+            received.name = naming.name(&received.id, &sent_name, received.cleaned);
             std::fs::rename(from, &path)?;
             Ok(received)
         })
@@ -827,6 +836,50 @@ fn is_turned(jpeg: &Bytes) -> bool {
 // Names
 // --------------------------------------------------------------------------
 
+/// What the sender wants a file called. Whatever that is, the end of the name
+/// says what the file is, and is not the sender's to change.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Naming {
+    /// Not said: an image that was cleaned gets a random name, since its own can
+    /// say when it was taken. Anything else keeps its own.
+    #[default]
+    Unsaid,
+    Random,
+    As(String),
+}
+
+impl Naming {
+    fn name(&self, id: &str, sent: &str, cleaned: Option<Image>) -> String {
+        let own = clean_name(sent);
+        let end = cleaned.map(Image::extension).or_else(|| extension(&own));
+        let with_end = |stem: &str| match end {
+            Some(end) => clean_name(&format!("{stem}.{end}")),
+            None => stem.to_owned(),
+        };
+        match self {
+            Naming::Unsaid if cleaned.is_none() => own,
+            Naming::Unsaid | Naming::Random => with_end(&address(id)),
+            Naming::As(name) => {
+                let name = clean_name(name);
+                // Typed with its end, it is not said twice.
+                let said = extension(&name).filter(|said| {
+                    end.is_some_and(|end| said.eq_ignore_ascii_case(end))
+                        || (cleaned == Some(Image::Jpeg) && said.eq_ignore_ascii_case("jpg"))
+                });
+                with_end(said.map_or(&*name, |said| &name[..name.len() - said.len() - 1]))
+            }
+        }
+    }
+}
+
+/// The end of a name that says what a file is: short, with no space in it, and
+/// with something before its dot. app.js reads it the same way.
+fn extension(name: &str) -> Option<&str> {
+    let (stem, end) = name.rsplit_once('.')?;
+    let fits = !stem.is_empty() && (1..=15).contains(&end.len()) && !end.contains(' ');
+    fits.then_some(end)
+}
+
 /// The name a file is shown and saved under: the last part of any path, without
 /// hidden or control characters, at most [`NAME_MAX`] bytes with its extension
 /// kept. A file sent without a usable name gets a plain one.
@@ -1156,6 +1209,35 @@ pub mod tests {
             assert_eq!(clean_name(sent), kept, "{sent:?}");
         }
         let long = clean_name(&format!("{}.tar", "\u{e5}".repeat(300)));
+        assert!(long.len() <= NAME_MAX && long.ends_with(".tar"), "{long}");
+    }
+
+    #[test]
+    fn a_name_can_be_chosen_but_not_its_end() {
+        let id = "00112233445566778899aabbccddeeff";
+        let random = address(id);
+        let called = |naming: &Naming, sent, cleaned| naming.name(id, sent, cleaned);
+        let to = |s: &str| Naming::As(s.to_owned());
+        let jpeg = Some(Image::Jpeg);
+        for (naming, sent, cleaned, name) in [
+            (Naming::Unsaid, "a.jpg", None, "a.jpg".to_owned()),
+            (Naming::Unsaid, "a.jpg", jpeg, format!("{random}.jpeg")),
+            (Naming::Random, "a.pdf", None, format!("{random}.pdf")),
+            (Naming::Random, "Makefile", None, random.clone()),
+            (to("Trip"), "a.jpg", jpeg, "Trip.jpeg".to_owned()),
+            (to("Trip.JPG"), "a.jpg", jpeg, "Trip.jpeg".to_owned()),
+            (to("Trip.jpg"), "a.jpg", None, "Trip.jpg".to_owned()),
+            (to("v1.2"), "a.pdf", None, "v1.2.pdf".to_owned()),
+            // It still says what it is.
+            (to("photo.png"), "a.exe", None, "photo.png.exe".to_owned()),
+            (to("x\u{202E}gpj"), "a.exe", None, "xgpj.exe".to_owned()),
+            (to("../up"), "a.txt", None, "up.txt".to_owned()),
+            (to("Notes"), "README", None, "Notes".to_owned()),
+            (to("\u{200B}"), "a.txt", None, "file.txt".to_owned()),
+        ] {
+            assert_eq!(called(&naming, sent, cleaned), name, "{naming:?} {sent}");
+        }
+        let long = called(&to(&"\u{e5}".repeat(300)), "a.tar", None);
         assert!(long.len() <= NAME_MAX && long.ends_with(".tar"), "{long}");
     }
 
