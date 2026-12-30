@@ -1,0 +1,124 @@
+// Every page to show, and how to bring it about. A new page, or a new state of
+// one, gets a line here.
+//
+//   name     what the gallery calls it
+//   as       who is visiting: "trusted" (may share files, the default),
+//            "stranger" (may not) or "invited"
+//   script   false shows the page as a browser without JavaScript does
+//   open     makes what the page needs; returns its address, or a form to send
+//            as { post, fields }
+//   steps    works the page once it is there, as a person would
+//   image    the address is a picture, not a page
+
+import { link, file, invite, text, sample, bytes } from "./make.js";
+
+const HIDDEN = "Meet me at the\u200b old\u00a0pier\u2060 at \u202e7\u202c. Bring no\u00adthing.";
+const HIDDEN_ADDRESS = "https://example.com/account\u200b/sign\u2060in?next=%2Fhome";
+const LONG = "https://shop.example.com/collections/autumn/products/wool-coat?size=m&color=green&utm_source=newsletter&utm_campaign=october#reviews";
+const KEY = "The spare key is under the blue pot.";
+
+const redirect = (content, more) => () => link({ kind: "redirect", content, ...more });
+const words = (content, more) => () => link({ kind: "text", content, ...more });
+const once = { max_uses: 1 };
+const reveal = (make) => async () => ({ post: `${await make()}/reveal`, fields: {} });
+const photo = (more) => file("Lake.png", sample("photo.png"), more);
+const form = (fields) => () => ({ post: "/", fields: { ttl_stop: 12, link_type: "public", ...fields } });
+
+const then = (...all) => async (on) => { for (const step of all) await step(on); };
+const click = (selector, words) => async (on) => { await on.shown(selector); on.click(selector, words); };
+const type = (content) => (on) => on.type("#content", content);
+const create = then(click("#submit"), (on) => on.shown("#link-panel"));
+const make = (content, kind = "public") => then((on) => on.click(`#type-${kind}`), type(content), create);
+const attach = (name, content) => async (on) => {
+    await on.attach("#file", name, await content());
+    await on.shown(".attached-name");
+};
+const attachPhoto = then(attach("Lake.png", sample("photo.png")), (on) => on.shown(".attached-place"));
+
+export const GROUPS = [
+    ["Front page", [
+        { name: "Empty", open: () => "/" },
+        { name: "For someone who may not share files", as: "stranger", open: () => "/" },
+        { name: "Without JavaScript", script: false, open: () => "/" },
+        { name: "Keyboard shortcuts", open: () => "/", steps: click("#kbd-help") },
+        { name: "Link type menu", open: () => "/", steps: click("#set-type") },
+        { name: "Time menu", open: () => "/", steps: click("#set-time") },
+        { name: "A time of your own", open: () => "/", steps: then(click("#set-time"), click(".setting-item", "Specify")) },
+        { name: "An address", open: () => "/", steps: type(LONG) },
+        { name: "Not quite an address", open: () => "/", steps: type("https://example.com/my file.pdf") },
+        { name: "Hidden characters", open: () => "/", steps: type(HIDDEN) },
+        { name: "An error", open: () => "/", steps: then(type("x\n".repeat(33000)), click("#submit"), (on) => on.shown("#form-error")) },
+        { name: "A photo", open: () => "/", steps: attachPhoto },
+        { name: "A photo: Image or File", open: () => "/", steps: then(attachPhoto, click(".attached-as:not(.attached-place)")) },
+        { name: "A file: its name", open: () => "/", steps: then(attach("Quarterly plan.pdf", bytes("%PDF-1.7 plan")), click(".attached-names")) },
+    ]],
+    ["A link just made", [
+        { name: "Public", open: () => "/", steps: make(LONG) },
+        { name: "Secret", open: () => "/", steps: make(KEY, "secret") },
+        { name: "One-Time", open: () => "/", steps: make(KEY, "once") },
+        { name: "Image", open: () => "/", steps: then(attachPhoto, create) },
+        { name: "File", open: () => "/", steps: then(attach("Quarterly plan.pdf", bytes("%PDF-1.7 plan")), create) },
+        { name: "File that is not what it says", open: () => "/", steps: then(attach("invoice.pdf", bytes("MZ\x90\0\x03\0\0\0")), create) },
+        { name: "QR code", open: () => "/", steps: then(make("https://example.com/"), click("#show-qr")) },
+        { name: "Delete asks first", open: () => "/", steps: then(make("https://example.com/"), click("#delete-result")) },
+        { name: "Deleted", open: () => "/", steps: then(make("https://example.com/"), click("#delete-result"), click(".result-confirm .delete")) },
+        { name: "Three in the history", open: () => "/", steps: then(make("https://example.com/"), click("#new-link"), make("Two lines\nof text"), click("#new-link"), make(LONG, "once"), click("#history-clear-open")) },
+        { name: "Without JavaScript", script: false, open: form({ content: LONG }) },
+        { name: "Without JavaScript: hidden characters", script: false, open: form({ content: HIDDEN }) },
+    ]],
+    ["Redirects", [
+        { name: "Redirect", as: "stranger", open: redirect("https://example.com/") },
+        { name: "A long address", as: "stranger", open: redirect(LONG) },
+        { name: "Not encrypted", as: "stranger", open: redirect("http://example.com/news") },
+        { name: "Hidden characters", as: "stranger", open: redirect(HIDDEN_ADDRESS) },
+        { name: "Letters that look alike", as: "stranger", open: redirect("https://\u0430pple.com/") },
+        { name: "Email", as: "stranger", open: redirect("mailto:anna@example.com?subject=Lunch&body=Tomorrow%20at%20noon%3F") },
+        { name: "Phone", as: "stranger", open: redirect("tel:+46701740605") },
+        { name: "One-Time, before", as: "stranger", open: redirect(LONG, once) },
+        { name: "One-Time, revealed", as: "stranger", open: reveal(redirect(LONG, once)) },
+    ]],
+    ["Texts", [
+        { name: "Text", as: "stranger", open: words(`${KEY}\nWater the tomatoes, please.`) },
+        { name: "Long text", as: "stranger", open: words(text(60)) },
+        { name: "Hidden characters", as: "stranger", open: words(HIDDEN) },
+        { name: "One-Time, before", as: "stranger", open: words(KEY, once) },
+        { name: "One-Time, revealed", as: "stranger", open: reveal(words(KEY, once)) },
+    ]],
+    ["Files and images", [
+        { name: "Image", as: "stranger", open: () => photo() },
+        { name: "Image with a caption and a place", as: "stranger", open: () => photo({ caption: "The lake at six in the morning, before anyone else was up.", location: "59.3293,18.0686" }) },
+        { name: "Photo shared as the original", as: "stranger", open: () => photo({ original: true }) },
+        { name: "File", as: "stranger", open: () => file("Quarterly plan.pdf", bytes("%PDF-1.7 plan"), { caption: "As we said on Monday." }) },
+        { name: "File that is not what it says", as: "stranger", open: () => file("invoice.pdf", bytes("MZ\x90\0\x03\0\0\0")) },
+        { name: "One-Time, before", as: "stranger", open: () => photo(once) },
+        { name: "One-Time, revealed", as: "stranger", open: reveal(() => photo(once)) },
+    ]],
+    ["When something is not there", [
+        { name: "Link not found", as: "stranger", open: () => "/nosuchLINK" },
+        { name: "Link used or withdrawn", as: "stranger", open: () => link({ kind: "text", content: "x" }, { withdraw: true }) },
+        { name: "One mistake", script: false, open: form({ content: "" }) },
+        { name: "Several mistakes", script: false, open: form({ content: "", ttl_custom: "99", ttl_unit: "d" }) },
+        { name: "Too many links", as: "busy", script: false, open: async () => { for (let i = 0; i < 10; i++) await link({ kind: "text", content: "x" }); return form({ content: "x" })(); } },
+    ]],
+    ["Invites", [
+        { name: "An invite", as: "stranger", open: () => invite.path() },
+        { name: "An invite that is over", as: "stranger", open: () => "/invite/used-up" },
+        { name: "Not invited", as: "stranger", open: () => "/invite" },
+        { name: "Invited", as: "invited", open: async () => { await invite.accept(); return "/invite"; } },
+        { name: "On a trusted network", open: () => "/invite" },
+    ]],
+    ["The site's own pages", [
+        { name: "Help", open: () => "/help" },
+        { name: "Statistics", open: () => "/stats" },
+        { name: "Legal", open: () => "/legal" },
+        { name: "Licenses", open: () => "/license" },
+        { name: "Colophon", open: () => "/colophon" },
+        { name: "Hidden characters", open: () => "/demo" },
+        { name: "Hidden characters: a text", open: () => "/demo/text" },
+        { name: "Hidden characters: a redirect", open: () => "/demo/redirect" },
+    ]],
+    ["Previews in a chat", [
+        { name: "Redirect", image: true, open: async () => `${await redirect(LONG)()}/card.png` },
+        { name: "One-Time", image: true, open: async () => `${await redirect(LONG, once)()}/card.png` },
+    ]],
+];

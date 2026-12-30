@@ -1,0 +1,54 @@
+# The gallery and the server behind it, on one origin, so that its page can hold
+# the site's pages in frames and work them. Started by run.bash.
+{
+	admin off
+	persist_config off
+	auto_https off
+	log default {
+		level WARN
+	}
+	storage file_system "{$YUIOLINK_HTTPS_STATE}/caddy"
+	servers {
+		protocols h1 h2
+		listener_wrappers {
+			http_redirect
+			tls
+		}
+	}
+}
+
+https://localhost:8444 {
+	bind 127.0.0.1 ::1
+	tls "{$YUIOLINK_HTTPS_STATE}/cert.pem" "{$YUIOLINK_HTTPS_STATE}/key.pem"
+
+	# No link name has an underscore, so nothing of the site is hidden by this.
+	redir /_gallery /_gallery/
+	handle /_gallery/invite.txt {
+		uri strip_prefix /_gallery
+		root "{$YUIOLINK_GALLERY_WORK}/public"
+		header Cache-Control no-store
+		file_server
+	}
+	handle_path /_gallery/* {
+		root "{$YUIOLINK_GALLERY}"
+		header Cache-Control no-store
+		file_server
+	}
+
+	handle {
+		# The browser keeps one pass for every frame, so it goes along only for
+		# the pages someone invited is looking at.
+		@uninvited not header_regexp Cookie (^|;\s*)gallery_invited=1(;|$)
+		request_header @uninvited Cookie "__Host-yl_pass=[^;]*" ""
+
+		reverse_proxy 127.0.0.1:8081 {
+			lb_try_duration 30s
+			lb_try_interval 250ms
+			# Who is visiting, as the gallery says. Nobody, without its cookie.
+			header_up X-Forwarded-For {http.request.cookie.gallery_ip}
+			# The site refuses to be framed. Here alone it may be, by this origin.
+			header_down -X-Frame-Options
+			header_down Content-Security-Policy "frame-ancestors 'none'" "frame-ancestors 'self'"
+		}
+	}
+}

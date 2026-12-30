@@ -65,6 +65,16 @@ nix develop .#https --command tools/https-localhost/run.bash   # https://localho
 It makes a certificate for `localhost` alone. Nothing is told to trust it, so your
 browser warns until you choose to go on. The server can restart behind it.
 
+To see every page of the site side by side, live, at any width, light or dark:
+
+```sh
+nix develop --command cargo build
+nix develop .#https --command tools/gallery/run.bash   # https://localhost:8444/_gallery/
+```
+
+It runs a server of its own on a database of its own, and starts it again after
+each build. `tools/gallery/pages.js` lists the pages; a new one gets a line there.
+
 Configuration is environment variables (see `server/src/config.rs`):
 `YUIOLINK_BIND`, `YUIOLINK_BASE_URL`, `YUIOLINK_DB`, `YUIOLINK_SECRET`,
 `YUIOLINK_MAX_TTL_SECS`, `YUIOLINK_REAP_SECS`, and for files

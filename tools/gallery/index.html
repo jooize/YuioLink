@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>YuioLink Gallery</title>
+<link rel="stylesheet" href="gallery.css">
+<script type="module" src="gallery.js"></script>
+<header>
+    <h1>YuioLink Gallery</h1>
+    <label>Width
+        <select id="width">
+            <option value="320">320 (small phone)</option>
+            <option value="390" selected>390 (phone)</option>
+            <option value="768">768 (tablet)</option>
+            <option value="1100">1100 (computer)</option>
+        </select>
+    </label>
+    <label>Look
+        <select id="look">
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+        </select>
+    </label>
+    <label>Size
+        <select id="scale">
+            <option value="1">100%</option>
+            <option value="0.75">75%</option>
+            <option value="0.5">50%</option>
+        </select>
+    </label>
+    <button id="again" type="button">Reload All</button>
+    <span id="state" role="status"></span>
+</header>
+<nav id="index" aria-label="Pages"></nav>
+<main id="pages"></main>
+</html>
