@@ -22,12 +22,17 @@ No permanent links, no accounts, no tracking.
 - **Always-preview.** `GET /:name` never spends a use: you see where a link
   goes (domain only, for one-time links) before continuing. Consuming is a
   POST, so unfurl crawlers can never burn a link.
+- **Files and images**, for people the operator lets share them: a trusted
+  network or an invite. An image shows on its page, anything else downloads.
+  Photos lose the place, time and camera details saved in them. See
+  [docs/FILES.md](docs/FILES.md).
 - **Tombstones.** A spent or withdrawn link answers 410 until it expires; only
   expiry frees a name for reuse. A name can never be silently repurposed
   within its stated life.
 
 Details: [docs/ROUTES.md](docs/ROUTES.md) (endpoints),
 [docs/PREVIEW.md](docs/PREVIEW.md) (trust model),
+[docs/FILES.md](docs/FILES.md) (files, who may share them, invites),
 [docs/NAMESPACES.md](docs/NAMESPACES.md) (name allocation).
 
 ## Quick use from a terminal
@@ -36,6 +41,7 @@ Details: [docs/ROUTES.md](docs/ROUTES.md) (endpoints),
 curl -d url=https://example.com https://yuio.link/create
 curl -d url=https://example.com -d ttl=1h -d uses=1 https://yuio.link/create
 curl --data-binary @notes.txt https://yuio.link/create   # becomes a Text link
+curl -F file=@photo.jpg https://yuio.link/create         # from a trusted network
 ```
 
 ## Development
@@ -51,7 +57,10 @@ nix develop --command cargo run -p yuiolink-server   # http://127.0.0.1:8080/
 
 Configuration is environment variables (see `server/src/config.rs`):
 `YUIOLINK_BIND`, `YUIOLINK_BASE_URL`, `YUIOLINK_DB`, `YUIOLINK_SECRET`,
-`YUIOLINK_MAX_TTL_SECS`, `YUIOLINK_REAP_INTERVAL_SECS`.
+`YUIOLINK_MAX_TTL_SECS`, `YUIOLINK_REAP_SECS`, and for files
+`YUIOLINK_UPLOAD_IPS`, `YUIOLINK_TRUSTED_PROXIES`, `YUIOLINK_FILES`,
+`YUIOLINK_MAX_FILE_MB`, `YUIOLINK_FILES_TOTAL_MB` (see
+[docs/FILES.md](docs/FILES.md)).
 
 ## Deployment
 
@@ -67,7 +76,7 @@ minutes with no SSH needed; `systemctl start yuiolink-update` also runs it
 on demand. Nightly database snapshots run via `yuiolink-backup.timer`.
 
 A `Dockerfile` builds the same server for container use (`/data` volume holds
-the SQLite database).
+the SQLite database and shared files).
 
 ## Versioning
 

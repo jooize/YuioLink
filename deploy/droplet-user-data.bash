@@ -73,6 +73,9 @@ YUIOLINK_BIND=127.0.0.1:8080
 YUIOLINK_BASE_URL=https://yuio.link/
 YUIOLINK_DB=/var/lib/yuiolink/yuiolink.db
 YUIOLINK_SECRET=${secret}
+# Networks that may share files without an invite: addresses or CIDR blocks,
+# separated by commas. An IPv6 network is usually a /64. See docs/FILES.md.
+YUIOLINK_UPLOAD_IPS=
 ENV
 chown root:yuiolink /etc/yuiolink/yuiolink.env
 chmod 0640 /etc/yuiolink/yuiolink.env
@@ -131,7 +134,8 @@ systemctl reload caddy 2>/dev/null || systemctl restart caddy || true
 raw="https://raw.githubusercontent.com/jooize/YuioLink/main/deploy"
 curl -fsSL "${raw}/yuiolink-update.bash" -o /usr/local/bin/yuiolink-update
 curl -fsSL "${raw}/yuiolink-backup.bash" -o /usr/local/bin/yuiolink-backup
-chmod 0755 /usr/local/bin/yuiolink-update /usr/local/bin/yuiolink-backup
+curl -fsSL "${raw}/yuiolink-invite.bash" -o /usr/local/bin/yuiolink-invite
+chmod 0755 /usr/local/bin/yuiolink-update /usr/local/bin/yuiolink-backup /usr/local/bin/yuiolink-invite
 curl -fsSL "${raw}/yuiolink-update.service" -o /etc/systemd/system/yuiolink-update.service
 curl -fsSL "${raw}/yuiolink-update.timer" -o /etc/systemd/system/yuiolink-update.timer
 curl -fsSL "${raw}/yuiolink-backup.service" -o /etc/systemd/system/yuiolink-backup.service

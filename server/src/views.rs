@@ -4327,6 +4327,21 @@ pub fn help_page(base_url: &str) -> Markup {
             "offers to share it as a text link instead."
         }
 
+        h3.help-h #files { "Files and images" }
+        p.help-p {
+            "Whoever runs this site decides who may share files: people on a network they "
+            "trust, and people they invite. If you may, a paper clip shows in the form, and you "
+            "can drop or paste a file there too. An invite is a link you open once, in the "
+            "browser you want to share from. " a href="/invite" { "See whether this browser may" } "."
+        }
+        p.help-p {
+            "A file expires with its link, like everything here. An image shows on the link's "
+            "page; anything else is offered as a download. Photos in JPEG, PNG and WebP lose "
+            "the place, time and camera details saved in them. Other kinds, such as HEIC photos "
+            "and videos, are kept as they are, and the form says so. A one-time file can be "
+            "opened for ten minutes by the browser that revealed it, and is then deleted."
+        }
+
         h3.help-h #hidden { "Hidden characters" }
         p.help-p {
             "Some characters draw nothing: zero-width spaces, direction overrides, tag "
@@ -4372,14 +4387,16 @@ pub fn help_page(base_url: &str) -> Markup {
 
         h3.help-h { "From a terminal" }
         pre.help-code {
-            span.c { "# a redirect, lasting the default seven days" } "\n"
+            span.c { "# a redirect, lasting the default one day" } "\n"
             "curl -d url=https://example.com/a/very/long/path " (base_url) "create\n\n"
             span.c { "# ten minutes instead" } "\n"
             "curl -d url=https://example.com -d ttl=10m " (base_url) "create\n\n"
             span.c { "# a file, as a one-time text link" } "\n"
             "curl --data-binary @notes.txt -d uses=1 " (base_url) "create\n\n"
             span.c { "# a URL with its own & or = in the query" } "\n"
-            "curl --data-urlencode 'url=https://example.com/?a=1&b=2' " (base_url) "create\n"
+            "curl --data-urlencode 'url=https://example.com/?a=1&b=2' " (base_url) "create\n\n"
+            span.c { "# a file or image, from a network that may share them" } "\n"
+            "curl -F file=@photo.jpg -F ttl=2h " (base_url) "create\n"
         }
         p.help-p.help-note {
             code { "ttl" } " and " code { "uses" } " have to come last: everything before them "
@@ -4395,7 +4412,7 @@ pub fn help_page(base_url: &str) -> Markup {
 
         h3.help-h { "What the server knows" }
         p.help-p {
-            "Destinations and text are stored as you gave them, so whoever runs the server can "
+            "Destinations, text and files are stored as you gave them, so whoever runs the server can "
             "read them. That is true of every link shortener, and it is why the secret type is "
             "about the name rather than the payload. The counters record nothing about you — no "
             "addresses, no agents, no referrers, no per-event row to correlate — and all of them "

@@ -7,10 +7,10 @@ info:
   # OpenAPI Specification version or the API implementation version)", so it is
   # not kept in lockstep with the crate version -- bump it when this file
   # changes, and leave it alone across releases that do not touch it.
-  version: "0.9.0"
+  version: "0.10.0"
   summary: Wieldy Ephemeral Links
   description: |
-    Redirects and text snippets that always expire — never permanent.
+    Redirects, text snippets and files that always expire — never permanent.
 
     The canonical REST surface lives under `/api/v0` and is same-origin
     (no CORS): it serves the site's own JavaScript and local tooling.
@@ -79,6 +79,90 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
 
+  /api/v0/files:
+    post:
+      tags: [links]
+      operationId: createFile
+      summary: Share a file
+      description: |
+        Creates an ephemeral link to a file. Only for a sender on a network the
+        server trusts, or with the cookie an accepted invite sets; anyone else
+        gets a `403` before the body is read, as does a request from another
+        site's page. Rate-limited like creating a link.
+
+        The bytes are at `/{name}/file`. An image a browser draws (PNG, JPEG,
+        GIF, WebP, AVIF, told by its bytes) is served as that; anything else as
+        `application/octet-stream`.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: >-
+                    The file, sent with its name. One per request, 25 MB unless
+                    the server is set otherwise.
+                ttl_seconds:
+                  type: integer
+                  default: 86400
+                  minimum: 60
+                  maximum: 604800
+                max_uses:
+                  type: integer
+                  enum: [1]
+                secret:
+                  type: boolean
+                  default: false
+              additionalProperties: false
+      responses:
+        "201":
+          description: Created.
+          headers:
+            Location:
+              description: URL of the created resource under `/api/v0/links`.
+              schema:
+                type: string
+                format: uri
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          description: The sender may not share files here.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "408":
+          description: The upload stopped before all of it arrived.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: The file is over the size limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "507":
+          description: The server has no room for more files right now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /api/v0/links/{name}:
     parameters:
       - $ref: "#/components/parameters/name"
@@ -89,10 +173,10 @@ paths:
       description: |
         Safe and idempotent: never spends a use, and there is no per-link view
         counter for it to move. A **one-time** link returns metadata only — no
-        `target`/`content` — since spending the use stays exclusive to the
+        `target`/`content`/`file` — since spending the use stays exclusive to the
         site's own reveal flow. Its creator is the exception: with the
         `creator_token` as `Authorization: Bearer <token>`, the answer includes
-        `target`/`content`, and the use stays unspent. A wrong token is not an
+        them, and the use stays unspent. A wrong token is not an
         error; the answer is the one without it.
       security:
         - {}
@@ -322,6 +406,8 @@ components:
             Secret proving the caller created the link. It authorizes `DELETE`
             and reading a one-time link back without spending its use. Returned
             only here; absent on the `/create` convenience surface.
+        file:
+          $ref: "#/components/schemas/File"
         display:
           $ref: "#/components/schemas/Display"
         cast:
@@ -335,7 +421,7 @@ components:
           type: string
         kind:
           type: string
-          enum: [redirect, text]
+          enum: [redirect, text, file]
         url:
           type: string
           format: uri
@@ -349,6 +435,8 @@ components:
         content:
           type: string
           description: The body, for unlimited Text links. Absent when limited.
+        file:
+          $ref: "#/components/schemas/File"
         uses:
           type: integer
           description: >-
@@ -366,6 +454,37 @@ components:
           $ref: "#/components/schemas/Display"
         cast:
           $ref: "#/components/schemas/Cast"
+
+    File:
+      type: object
+      description: >-
+        A file link's file. Absent for other kinds, and when reading a limited
+        link without its creator token.
+      required: [name, size]
+      properties:
+        name:
+          type: string
+          description: >-
+            Its name as kept: the last part of any path, without hidden or
+            control characters.
+        size:
+          type: integer
+          description: Bytes, as kept.
+        image:
+          type: string
+          enum: [image/png, image/jpeg, image/gif, image/webp, image/avif]
+          description: What it is shown as; absent for a file that only downloads.
+        width:
+          type: integer
+        height:
+          type: integer
+        details:
+          type: string
+          enum: [none, removed, kept]
+          description: >-
+            Only on creation: whether the place, time and camera details in it
+            were `removed`, may still be there (`kept`, for kinds the server
+            cannot clean), or were not found (`none`).
 
     Display:
       type: array

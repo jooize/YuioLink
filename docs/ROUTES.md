@@ -18,8 +18,12 @@ off `DEFAULT_ALLOWED_SCHEMES` is printed and given no control.
 |-------|--------|----------|
 | `/` | GET | Landing page: the create form (works without JS). |
 | `/` | POST | No-JS create (form-encoded). Renders a server-side result page. Rate-limited. |
-| `/:name` | GET | The always-preview resolver. Spends **no** use. A live redirect (or one-time Text) renders the interstitial; unlimited Text renders immediately; a visitor with a valid `yl_reveal` cookie gets the revealed view here; spent/withdrawn is **410 Gone**; expired/unknown is **404**. A trailing `+` is accepted and ignored. |
+| `/:name` | GET | The always-preview resolver. Spends **no** use. A live redirect (or one-time Text) renders the interstitial; unlimited Text renders immediately; unlimited files show their page; a visitor with a valid `yl_reveal` cookie gets the revealed view here; spent/withdrawn is **410 Gone**; expired/unknown is **404**. A trailing `+` is accepted and ignored. |
 | `/:name/reveal` | POST | Spend a **one-time** link's use (redirect or Text): `uses`+1, set the path-scoped `yl_reveal` HMAC cookie (~10 min), 303 back to `/:name`, which renders the revealed view. That render redacts the row **and** expires the cookie (`Max-Age=0`), so the capability lives exactly one request. |
+| `/:name/file` | GET | A file link's bytes. Spends no use. PNG, JPEG, GIF, WebP and AVIF, told by their bytes, are served inline as what they are; anything else as `application/octet-stream`, to save. `Cache-Control: private, no-store`. A one-time link's file is served only to the browser holding its `yl_reveal` cookie, for the cookie's ten minutes; to everyone else it is **404**. |
+| `/invite` | GET | Whether this browser may share files, why, and until when (docs/FILES.md). |
+| `/invite/:token` | GET, POST | GET shows what an invite gives and spends nothing. POST accepts it: sets the pass cookie, 303 to `/invite`. A spent, expired, revoked or unknown invite is **410** either way. |
+| `/invite/leave` | POST | Gives up this browser's pass. |
 | `/:name/card.png` | GET | The og:image share card (redirects only). Spends no use; `Cache-Control: max-age=3600`. |
 | `/:name/qr.svg` | GET | The QR code beside a created link: `<base_url><name>` as an SVG, accent-blue ink on a white tile. No database lookup, so it answers for any name-shaped segment and reveals nothing about whether a link exists; anything else is **404**. `Cache-Control: max-age=3600`. |
 | `/help` | GET | The usage page: why links expire, what the three types and two kinds are for, worked scenarios, and the `curl` endpoint (printed with this instance's base URL, so a copied command targets the host being read). Static — touches no database. |
@@ -38,6 +42,7 @@ off `DEFAULT_ALLOWED_SCHEMES` is printed and given no control.
 | Route | Method | Behavior |
 |-------|--------|----------|
 | `/create` | POST | `curl -d url=<url> [-d ttl=10m\|2h\|3d] [-d uses=1] https://yuio.link/create` → the short URL as plain text (JSON with `Accept: application/json`). Kind is auto-detected; `--data-binary @file` becomes a Text link. Rate-limited. No creator token is issued. |
+| `/create` | POST | `curl -F file=@photo.jpg [-F ttl=…] [-F uses=1] https://yuio.link/create` → the same for a file, from a sender who may share files. |
 
 `ttl` and `uses` are peeled off the **end** of the body, so an unencoded URL
 keeps its own `?a=1&b=2` query as long as they come last. That leniency cannot
@@ -56,6 +61,7 @@ full of `%` is not a form.
 | Route | Method | Behavior |
 |-------|--------|----------|
 | `/api/v0/links` | POST | Create (JSON: `kind`, `content`, `ttl_seconds?`, `max_uses?` (only `1`), `secret?`). `201 Created` + `Location` + a `creator_token`, returned only here (the server keeps only its SHA-256). Rate-limited. |
+| `/api/v0/files` | POST | Share a file (`multipart/form-data`: `file`, `ttl_seconds?`, `max_uses?` (only `1`), `secret?`). Answers like `POST /links`, with `file` added. **403** for a sender who may not share files, before the body is read, and for another site's page; **413** over the size limit; **507** when the server's room for files is used up. Rate-limited. |
 | `/api/v0/links/:name` | GET | Read without spending. For a **one-time** link this returns **metadata only** — no `target`/`content` — because disclosing the payload without spending the use would defeat the burn-after-read tamper evidence. The exception is its creator: with `Authorization: Bearer <creator_token>` the payload is included and the use stays unspent (a wrong token just gets metadata). Unlimited links include their `target`/`content`. |
 | `/api/v0/links/:name` | DELETE | Withdraw, authorized by `Authorization: Bearer <creator_token>`. `204`; the name stays reserved as a 410 tombstone until expiry. Wrong/missing token or unknown name are both `404` (reveals nothing). |
 | `/api/v0/openapi.yaml` | GET | The OpenAPI 3.1 description (embedded from `server/openapi.yaml`, so the served spec matches the binary). |
@@ -83,7 +89,7 @@ nothing.
 
 ## Rate limiting
 
-Creation only (the three create surfaces above): per-client token bucket,
+Creation only (every create surface above): per-client token bucket,
 burst 10, one create per 6 s sustained; over the limit is an immediate `429`.
 Resolution is never rate-limited or slowed — latency is not throughput;
 volumetric abuse is the upstream CDN's job.
@@ -94,3 +100,7 @@ The name **is** the capability: anyone who knows it can POST `/:name/reveal`
 directly, so a cross-site auto-submitting form gives an attacker nothing they
 could not already do with the name. `SameSite=Lax` additionally protects the
 reveal cookie, and the cookie is expired on the very response that uses it.
+
+Sharing a file and accepting an invite are different: a trusted network is let
+in by its address, which no cookie rule protects. Those requests are refused
+when they come from another site's page (docs/FILES.md).

@@ -4,6 +4,10 @@
 # and rotate old snapshots. Run nightly by yuiolink-backup.timer, and by
 # yuiolink-update before every install (so a bad migration is recoverable).
 #
+# Shared files are left out on purpose: each promised to be gone when its link
+# expires, and a snapshot would keep it longer. A restored database whose files
+# are missing answers 404 for them.
+#
 # Uses sqlite3's `.backup`, which snapshots safely under WAL even mid-write --
 # a plain `cp` of the db file can capture a torn state.
 set -euo pipefail

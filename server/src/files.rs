@@ -37,7 +37,7 @@ use crate::db;
 
 /// Uploads received at once. More wait their turn: it bounds what is held in
 /// memory while photos are cleaned, on a server with little of it.
-const AT_ONCE: usize = 3;
+const AT_ONCE: usize = 2;
 
 /// An upload that sends nothing for this long is given up on, so a stalled
 /// connection does not hold one of the [`AT_ONCE`] places.
