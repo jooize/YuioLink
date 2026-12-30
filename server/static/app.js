@@ -348,6 +348,40 @@
             ["circle", { fill: "currentColor", cx: "4.6", cy: "5.3", r: "1.05" }],
             ["path", { ...round, d: "m2 10.2 3-2.6 1.9 1.6L9.6 6.6l2.8 2.6", "stroke-width": "1.4" }],
         ]);
+    // --- small pictures of what was shared ---
+    // A square from the middle of `picture`, on a canvas: the page's policy lets an
+    // <img> show only what the site serves. White under it, for one that is
+    // partly clear and is kept as a JPEG.
+    const THUMB = 112;
+    const thumbCanvas = (picture) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = THUMB;
+        const scale = Math.max(THUMB / picture.width, THUMB / picture.height);
+        const [w, h] = [picture.width * scale, picture.height * scale];
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, THUMB, THUMB);
+        ctx.drawImage(picture, (THUMB - w) / 2, (THUMB - h) / 2, w, h);
+        return canvas;
+    };
+    // As a history row keeps it, a few KB of base64, and back. Decoded once, since
+    // the list is redrawn often: `drawn` holds the canvas for each.
+    const packThumb = (canvas) => canvas.toDataURL("image/jpeg", 0.75).split(",")[1];
+    const drawn = new Map();
+    const paintThumb = async (packed, into) => {
+        try {
+            if (!drawn.has(packed)) {
+                const bytes = Uint8Array.from(atob(packed), (c) => c.charCodeAt(0));
+                const picture = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
+                drawn.set(packed, thumbCanvas(picture));
+                picture.close();
+            }
+            const copy = document.createElement("canvas");
+            copy.width = copy.height = THUMB;
+            copy.getContext("2d").drawImage(drawn.get(packed), 0, 0);
+            into.replaceChildren(copy);
+        } catch { /* the plain square stays */ }
+    };
     // "842 bytes", "1.2 MB", as files.rs `human_size` says it.
     const humanSize = (bytes) => {
         if (bytes < 1000) return `${bytes} byte${bytes === 1 ? "" : "s"}`;
@@ -938,7 +972,7 @@
     const dropExpiredSnippets = () => {
         let dropped = false;
         for (const it of memHistory) {
-            if (it.snippet && isExpired(it)) { delete it.snippet; delete it.display; delete it.cast; dropped = true; }
+            if (it.snippet && isExpired(it)) { delete it.snippet; delete it.display; delete it.cast; delete it.thumb; dropped = true; }
         }
         return dropped;
     };
@@ -1108,7 +1142,15 @@
             const size = document.createElement("span");
             size.className = "history-file-size";
             size.textContent = it.size ? humanSize(it.size) : "";
-            body.append(it.snippet, " ", size);
+            const words = document.createElement("span");
+            words.append(it.snippet, " ", size);
+            if (it.thumb) {
+                const thumb = document.createElement("span");
+                thumb.className = "history-thumb";
+                paintThumb(it.thumb, thumb);
+                body.append(thumb);
+            }
+            body.append(words);
             return;
         }
         if (it.kind === "redirect") {
@@ -3038,6 +3080,8 @@
         let resultSourceValue = null;
         // The hidden-character marks over the field (setupFieldMarks).
         let fieldMarks = null;
+        // What the form says of a chosen file (setupFiles).
+        let fileNote = () => "";
 
         const checkedValue = (name, fallback) =>
             document.querySelector(`input[name="${name}"]:checked`)?.value ?? fallback;
@@ -3085,8 +3129,9 @@
             // beside its marks, with the way to a redirect.
             const problem = !empty && !altHeld && looksLikeUrl(t) && !domainHidden(t)?.refused ? addressProblem(t) : "";
             if (formNote) {
-                formNote.textContent = problem;
-                formNote.hidden = !problem;
+                const note = fileNote() || problem;
+                formNote.textContent = note;
+                formNote.hidden = !note;
             }
             // Hint the hidden override only when it would change the outcome (a URL that
             // would otherwise redirect), so the tooltip is never misleading.
@@ -3137,7 +3182,13 @@
             content.setSelectionRange(n, n);
         });
 
-        const showReady = (url, kind, expiresIso, uses) => {
+        const showReady = (url, kind, expiresIso, uses, thumb) => {
+            const thumbEl = document.getElementById("result-thumb");
+            if (thumbEl) {
+                thumbEl.hidden = kind !== "file" && kind !== "image";
+                thumbEl.replaceChildren(kind === "image" ? imageIcon(26) : fileIcon(26));
+                if (thumb) paintThumb(thumb, thumbEl);
+            }
             const name = url.split("#")[0].split("/").pop();
             if (linkWordEl) fillHero(linkWordEl, name);
             renderUrlInto(linkEl, url);
@@ -3260,19 +3311,102 @@
             fileInput.value = "";
             showChosen();
         };
+
+        // What becomes of the chosen file. An image is shown on its link's page,
+        // without its name and what a camera wrote into it. Anything else is a file
+        // to download, exactly as it is, and so is an image on request (#original).
+        // The server decides by the file's bytes; this says it beforehand.
+        const originalBox = document.getElementById("original");
+        const HEIC = /^image\/hei[cf]$/;
+        const isHeic = (file) => HEIC.test(file.type) || /\.hei[cf]$/i.test(file.name);
+        const cleanable = (file) => file.size <= Number(fileInput.dataset.imageMax)
+            && (isHeic(file) || /^image\/(png|jpeg|gif|webp|avif)$/.test(file.type));
+        // The chosen file made ready: { file, jpeg, picture }. `jpeg` is a HEIC photo
+        // turned into one, where the browser can read it, since few others can;
+        // `picture` is its small picture.
+        let ready = null;
+        const goesAsImage = () => !!ready && !originalBox.checked && cleanable(ready.file) && (!isHeic(ready.file) || !!ready.jpeg);
+        // Drawn the right way up and in its own wide color, at a quality where the
+        // difference does not show. Drawing it leaves behind all but the picture.
+        const jpegOf = async (picture, name) => {
+            const canvas = document.createElement("canvas");
+            canvas.width = picture.width;
+            canvas.height = picture.height;
+            canvas.getContext("2d", { colorSpace: "display-p3" }).drawImage(picture, 0, 0);
+            const blob = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.92));
+            // Too large a canvas gives nothing, or an empty picture.
+            return blob?.type === "image/jpeg" && blob.size > 1000 ? new File([blob], name, { type: "image/jpeg" }) : null;
+        };
+        const prepare = async (file) => {
+            const out = { file, jpeg: null, picture: null };
+            if (!cleanable(file) || typeof createImageBitmap !== "function") return out;
+            try {
+                const picture = await createImageBitmap(file);
+                out.picture = thumbCanvas(picture);
+                if (isHeic(file)) out.jpeg = await jpegOf(picture, "photo.jpeg");
+                picture.close();
+            } catch { /* not an image this browser reads */ }
+            return out;
+        };
+        let preparing = null;
+
+        fileNote = () => {
+            const file = chosenFile();
+            if (!file || (ready?.file !== file && cleanable(file))) return "";
+            if (goesAsImage()) return "";
+            if (cleanable(file) && !originalBox.checked) return "This browser can\u2019t turn a HEIC photo into a JPEG, so it will be a file to download, without its name or hidden details.";
+            return cleanable(file)
+                ? "Shared as the original file, with its name and hidden details, such as where it was taken."
+                : "Shared as a file, exactly as it is, with its name and anything hidden in it.";
+        };
+        const asItems = () => [
+            [false, "Image", "Hidden details removed", imageIcon],
+            [true, "Original", "Hidden details kept", fileIcon],
+        ].map(([original, name, line, mark]) =>
+            settingItem("t-file", mark(16), !original && isHeic(chosenFile()) && !ready?.jpeg ? "File" : name, line, original === originalBox.checked, () => {
+                originalBox.checked = original;
+                closeMenu();
+                paintChosen();
+                attached.querySelector(".attached-as")?.focus();
+            }));
+        // Its line under the name: the size, and what it goes as. A menu where there
+        // is a choice.
+        const paintChosen = () => {
+            const file = chosenFile();
+            const line = attached.querySelector(".attached-line");
+            if (!file || !line) return;
+            const as = goesAsImage() ? "Image" : originalBox.checked ? "Original" : "File";
+            const kind = cleanable(file) ? document.createElement("button") : span("attached-kind", as);
+            if (cleanable(file)) {
+                kind.type = "button";
+                kind.className = "attached-as";
+                kind.setAttribute("aria-haspopup", "menu");
+                kind.setAttribute("aria-expanded", "false");
+                kind.append(as, chevronIcon());
+                kind.addEventListener("click", (event) => {
+                    if (openedMenu?.opener === kind) closeMenu(true);
+                    else openSetting(kind, "Share As", asItems(), event.detail === 0);
+                });
+            }
+            line.replaceChildren(span("attached-size", humanSize(file.size)), " \u00b7 ", kind);
+            attached.querySelector(".attached-thumb").replaceChildren(
+                ready?.picture && !originalBox.checked ? ready.picture : cleanable(file) && !originalBox.checked ? imageIcon(22) : fileIcon(22));
+            updateSubmitLabel();
+        };
         const showChosen = () => {
             const file = chosenFile();
             composer.classList.toggle("has-file", !!file);
             attached.hidden = !file;
-            updateSubmitLabel();
-            if (!file) { attached.replaceChildren(); return; }
-            const thumb = document.createElement("span");
-            thumb.className = "attached-thumb";
-            thumb.append(file.type.startsWith("image/") ? imageIcon(22) : fileIcon(22));
-            drawThumb(file, thumb);
+            if (!file) {
+                ready = preparing = null;
+                originalBox.checked = false;
+                attached.replaceChildren();
+                updateSubmitLabel();
+                return;
+            }
             const words = document.createElement("span");
             words.className = "attached-words";
-            words.append(span("attached-name", file.name), span("attached-size", humanSize(file.size)));
+            words.append(span("attached-name", file.name), span("attached-line", ""));
             const away = document.createElement("button");
             away.type = "button";
             away.className = "attached-remove";
@@ -3280,24 +3414,17 @@
             away.title = "Remove";
             away.append(icon(10, "0 0 10 10", [["path", { ...round, d: "M1.5 1.5 8.5 8.5M8.5 1.5 1.5 8.5", "stroke-width": "1.8" }]]));
             away.addEventListener("click", () => { detach(); content.focus(); });
-            attached.replaceChildren(thumb, words, away);
-        };
-        // The picture itself, small, where the browser can read it. Drawn on a
-        // canvas, since the page's policy lets an <img> show only what the site
-        // serves. The icon stays when it cannot be read.
-        const drawThumb = async (file, into) => {
-            if (!file.type.startsWith("image/") || typeof createImageBitmap !== "function") return;
-            try {
-                const picture = await createImageBitmap(file);
-                const side = 112;
-                const canvas = document.createElement("canvas");
-                canvas.width = canvas.height = side;
-                const scale = Math.max(side / picture.width, side / picture.height);
-                const [w, h] = [picture.width * scale, picture.height * scale];
-                canvas.getContext("2d").drawImage(picture, (side - w) / 2, (side - h) / 2, w, h);
-                picture.close();
-                into.replaceChildren(canvas);
-            } catch { /* not an image this browser reads */ }
+            attached.replaceChildren(span("attached-thumb", ""), words, away);
+            if (ready?.file !== file) {
+                ready = null;
+                preparing = prepare(file).then((done) => {
+                    // Unless another was chosen meanwhile.
+                    if (chosenFile() !== file) return;
+                    ready = done;
+                    paintChosen();
+                });
+            }
+            paintChosen();
         };
         // Refused here rather than after minutes of sending. The server checks too.
         const fits = (file) => {
@@ -3316,6 +3443,7 @@
             if (sending || files.length === 0) return;
             if (files.length > 1) { showFormError("Share one file at a time."); return; }
             if (!fits(files[0])) return;
+            originalBox.checked = false;
             fileInput.files = files;
             showChosen();
             submitBtn.focus();
@@ -3346,36 +3474,42 @@
             clearFormError();
             const uses = maxUses();
             const priv = isSecret();
-            const fields = { ttl_seconds: String(ttlSeconds()), secret: String(priv) };
+            await preparing;
+            if (sending || chosenFile() !== file) return;
+            const original = originalBox.checked;
+            const fields = { ttl_seconds: String(ttlSeconds()), secret: String(priv), original: String(original) };
             if (uses) fields.max_uses = String(uses);
+            const sent = (!original && ready?.jpeg) || file;
             const bar = document.createElement("progress");
             bar.max = 1;
             bar.value = 0;
             bar.setAttribute("aria-label", "Sent");
-            const size = attached.querySelector(".attached-size");
+            const size = attached.querySelector(".attached-line");
             attached.querySelector(".attached-words").append(bar);
             attached.classList.add("sending");
             submitBtn.disabled = true;
             submitBtn.textContent = "Sending\u2026";
             try {
-                const data = await sendFile(file, fields, (part) => {
+                const data = await sendFile(sent, fields, (part) => {
                     bar.value = part;
-                    size.textContent = part < 1 ? `${Math.floor(part * 100)}% of ${humanSize(file.size)}` : "Finishing\u2026";
+                    size.textContent = part < 1 ? `${Math.floor(part * 100)}% of ${humanSize(sent.size)}` : "Finishing\u2026";
                 });
                 if (!data) return; // taken back while it was being sent
                 currentResultUrl = data.url;
                 const image = !!data.file.image;
-                showReady(data.url, image ? "image" : "file", data.expires_at, uses);
+                const thumb = image && ready?.picture ? packThumb(ready.picture) : undefined;
+                showReady(data.url, image ? "image" : "file", data.expires_at, uses, thumb);
                 const notes = [];
                 // The same words as views.rs `details_note`.
-                if (data.file.details === "removed") notes.push("Any place, time and camera details were removed from it.");
-                if (data.file.details === "kept") notes.push("It may still hold details such as where and when it was taken.");
+                notes.push(data.file.details === "kept"
+                    ? "Shared as the original file, with its name and anything hidden in it."
+                    : "Shared without its name, or any place, time and camera details.");
                 if (!priv && !uses && data.words > 1) notes.push(`Short names are in high demand right now, so this link uses ${data.words} words.`);
                 if (resultNoteEl && notes.length) {
                     resultNoteEl.textContent = notes.join(" ");
                     resultNoteEl.hidden = false;
                 }
-                const entry = { url: data.url, name: data.name, kind: "file", uses, secret: priv, snippet: data.file.name, size: data.file.size, image: image || undefined, expires: data.expires_at, token: data.creator_token, terms: data.terms, created: Date.now() };
+                const entry = { url: data.url, name: data.name, kind: "file", uses, secret: priv, snippet: file.name, size: data.file.size, image: image || undefined, thumb, expires: data.expires_at, token: data.creator_token, terms: data.terms, created: Date.now() };
                 addHistory(entry);
                 renderHistory();
                 setupResultActions(entry);
@@ -3396,6 +3530,7 @@
             fileInput.addEventListener("change", () => {
                 clearFormError();
                 const file = chosenFile();
+                originalBox.checked = false;
                 if (file && !fits(file)) fileInput.value = "";
                 showChosen();
                 if (chosenFile()) submitBtn.focus();
