@@ -1159,6 +1159,10 @@ html.js .attach input:focus-visible + label {
     opacity: 1;
 }
 
+/* Not a name but words for one, so it leans, and its extension follows at once. */
+.attached-typed:has(input:placeholder-shown) { font-style: italic; }
+.attached-typed:has(input:placeholder-shown) .attached-room { padding-right: 0; }
+
 .attached-end {
     flex: none;
     font-weight: 500;
@@ -1202,10 +1206,14 @@ html.js .attach input:focus-visible + label {
 
 .attached-kind { font-weight: 600; color: var(--text); }
 
+/* Its size and what it goes as fill a line, and the location gets the next. */
+.attached-is { flex: 1 0 100%; }
+
 /* The caption: words under the rest until they are pointed at. The text is in the
    grid once more, unseen, which makes the field as tall as what is in it. */
 .attached-caption {
-    display: grid;
+    display: flex;
+    gap: 8px;
     margin: -1px 0 -4px -7px;
     padding: 3px 7px;
     border-radius: 9px;
@@ -1214,7 +1222,27 @@ html.js .attach input:focus-visible + label {
     cursor: text;
 }
 
-.attached-caption > * { grid-area: 1 / 1; min-width: 0; }
+.attached-label {
+    flex: none;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.attached-said {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+}
+
+.attached-said > * { grid-area: 1 / 1; min-width: 0; }
+
+/* No room for two columns: the caption starts beside its label, and its other
+   lines run under it. */
+@media (max-width: 420px) {
+    .attached-caption { position: relative; }
+    .attached-label { position: absolute; pointer-events: none; }
+    .attached-said > * { text-indent: 56px; }
+}
 .attached-caption:hover { background: var(--soft); }
 
 .attached-caption:focus-within {
@@ -1245,7 +1273,7 @@ html.js .attach input:focus-visible + label {
 }
 
 .attached-caption textarea::placeholder {
-    color: var(--text-secondary);
+    color: var(--text-tertiary);
     opacity: 1;
 }
 
@@ -1276,10 +1304,7 @@ html.js .attach input:focus-visible + label {
 .attached-as:focus-visible { outline: 2px solid var(--accent); }
 .attached.sending .attached-as { visibility: hidden; }
 
-/* On a phone the location has a line of its own, with room for a finger. */
-@media (max-width: 420px) {
-    .attached-place { margin-block: 2px 0; }
-}
+.attached-place { margin-block: 1px 0; }
 
 .attached progress {
     display: block;
@@ -4544,7 +4569,18 @@ html.history-collapsed .history-body {
 .history-well.redirect .history-mark { color: var(--accent-text); }
 .history-well.text .history-mark { color: var(--text-kind); }
 .history-well.file .history-mark { color: var(--file-kind); }
-.history-file-size { color: var(--text-secondary); white-space: nowrap; }
+
+/* A file's name, and its size under it, as a chat shows one. */
+.history-file { display: grid; gap: 1px; min-width: 0; }
+.history-file-name { font-weight: 600; overflow-wrap: anywhere; }
+
+.history-file-size {
+    font-size: 12.5px;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
 
 /* An image's row shows it, with its name and size beside it. */
 .history-well:has(.history-thumb) { padding: 7px 16px 7px 7px; }

@@ -1147,8 +1147,12 @@
             const size = document.createElement("span");
             size.className = "history-file-size";
             size.textContent = it.size ? humanSize(it.size) : "";
+            const name = document.createElement("span");
+            name.className = "history-file-name";
+            name.textContent = it.snippet;
             const words = document.createElement("span");
-            words.append(it.snippet, " ", size);
+            words.className = "history-file";
+            words.append(name, size);
             if (it.thumb) {
                 const thumb = document.createElement("span");
                 thumb.className = "history-thumb";
@@ -3475,7 +3479,7 @@
             const input = document.createElement("textarea");
             input.rows = 1;
             input.maxLength = CAPTION_MAX;
-            input.placeholder = "Add a caption";
+            input.placeholder = "Optional";
             input.dir = "auto";
             input.setAttribute("aria-label", "Caption");
             input.addEventListener("input", () => { captioned = true; setCaption(input.value); });
@@ -3489,7 +3493,9 @@
             room.setAttribute("aria-hidden", "true");
             const field = document.createElement("label");
             field.className = "attached-caption";
-            field.append(room, input);
+            const said = span("attached-said", "");
+            said.append(room, input);
+            field.append(span("attached-label", "Caption"), said);
             return field;
         };
 
@@ -3623,7 +3629,7 @@
             input.maxLength = 200;
             input.autocomplete = "off";
             input.spellcheck = false;
-            input.placeholder = "Random name";
+            input.placeholder = "Random Name";
             input.setAttribute("aria-label", "File name");
             let before = "";
             let emptied = false; // by hand, since it got the focus
