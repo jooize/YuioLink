@@ -32,8 +32,7 @@ use std::sync::OnceLock;
 pub const VERSIONS: &[TermsEntry] = &[
     ("2026-09-24T184300Z", terms_2026_09_24),
     ("2026-10-29T224500Z", terms_2026_10_29),
-    // NOT PUBLISHED YET. Set the id to the moment of release, then re-pin.
-    ("2026-12-30T120000Z", terms_2026_12_30),
+    ("2026-12-30T190000Z", terms_2026_12_30),
 ];
 
 /// One entry of [`VERSIONS`]: the id and the function that renders that text.
@@ -795,8 +794,8 @@ mod tests {
             "c54885062aaffb5355b8fb59d0b888662414a9d789b2d0e8b9518b2d74ffa9f9",
         ),
         (
-            "2026-12-30T120000Z",
-            "264d59ce22d10df8013ea5aa995f53b4d51759f61bf9e1f39e7932e845a53852",
+            "2026-12-30T190000Z",
+            "5b2cb541f539ceef609fcc8723a8f20025560fae0bfaf80792fd3ae643ae10fc",
         ),
     ];
 
