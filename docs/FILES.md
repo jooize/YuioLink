@@ -85,9 +85,14 @@ it, then it is deleted.
 ## Images and files
 
 An **image** is a PNG, JPEG, GIF, WebP or AVIF of at most 32 MB that could be
-cleaned. Its page shows it. A HEIC photo is turned into a JPEG by the sender's
-browser where it can (Safari); otherwise it is cleaned here and offered as a
-download, since few browsers draw one.
+cleaned. Its page shows it.
+
+So is a **HEIC photo**, which few browsers draw, when the sender's can (Safari).
+That browser makes a JPEG of it and sends it along (`view`). The page shows the
+JPEG and offers both, each cleaned here. From any other browser the photo is
+cleaned and offered as a download. One that cannot be cleaned is not kept: its JPEG
+is, alone. Shared as a File, a HEIC photo is kept as it was sent, and a small JPEG
+of it stands on its page.
 
 Everything else is a **file**. So is an image sent with `original=true`, which
 the form's menu calls File. A cleaned copy is then kept beside it, and its
@@ -99,7 +104,7 @@ A file's page says whether it has the **original**, since a recipient cannot tel
 |---|---|---|
 | `original` | Download Original, exactly as it was sent | Byte for byte what the sender's browser gave. An image that held no hidden details is one too. |
 | `cleaned` | Not the original: hidden details are removed | Without its hidden details. The picture is not re-encoded. |
-| `converted` | Not the original: converted | Made from a HEIC photo by app.js in the sender's browser, which says so with `converted=true`. |
+| `converted` | Not the original, which could not be cleaned: converted from it | The JPEG the sender's browser made of a HEIC photo, kept in its place. |
 
 What happens before the browser hands a file to the page stays unknown. An
 iPhone's photo picker can itself turn a HEIC photo into a JPEG, and that JPEG is

@@ -1390,12 +1390,12 @@ fn file_row(f: &FileInfo) -> Markup {
 }
 
 /// A checksum in two halves, so that where one line cannot hold it, it breaks in
-/// the middle.
-fn checksum(sum: &str) -> Markup {
+/// the middle. `of` says which download it is of, where there are two.
+fn checksum(sum: &str, of: Option<Image>) -> Markup {
     let (a, b) = sum.split_at_checked(32).unwrap_or((sum, ""));
     html! {
         div.file-sum title="A download with the same SHA-256 checksum arrived whole and unchanged." {
-            span { "SHA-256" }
+            span { "SHA-256" @if let Some(of) = of { " of the " (of.label()) } }
             code { (a) wbr; (b) }
         }
     }
@@ -1463,14 +1463,20 @@ pub fn file_page(v: &FileView) -> Markup {
         Kind::File
     };
     let src = v.file.path.as_deref().unwrap_or_default();
+    // A photo few browsers draw is shown by the picture its sender's made of it.
+    let view = v.file.view_path.as_deref();
+    let shown = view.unwrap_or(src);
+    let made = view.filter(|_| image.is_some());
     let body = html! {
         (link_heading(kind, v.name, v.base_host, home_chip("/", "Go to YuioLink")))
         @if image.is_some() {
             // Its size in pixels is on the element, so the page keeps the room
             // and nothing moves when the picture arrives.
-            a.file-shot href=(src) title="Open the image by itself" {
-                img src=(src) alt="The shared image" width=[v.file.width] height=[v.file.height];
+            a.file-shot href=(shown) title="Open the image by itself" {
+                img src=(shown) alt="The shared image" width=[v.file.width] height=[v.file.height];
             }
+        } @else if let Some(view) = view {
+            div.file-icon { img src=(view) alt="What the photo shows"; }
         } @else {
             div.file-icon { (file_sheet(&v.file.name)) }
         }
@@ -1491,8 +1497,19 @@ pub fn file_page(v: &FileView) -> Markup {
                 p dir="auto" { (caption) }
             }
         }
-        a.btn.btn-block href=(src) download=(v.file.name) {
-            "Download"
+        // First what every device opens, then the photo it was made from.
+        @if let (Some(made), Some(image), Some(own)) = (made, image, v.file.cleaned) {
+            a.btn.btn-block href=(made)
+                download={ (files::stem(&v.file.name)) "." (image.extension()) } {
+                "Download " (image.label())
+            }
+            p.file-state {
+                "Opens on any device. Made from the photo in the browser it was sent from, "
+                "which can lose a little quality."
+            }
+            a.file-clean href=(src) download=(v.file.name) { "Download " (own.label()) }
+        } @else {
+            a.btn.btn-block href=(src) download=(v.file.name) { "Download" }
         }
         // An original goes without saying, unless a lesser copy stands beside it.
         @if v.file.state != Fidelity::Original || v.file.clean_path.is_some() {
@@ -1510,7 +1527,7 @@ pub fn file_page(v: &FileView) -> Markup {
         } @else {
             p.pv-meta { "Expires in " (humanize_expires_in(v.expires_at)) }
         }
-        (checksum(&v.file.sha256))
+        (checksum(&v.file.sha256, v.file.cleaned.filter(|_| made.is_some())))
         @if image.is_some() {
             @if let Some(warning) = file_warning(v.file) {
                 span.pv-caution.single { strong { (warning) } }
@@ -4553,8 +4570,9 @@ pub fn help_page(base_url: &str) -> Markup {
             "it was sent, and has a checksum to compare a download with."
         }
         p.help-p {
-            "A HEIC photo becomes a JPEG where your browser can turn it into one, as Safari can. "
-            "Elsewhere it is a file to download, still without its hidden details. An iPhone "
+            "Few browsers show a HEIC photo. Where yours can, as Safari does, it makes a JPEG to "
+            "go with the photo, and the link\u{2019}s page shows that and offers both. "
+            "Elsewhere the photo is a file to download, still without its hidden details. An iPhone "
             "might do the same by itself when you pick a photo, before this site gets it, and "
             "then the site cannot tell. A one-time "
             "file can be opened for ten minutes by the browser that revealed it, and is then "

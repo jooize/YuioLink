@@ -37,6 +37,8 @@ pub struct LinkDetail {
     /// See [`crate::files::Fidelity`].
     pub file_state: Option<String>,
     pub file_sha256: Option<String>,
+    /// The type of the picture its page shows for it, beside it.
+    pub view_type: Option<String>,
 }
 
 // The SQL fragments below are macros, not consts, so `concat!` can build each
@@ -48,7 +50,8 @@ macro_rules! link_columns {
     () => {
         "name, kind, content, content_type, uses, created_at, expires_at, max_uses, \
          file_name, file_size, file_width, file_height, clean_type, copy_type, file_until, \
-         file_caption, file_location, file_holds, file_state, file_sha256"
+         file_caption, file_location, file_holds, file_state, file_sha256, \
+         view_type"
     };
 }
 
@@ -88,6 +91,8 @@ pub struct NewFile<'a> {
     pub clean_type: Option<&'a str>,
     /// The type and size of its cleaned copy, if it has one.
     pub copy: Option<(&'a str, u64)>,
+    /// The same of the picture its page shows for it.
+    pub view: Option<(&'a str, u64)>,
     pub caption: Option<&'a str>,
     pub location: Option<String>,
     pub holds: Option<&'a str>,
@@ -265,8 +270,8 @@ pub async fn insert_link(
         let result: Result<String, sqlx::Error> = sqlx::query_scalar(
             "INSERT INTO links (name, kind, content, content_type, expires_at, max_uses, creator_token_hash, words, \
                  file_name, file_size, file_width, file_height, invite_id, clean_type, copy_type, copy_size, \
-                 file_caption, file_location, file_holds, file_state, file_sha256) \
-             VALUES (?, ?, ?, ?, datetime('now', '+' || ? || ' seconds'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+                 file_caption, file_location, file_holds, file_state, file_sha256, view_type, view_size) \
+             VALUES (?, ?, ?, ?, datetime('now', '+' || ? || ' seconds'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
              RETURNING expires_at",
         )
         .bind(&name)
@@ -290,6 +295,8 @@ pub async fn insert_link(
         .bind(link.file.as_ref().and_then(|f| f.holds))
         .bind(link.file.as_ref().map(|f| f.state))
         .bind(link.file.as_ref().map(|f| f.sha256))
+        .bind(link.file.as_ref().and_then(|f| f.view).map(|(t, _)| t))
+        .bind(link.file.as_ref().and_then(|f| f.view).map(|(_, n)| n as i64))
         .fetch_one(pool)
         .await;
 
@@ -461,10 +468,10 @@ pub async fn files_known(
     Ok(ids.into_iter().collect())
 }
 
-/// Bytes of files kept now, and of their copies.
+/// Bytes of files kept now, and of what is beside them.
 pub async fn files_total(pool: &SqlitePool) -> Result<u64, sqlx::Error> {
     let n: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(file_size + COALESCE(copy_size, 0)), 0) FROM links \
+        "SELECT COALESCE(SUM(file_size + COALESCE(copy_size, 0) + COALESCE(view_size, 0)), 0) FROM links \
          WHERE kind = 'file' AND content != ''",
     )
     .fetch_one(pool)

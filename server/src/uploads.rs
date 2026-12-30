@@ -27,7 +27,7 @@ use crate::config::DEFAULT_TTL_SECS;
 use crate::db;
 use crate::error::AppError;
 use crate::files::{
-    self, Fidelity, FileError, Image, Location, Naming, NotShown, Received, Receiving, Said,
+    self, Fidelity, FileError, Image, Location, Naming, NotShown, Received, Receiving, Said, Which,
     disposition, human_size,
 };
 use crate::holds::{self, Holds, Warning};
@@ -95,6 +95,10 @@ impl UploadError {
             UploadError::File(FileError::Empty) => {
                 (StatusCode::BAD_REQUEST, "That file is empty.".into())
             }
+            UploadError::File(FileError::NoView) => (
+                StatusCode::BAD_REQUEST,
+                "`view` takes a picture that browsers draw, for a HEIC photo.".into(),
+            ),
             UploadError::File(FileError::Interrupted) => (
                 StatusCode::REQUEST_TIMEOUT,
                 "The upload stopped before all of it arrived. Try again.".into(),
@@ -118,7 +122,7 @@ pub fn is_multipart(headers: &HeaderMap) -> bool {
 }
 
 /// Reads a multipart request: every text field, and at most one file, straight
-/// to disk. A file part with neither a name nor bytes is a form's empty file
+/// to disk, with at most one picture to show for it (`view`), which comes after. A file part with neither a name nor bytes is a form's empty file
 /// control, and counts as none.
 pub async fn read(
     state: &AppState,
@@ -128,19 +132,32 @@ pub async fn read(
     let another_site = from_another_site(req.headers(), &state.base_url);
     let client = web::client_key(req.headers());
     let max = usize::try_from(state.files.max_file).unwrap_or(usize::MAX);
-    DefaultBodyLimit::max(max.saturating_add(FIELDS_MAX + OVERHEAD)).apply(&mut req);
+    DefaultBodyLimit::max(max.saturating_add(files::IMAGE_MAX as usize + FIELDS_MAX + OVERHEAD))
+        .apply(&mut req);
     let mut form = Multipart::from_request(req, state)
         .await
         .map_err(|_| UploadError::Malformed("That form could not be read."))?;
 
     let mut fields = BTreeMap::new();
     let mut room = FIELDS_MAX;
-    let mut arrived = None;
+    let mut arrived: Option<(Receiving, String)> = None;
+    let mut viewed = false;
     while let Some(mut part) = Receiving::patiently(form.next_field())
         .await?
         .map_err(broken)?
     {
         let name = part.name().unwrap_or_default().to_owned();
+        if name == "view" {
+            // The file came first, so its sender was found to be allowed.
+            let Some((receiving, _)) = arrived.as_mut().filter(|_| !viewed) else {
+                return Err(UploadError::Malformed("Send one `view`, after the file."));
+            };
+            viewed = true;
+            while let Some(chunk) = Receiving::patiently(part.chunk()).await?.map_err(broken)? {
+                receiving.write_view(&chunk).await?;
+            }
+            continue;
+        }
         if name != "file" {
             let mut bytes = Vec::new();
             while let Some(chunk) = Receiving::patiently(part.chunk()).await?.map_err(broken)? {
@@ -192,15 +209,6 @@ pub async fn read(
         arrived = Some((receiving, sent_name));
     }
     // Only now, since the field may come after the file.
-    let converted = match fields.remove("converted").as_deref() {
-        None | Some("false") => false,
-        Some("true") => true,
-        Some(_) => {
-            return Err(UploadError::Malformed(
-                "`converted` must be `true` or `false`.",
-            ));
-        }
-    };
     let original = match fields.remove("original").as_deref() {
         None | Some("false") => false,
         Some("true") => true,
@@ -243,7 +251,6 @@ pub async fn read(
     let said = Said {
         naming,
         original,
-        converted,
         caption,
         location,
     };
@@ -290,6 +297,9 @@ pub struct FileInfo {
     pub path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clean_path: Option<String>,
+    /// The picture its page shows for a photo few browsers draw.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caption: Option<String>,
     /// Where it was taken, when the sender chose to say: `59.32930,18.06860`.
@@ -341,6 +351,7 @@ impl FileInfo {
             not_shown: f.not_shown,
             path: Some(segment(&f.id, f.cleaned)),
             clean_path: f.copy.map(|(kind, _)| segment(&f.id, Some(kind))),
+            view_path: f.view.map(|(kind, _)| segment(&f.id, Some(kind))),
             caption: f.caption.clone(),
             location: f.location.map(|l| l.to_string()),
             warning: holds::warning(&f.name, holds),
@@ -367,7 +378,8 @@ impl FileInfo {
         if let (Some(w), Some(h)) = (self.width, self.height) {
             self.about.push_str(&format!(" \u{b7} {w} \u{d7} {h}"));
         }
-        self.state_says = match (self.state, self.location.is_some()) {
+        let located = self.location.is_some() && self.cleaned.is_some_and(files::takes_location);
+        self.state_says = match (self.state, located) {
             (Fidelity::Original, _) => "Exactly as it was sent.",
             (Fidelity::Cleaned, false) => {
                 "Not the original: hidden details are removed. The image itself is the same."
@@ -377,8 +389,8 @@ impl FileInfo {
                  The image itself is the same."
             }
             (Fidelity::Converted, _) => {
-                "Not the original: converted from another format in the browser it was sent \
-                 from, which can lose a little quality."
+                "Not the original, which could not be cleaned: converted from it in the browser \
+                 it was sent from, which can lose a little quality."
             }
         };
         self
@@ -390,13 +402,14 @@ impl FileInfo {
         let whole = |part: String| max_uses.is_none().then(|| format!("/{link}/{part}"));
         self.path = self.path.and_then(whole);
         self.clean_path = self.clean_path.and_then(whole);
+        self.view_path = self.view_path.and_then(whole);
         self
     }
 
     /// Leaves out the addresses, which only work for who reveals a one-time link.
     pub fn without_paths_if(mut self, one_time: bool) -> Self {
         if one_time {
-            (self.path, self.clean_path) = (None, None);
+            (self.path, self.clean_path, self.view_path) = (None, None, None);
         }
         self
     }
@@ -410,7 +423,14 @@ impl FileInfo {
         let name = d.file_name.clone()?;
         let cleaned = d.clean_type.as_deref().and_then(Image::from_media_type);
         let segment = segment(&d.content, cleaned);
-        let copy = d.copy_type.as_deref().and_then(Image::from_media_type);
+        let beside = |kind: &Option<String>| {
+            let kind = kind.as_deref().and_then(Image::from_media_type)?;
+            Some(format!(
+                "/{}/{}",
+                d.name,
+                self::segment(&d.content, Some(kind))
+            ))
+        };
         let holds = cleaned
             .map(|_| Holds::Picture)
             .or_else(|| d.file_holds.as_deref().and_then(Holds::from_stored));
@@ -421,8 +441,8 @@ impl FileInfo {
                 warning: holds::warning(&name, holds),
                 holds,
                 path: Some(format!("/{}/{segment}", d.name)),
-                clean_path: copy
-                    .map(|c| format!("/{}/{}", d.name, self::segment(&d.content, Some(c)))),
+                clean_path: beside(&d.copy_type),
+                view_path: beside(&d.view_type),
                 not_shown: None,
                 details: cleaned.is_none().then_some("kept"),
                 name,
@@ -568,6 +588,7 @@ pub async fn store(
                 pixels: file.pixels,
                 clean_type: file.cleaned.map(Image::media_type),
                 copy: file.copy.map(|(kind, size)| (kind.media_type(), size)),
+                view: file.view.map(|(kind, size)| (kind.media_type(), size)),
                 caption: file.caption.as_deref(),
                 location: file.location.map(|l| l.to_string()),
                 holds: file.holds.map(Holds::as_str),
@@ -615,23 +636,31 @@ pub async fn serve(
         Err(e) => return AppError::internal(e).into_response(),
     };
     let own_name = d.file_name.as_deref().unwrap_or("file");
-    let copy = d.copy_type.as_deref().and_then(Image::from_media_type);
-    let copy_name = copy.map(|c| segment(&d.content, Some(c)));
-    let cleaned = d.clean_type.as_deref().and_then(Image::from_media_type);
-    let (is_copy, save_as) = if asked == segment(&d.content, cleaned) {
-        (false, own_name)
-    } else if let Some(copy_name) = copy_name.as_deref().filter(|c| *c == asked) {
-        (true, copy_name)
+    let kind = |stored: &Option<String>| stored.as_deref().and_then(Image::from_media_type);
+    let (cleaned, copy, view) = (kind(&d.clean_type), kind(&d.copy_type), kind(&d.view_type));
+    let is = |k: Option<Image>| k.is_some() && segment(&d.content, k) == asked;
+    // With a picture to show for it, the file itself is one browsers do not draw.
+    let (which, save_as, shown) = if asked == segment(&d.content, cleaned) {
+        let shown = kind(&d.content_type).filter(|_| view.is_none());
+        (Which::File, own_name.to_owned(), shown)
+    } else if is(copy) {
+        (Which::Copy, asked, None)
+    } else if let Some(view) = view.filter(|_| is(view)) {
+        // The name of a photo kept as it was is among what a cleaned one loses.
+        let name = match cleaned {
+            Some(_) => format!("{}.{}", files::stem(own_name), view.extension()),
+            None => asked,
+        };
+        (Which::View, name, Some(view))
     } else {
         return AppError::NotFound.into_response();
     };
-    let (body, size) = match state.files.stream(&d.content, is_copy).await {
+    let (body, size) = match state.files.stream(&d.content, which).await {
         Ok(Some(found)) => found,
         // Deleted between the two looks.
         Ok(None) => return AppError::NotFound.into_response(),
         Err(e) => return AppError::internal(e).into_response(),
     };
-    let shown = d.content_type.as_deref().and_then(Image::from_media_type);
     let anywhere = shown.is_some() && !revealed;
     (
         [
@@ -644,7 +673,7 @@ pub async fn serve(
             (header::CONTENT_LENGTH, size.to_string()),
             (
                 header::CONTENT_DISPOSITION,
-                disposition(save_as, shown.is_none()),
+                disposition(&save_as, shown.is_none()),
             ),
             // The link ends, so no copy is left with a cache on the way.
             (header::CACHE_CONTROL, "private, no-store".to_owned()),
@@ -723,9 +752,10 @@ mod tests {
             );
         }
         for (name, bytes) in files {
+            let part = if *name == VIEW { "view" } else { "file" };
             body.extend(
                 format!(
-                    "--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\
+                    "--B\r\nContent-Disposition: form-data; name=\"{part}\"; filename=\"{name}\"\r\n\
                      Content-Type: text/html\r\n\r\n"
                 )
                 .bytes(),
@@ -756,6 +786,8 @@ mod tests {
     }
 
     const API: &str = "/api/v0/files";
+    /// What app.js calls the picture it sends along.
+    const VIEW: &str = "view.jpeg";
 
     async fn share(state: &AppState, fields: &[(&str, &str)], name: &str, bytes: &[u8]) -> Answer {
         let a = from(state, TRUSTED, form(API, fields, &[(name, bytes)])).await;
@@ -887,13 +919,6 @@ mod tests {
                 &photo,
                 "original",
                 "Not the original",
-            ),
-            (
-                &[("converted", "true")],
-                "a.png",
-                &plain,
-                "converted",
-                "converted from another format",
             ),
             (
                 &[],
@@ -1102,6 +1127,124 @@ mod tests {
         assert_eq!(j["file"]["name"], "cut.jpg");
         assert_eq!(j["file"]["not_shown"], "unreadable");
         assert!(j["file"].get("image").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_heic_is_shown_by_the_picture_that_came_with_it() {
+        let st = test_state().await;
+        let heic = crate::heif::tests::phone_heic(b"heic", b"hvc1", &[]);
+        let photo = fixtures::phone_jpeg(1);
+        let send = async |fields: &[(&str, &str)], files: &[(&str, &[u8])]| {
+            from(&st, TRUSTED, form(API, fields, files)).await
+        };
+        let fields = [("name", "Lake"), ("location", "59.3293,18.0686")];
+        let j = send(&fields, &[("IMG.HEIC", &heic), (VIEW, &photo)])
+            .await
+            .json();
+        let file = &j["file"];
+        assert_eq!(file["name"], "Lake.heic");
+        assert_eq!(file["image"], "image/jpeg");
+        assert_eq!(file["state"], "cleaned");
+        let (own, view) = (
+            file["path"].as_str().unwrap(),
+            file["view_path"].as_str().unwrap(),
+        );
+        assert!(own.ends_with(".heic") && view.ends_with(".jpeg"));
+        let page = from(
+            &st,
+            STRANGER,
+            get(&format!("/{}", j["name"].as_str().unwrap())),
+        )
+        .await
+        .text();
+        for has in [
+            format!("<img src=\"{view}\""),
+            format!("href=\"{view}\" download=\"Lake.jpeg\""),
+            format!("href=\"{own}\" download=\"Lake.heic\""),
+            // The place is in the JPEG and on the page, but a HEIC takes none.
+            "hidden details are removed. The image".into(),
+            "Taken at".into(),
+        ] {
+            assert!(page.contains(&has), "{has}: {page}");
+        }
+        let shown = from(&st, STRANGER, get(view)).await;
+        assert_eq!(shown.header("content-type"), "image/jpeg");
+        assert_eq!(shown.header("cross-origin-resource-policy"), "cross-origin");
+        assert!(shown.header("content-disposition").contains("Lake.jpeg"));
+        assert!(!shown.body.windows(4).any(|w| w == b"note"));
+        let saved = from(&st, STRANGER, get(own)).await;
+        assert_eq!(saved.header("content-type"), "application/octet-stream");
+
+        // As the original: kept as it was, a cleaned copy beside it, and its
+        // picture on the page.
+        let j = send(
+            &[("original", "true")],
+            &[("IMG.HEIC", &heic), (VIEW, &photo)],
+        )
+        .await
+        .json();
+        let file = &j["file"];
+        assert!(file.get("image").is_none());
+        assert_eq!(file["state"], "original");
+        assert!(file["clean_path"].as_str().unwrap().ends_with(".heic"));
+        assert!(file["view_path"].as_str().unwrap().ends_with(".jpeg"));
+        let own = from(&st, STRANGER, get(file["path"].as_str().unwrap())).await;
+        assert_eq!(own.body, heic);
+
+        // One that cannot be cleaned is never kept in its place with its details.
+        let odd = crate::heif::tests::phone_heic(b"heic", b"jpeg", &[]);
+        for (name, called) in [("Lake", "Lake.jpeg"), ("Lake.HEIC", "Lake.jpeg")] {
+            let j = send(&[("name", name)], &[("IMG.HEIC", &odd), (VIEW, &photo)])
+                .await
+                .json();
+            let file = &j["file"];
+            assert_eq!(file["state"], "converted", "{file}");
+            assert_eq!(file["name"], called);
+            assert!(file.get("view_path").is_none() && file.get("not_shown").is_none());
+            let kept = from(&st, STRANGER, get(file["path"].as_str().unwrap())).await;
+            assert!(kept.body.starts_with(&[0xff, 0xd8]));
+        }
+
+        // Nothing else takes one, and it is a picture.
+        let png = fixtures::png(&[]);
+        let refused: [&[(&str, &[u8])]; 4] = [
+            &[("a.png", &png), (VIEW, &photo)],
+            &[("IMG.HEIC", &heic), (VIEW, b"<svg/>")],
+            &[(VIEW, &photo), ("IMG.HEIC", &heic)],
+            &[("IMG.HEIC", &heic), (VIEW, &photo), (VIEW, &photo)],
+        ];
+        for files in refused {
+            assert_eq!(send(&[], files).await.status, StatusCode::BAD_REQUEST);
+        }
+        // Three files for the first, three for the second, one each for the others;
+        // nothing is left of what was refused.
+        let mut kept = files::tests::files_in(&st.files);
+        kept.retain(|f| !f.contains('.'));
+        assert_eq!(kept.len(), 4);
+        assert!(
+            !files::tests::files_in(&st.files)
+                .iter()
+                .any(|f| f.ends_with(".part"))
+        );
+    }
+
+    /// Deleting takes everything kept for a link.
+    #[tokio::test]
+    async fn a_photos_picture_goes_with_it() {
+        let st = test_state().await;
+        let heic = crate::heif::tests::phone_heic(b"heic", b"hvc1", &[]);
+        let files: [(&str, &[u8]); 2] = [("IMG.HEIC", &heic), (VIEW, &fixtures::phone_jpeg(1))];
+        let sent = form(API, &[("original", "true")], &files);
+        from(&st, TRUSTED, sent).await;
+        assert_eq!(files::tests::files_in(&st.files).len(), 3);
+        let held = db::files_total(&st.pool).await.unwrap();
+        assert!(held > heic.len() as u64 + fixtures::phone_jpeg(1).len() as u64 / 2);
+        sqlx::query("UPDATE links SET withdrawn = 1")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        files::sweep(&st.pool, &st.files).await.unwrap();
+        assert!(files::tests::files_in(&st.files).is_empty());
     }
 
     /// A link's name goes to someone else in time. An address does not.

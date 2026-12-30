@@ -10,7 +10,7 @@
 //   steps    works the page once it is there, as a person would
 //   image    the address is a picture, not a page
 
-import { link, file, invite, text, sample, bytes } from "./make.js";
+import { link, file, invite, text, sample, bytes, jpeg } from "./make.js";
 
 const HIDDEN = "Meet me at the\u200b old\u00a0pier\u2060 at \u202e7\u202c. Bring no\u00adthing.";
 const HIDDEN_ADDRESS = "https://example.com/account\u200b/sign\u2060in?next=%2Fhome";
@@ -22,6 +22,7 @@ const words = (content, more) => () => link({ kind: "text", content, ...more });
 const once = { max_uses: 1 };
 const reveal = (make) => async () => ({ post: `${await make()}/reveal`, fields: {} });
 const photo = (more) => file("Lake.png", sample("photo.png"), more);
+const heic = (more, view = jpeg(sample("photo.png"))) => file("Lake.heic", sample("photo.heic"), more, view);
 const form = (fields) => () => ({ post: "/", fields: { ttl_stop: 12, link_type: "public", ...fields } });
 
 const then = (...all) => async (on) => { for (const step of all) await step(on); };
@@ -33,6 +34,7 @@ const attach = (name, content) => async (on) => {
     await on.attach("#file", name, await content());
     await on.shown(".attached-name");
 };
+const attachHeic = attach("Lake.heic", sample("photo.heic"));
 const attachPhoto = then(attach("Lake.png", sample("photo.png")), (on) => on.shown(".attached-place"));
 
 export const GROUPS = [
@@ -50,6 +52,7 @@ export const GROUPS = [
         { name: "An error", open: () => "/", steps: then(type("x\n".repeat(33000)), click("#submit"), (on) => on.shown("#form-error")) },
         { name: "A photo", open: () => "/", steps: attachPhoto },
         { name: "A photo: Image or File", open: () => "/", steps: then(attachPhoto, click(".attached-as:not(.attached-place)")) },
+        { name: "A HEIC photo", open: () => "/", steps: attachHeic },
         { name: "A file: its name", open: () => "/", steps: then(attach("Quarterly plan.pdf", bytes("%PDF-1.7 plan")), click(".attached-names")) },
     ]],
     ["A link just made", [
@@ -57,6 +60,7 @@ export const GROUPS = [
         { name: "Secret", open: () => "/", steps: make(KEY, "secret") },
         { name: "One-Time", open: () => "/", steps: make(KEY, "once") },
         { name: "Image", open: () => "/", steps: then(attachPhoto, create) },
+        { name: "HEIC photo", open: () => "/", steps: then(attachHeic, create) },
         { name: "File", open: () => "/", steps: then(attach("Quarterly plan.pdf", bytes("%PDF-1.7 plan")), create) },
         { name: "File that is not what it says", open: () => "/", steps: then(attach("invoice.pdf", bytes("MZ\x90\0\x03\0\0\0")), create) },
         { name: "QR code", open: () => "/", steps: then(make("https://example.com/"), click("#show-qr")) },
@@ -88,6 +92,9 @@ export const GROUPS = [
         { name: "Image", as: "stranger", open: () => photo() },
         { name: "Image with a caption and a place", as: "stranger", open: () => photo({ caption: "The lake at six in the morning, before anyone else was up.", location: "59.3293,18.0686" }) },
         { name: "Photo shared as the original", as: "stranger", open: () => photo({ original: true }) },
+        { name: "HEIC photo", as: "stranger", open: () => heic() },
+        { name: "HEIC photo from a browser that cannot read it", as: "stranger", open: () => heic({}, null) },
+        { name: "HEIC photo shared as the original", as: "stranger", open: () => heic({ original: true }) },
         { name: "File", as: "stranger", open: () => file("Quarterly plan.pdf", bytes("%PDF-1.7 plan"), { caption: "As we said on Monday." }) },
         { name: "File that is not what it says", as: "stranger", open: () => file("invoice.pdf", bytes("MZ\x90\0\x03\0\0\0")) },
         { name: "One-Time, before", as: "stranger", open: () => photo(once) },

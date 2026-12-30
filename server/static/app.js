@@ -3379,25 +3379,30 @@
             return found;
         };
 
-        // The chosen file made ready: { file, jpeg, picture, caption, location }.
-        // `jpeg` is a HEIC photo turned into one, where the browser can read it,
-        // since few others can; `picture` is its small picture; the others are what
-        // it says of itself (readDetails).
+        // The chosen file made ready: { file, jpeg, small, picture, caption, location }.
+        // `jpeg` is made of a HEIC photo, where the browser can read it, for its
+        // page to show, since few others can; `small` is the same as a preview, for
+        // one that goes as a file; `picture` is its small picture here; the others
+        // are what it says of itself (readDetails).
         let ready = null;
         const goesAsImage = () => !!ready && !originalBox.checked && cleanable(ready.file) && (!isHeic(ready.file) || !!ready.jpeg);
         // Drawn the right way up and in its own wide color, at a quality where the
         // difference does not show. Drawing it leaves behind all but the picture.
-        const jpegOf = async (picture, name) => {
+        const PREVIEW_SIDE = 1024;
+        const jpegOf = async (picture, side = Infinity) => {
+            const scale = Math.min(1, side / Math.max(picture.width, picture.height));
             const canvas = document.createElement("canvas");
-            canvas.width = picture.width;
-            canvas.height = picture.height;
-            canvas.getContext("2d", { colorSpace: "display-p3" }).drawImage(picture, 0, 0);
+            canvas.width = Math.round(picture.width * scale);
+            canvas.height = Math.round(picture.height * scale);
+            const pen = canvas.getContext("2d", { colorSpace: "display-p3" });
+            pen.imageSmoothingQuality = "high";
+            pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
             const blob = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.92));
             // Too large a canvas gives nothing, or an empty picture.
-            return blob?.type === "image/jpeg" && blob.size > 1000 ? new File([blob], name, { type: "image/jpeg" }) : null;
+            return blob?.type === "image/jpeg" && blob.size > 1000 ? blob : null;
         };
         const prepare = async (file) => {
-            const out = { file, jpeg: null, picture: null, caption: "", location: "" };
+            const out = { file, jpeg: null, small: null, picture: null, caption: "", location: "" };
             if (!cleanable(file)) return out;
             try {
                 Object.assign(out, await readDetails(file));
@@ -3406,7 +3411,10 @@
             try {
                 const picture = await createImageBitmap(file);
                 out.picture = thumbCanvas(picture);
-                if (isHeic(file)) out.jpeg = await jpegOf(picture, "photo.jpeg");
+                if (isHeic(file)) {
+                    out.jpeg = await jpegOf(picture);
+                    out.small = await jpegOf(picture, PREVIEW_SIDE);
+                }
                 picture.close();
             } catch { /* not an image this browser reads */ }
             return out;
@@ -3515,8 +3523,7 @@
         const staysOriginal = (file) => originalBox.checked || !cleanable(file);
         // The extension it has by what it goes as, and under a random name.
         const typeEnd = (file) => staysOriginal(file) ? endIn(file.name)
-            : isHeic(file) ? (ready?.jpeg ? ".jpeg" : ".heic")
-                : TYPE_ENDS[file.type];
+            : isHeic(file) ? ".heic" : TYPE_ENDS[file.type];
         // Its own way of writing the same one stays: .JPG.
         const endOf = (file) => sameEnd(endIn(file.name), typeEnd(file)) ? endIn(file.name) : typeEnd(file);
         const ownName = (file) => file.name.slice(0, file.name.length - endIn(file.name).length) + endOf(file);
@@ -3793,12 +3800,14 @@
             submitBtn.focus();
         };
         // One request with the file and the settings. XMLHttpRequest, since fetch
-        // cannot say how much of it has been sent.
-        const sendFile = (file, fields, onSent) => new Promise((resolve, reject) => {
+        // cannot say how much of it has been sent. `view` is the picture its page
+        // shows for a photo few browsers draw.
+        const sendFile = (file, fields, view, onSent) => new Promise((resolve, reject) => {
             const body = new FormData();
             for (const [k, v] of Object.entries(fields)) body.append(k, v);
             // Its own name stays here unless it was chosen; the end says what it is.
             body.append("file", file, `file${endIn(file.name)}`);
+            if (view) body.append("view", view, "view.jpeg");
             const xhr = new XMLHttpRequest();
             sending = xhr;
             xhr.open("POST", `${API_BASE}/api/v0/files`);
@@ -3826,15 +3835,14 @@
             const original = originalBox.checked;
             const fields = { ttl_seconds: String(ttlSeconds()), secret: String(priv), original: String(original) };
             if (uses) fields.max_uses = String(uses);
-            const sent = (!original && ready?.jpeg) || file;
+            const view = original ? ready?.small : ready?.jpeg;
+            const whole = file.size + (view?.size ?? 0);
             const name = nameInput().value.trim();
             if (name) fields.name = name;
             else fields.random_name = "true";
             const caption = captionInput().value.trim();
             if (caption) fields.caption = caption;
             if (located && canLocate()) fields.location = ready.location;
-            // Its page then says it is not the original.
-            if (sent !== file) fields.converted = "true";
             const bar = document.createElement("progress");
             bar.max = 1;
             bar.value = 0;
@@ -3845,9 +3853,9 @@
             submitBtn.disabled = true;
             submitBtn.textContent = "Sending\u2026";
             try {
-                const data = await sendFile(sent, fields, (part) => {
+                const data = await sendFile(file, fields, view, (part) => {
                     bar.value = part;
-                    size.textContent = part < 1 ? `${Math.floor(part * 100)}% of ${humanSize(sent.size)}` : "Finishing\u2026";
+                    size.textContent = part < 1 ? `${Math.floor(part * 100)}% of ${humanSize(whole)}` : "Finishing\u2026";
                 });
                 if (!data) return; // taken back while it was being sent
                 const image = !!data.file.image;

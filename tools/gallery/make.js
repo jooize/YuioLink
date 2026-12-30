@@ -21,11 +21,21 @@ export async function link(body, { withdraw = false } = {}) {
     return `/${made.name}`;
 }
 
-/** Shares a file and returns its link's path. The sender is always trusted. */
-export async function file(name, content, fields = {}) {
+/** A JPEG of a picture, as the form makes one of a HEIC photo. */
+export const jpeg = (content) => async () => {
+    const picture = await createImageBitmap(new Blob([await content()]));
+    const canvas = Object.assign(document.createElement("canvas"), { width: picture.width, height: picture.height });
+    canvas.getContext("2d").drawImage(picture, 0, 0);
+    return new Promise((done) => { canvas.toBlob(done, "image/jpeg", 0.92); });
+};
+
+/** Shares a file, with `view` as the picture to show for it, and returns its
+ * link's path. The sender is always trusted. */
+export async function file(name, content, fields = {}, view = null) {
     const body = new FormData();
     for (const [k, v] of Object.entries(fields)) body.append(k, String(v));
     body.append("file", new File([await content()], name));
+    if (view) body.append("view", await view(), "view.jpeg");
     const back = visitor();
     visit("trusted");
     try {

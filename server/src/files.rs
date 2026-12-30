@@ -179,7 +179,8 @@ pub enum Fidelity {
     /// Without its hidden details, or with only the place written back. The
     /// picture itself is as it was.
     Cleaned,
-    /// Made anew in another format by the sender's browser, which says so.
+    /// Made anew in another format by the sender's browser, since what they had
+    /// could not be cleaned.
     Converted,
 }
 
@@ -218,6 +219,8 @@ pub enum FileError {
     /// The server's room for files is used up.
     Full,
     Empty,
+    /// What was sent to be shown for it is no image a browser draws.
+    NoView,
     /// The connection stalled or broke off.
     Interrupted,
     Internal(String),
@@ -269,6 +272,9 @@ pub struct Received {
     /// For an image kept as the file it was sent as: a copy of it cleaned, and
     /// that copy's size.
     pub copy: Option<(Image, u64)>,
+    /// For a photo few browsers draw: the type and size of the picture its
+    /// sender's browser made of it, for the page to show.
+    pub view: Option<(Image, u64)>,
     /// Why an image sent to be shown is a file instead.
     pub not_shown: Option<NotShown>,
     pub caption: Option<String>,
@@ -334,6 +340,9 @@ pub struct Receiving {
     room: u64,
     file: tokio::fs::File,
     part: OnDisk,
+    size: u64,
+    /// A picture to show for it, once one begins to arrive, and its size.
+    view: Option<(tokio::fs::File, OnDisk, u64)>,
     arriving: Arriving,
     sum: Sha256,
     _place: OwnedSemaphorePermit,
@@ -386,18 +395,15 @@ impl Store {
         if kept >= room {
             return Err(FileError::Full);
         }
-        let path = self.dir.join(format!("{}.part", new_id()));
-        let mut options = tokio::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        options.mode(0o600);
-        let file = options.open(&path).await?;
+        let (file, part) = self.part().await?;
         Ok(Receiving {
             store: self.clone(),
             kept,
             room,
             file,
-            part: OnDisk(Some(path)),
+            part,
+            size: 0,
+            view: None,
             arriving: Arriving {
                 all: Arc::clone(&self.arriving),
                 mine: 0,
@@ -407,16 +413,24 @@ impl Store {
         })
     }
 
-    /// The bytes of a file, or of its cleaned copy, as a response body, read from
-    /// disk as they are sent, and their number. `None` when the file is gone. One
-    /// deleted while it is being sent is still sent whole.
-    pub async fn stream(&self, id: &str, copy: bool) -> std::io::Result<Option<(Body, u64)>> {
-        let Some(mut path) = self.path_of(id) else {
+    /// A new file for bytes that are still arriving.
+    async fn part(&self) -> std::io::Result<(tokio::fs::File, OnDisk)> {
+        let path = self.dir.join(format!("{}.part", new_id()));
+        let mut options = tokio::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+        let file = options.open(&path).await?;
+        Ok((file, OnDisk(Some(path))))
+    }
+
+    /// The bytes of a file, or of what is kept beside it, as a response body, read
+    /// from disk as they are sent, and their number. `None` when the file is gone.
+    /// One deleted while it is being sent is still sent whole.
+    pub async fn stream(&self, id: &str, which: Which) -> std::io::Result<Option<(Body, u64)>> {
+        let Some(path) = self.path_of(id).map(|p| which.of(&p)) else {
             return Ok(None);
         };
-        if copy {
-            path.set_extension("copy");
-        }
         let file = match tokio::fs::File::open(path).await {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -426,18 +440,39 @@ impl Store {
         Ok(Some((Body::from_stream(ReaderStream::new(file)), size)))
     }
 
-    /// Deletes a file and its copy. Already gone is as good as deleted.
+    /// Deletes a file and what is beside it. Already gone is as good as deleted.
     fn delete(&self, id: &str) -> std::io::Result<()> {
         let Some(path) = self.path_of(id) else {
             return Ok(());
         };
-        for path in [path.with_extension("copy"), path] {
-            match std::fs::remove_file(path) {
+        for which in [Which::View, Which::Copy, Which::File] {
+            match std::fs::remove_file(which.of(&path)) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
                 _ => {}
             }
         }
         Ok(())
+    }
+}
+
+/// What is on disk for one file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Which {
+    File,
+    /// Its cleaned copy ([`Received::copy`]).
+    Copy,
+    /// The picture its page shows for it ([`Received::view`]).
+    View,
+}
+
+impl Which {
+    /// Where it is, when the file itself is at `path`.
+    fn of(self, path: &Path) -> PathBuf {
+        match self {
+            Which::File => path.to_owned(),
+            Which::Copy => path.with_extension("copy"),
+            Which::View => path.with_extension("view"),
+        }
     }
 }
 
@@ -456,16 +491,40 @@ impl Receiving {
             .map_err(|_| FileError::Interrupted)
     }
 
-    pub async fn write(&mut self, chunk: &[u8]) -> Result<(), FileError> {
-        let arriving = self.arriving.add(chunk.len() as u64);
-        if self.arriving.mine > self.store.max_file {
-            return Err(FileError::TooLarge(self.store.max_file));
-        }
-        if self.kept + arriving > self.room {
+    /// Counts bytes that arrived against the room there is.
+    fn count(&mut self, bytes: u64) -> Result<(), FileError> {
+        if self.kept + self.arriving.add(bytes) > self.room {
             return Err(FileError::Full);
         }
+        Ok(())
+    }
+
+    pub async fn write(&mut self, chunk: &[u8]) -> Result<(), FileError> {
+        self.size += chunk.len() as u64;
+        if self.size > self.store.max_file {
+            return Err(FileError::TooLarge(self.store.max_file));
+        }
+        self.count(chunk.len() as u64)?;
         self.sum.update(chunk);
         self.file.write_all(chunk).await?;
+        Ok(())
+    }
+
+    /// The same for the picture to show for it.
+    pub async fn write_view(&mut self, chunk: &[u8]) -> Result<(), FileError> {
+        self.count(chunk.len() as u64)?;
+        let (file, _, size) = match &mut self.view {
+            Some(view) => view,
+            none => {
+                let (file, part) = self.store.part().await?;
+                none.insert((file, part, 0))
+            }
+        };
+        *size += chunk.len() as u64;
+        if *size > IMAGE_MAX {
+            return Err(FileError::TooLarge(IMAGE_MAX));
+        }
+        file.write_all(chunk).await?;
         Ok(())
     }
 
@@ -475,23 +534,25 @@ impl Receiving {
         let Said {
             naming,
             original,
-            converted,
             caption,
             location,
         } = said;
         let sum = self.sum;
-        let size = self.arriving.mine;
+        let size = self.size;
         if size == 0 {
             return Err(FileError::Empty);
         }
         self.file.flush().await?;
+        if let Some((view, ..)) = &mut self.view {
+            view.flush().await?;
+        }
         // Its place is free while it waits to be cleaned.
         drop(self._place);
         let turn = take(&self.store.cleaning).await?;
         let id = new_id();
         let path = self.store.dir.join(&id);
         let sent_name = sent_name.to_owned();
-        let (part, arriving) = (self.part, self.arriving);
+        let (part, sent_view, arriving) = (self.part, self.view, self.arriving);
         // Reading, cleaning and writing a photo is work for a thread that may
         // block.
         tokio::task::spawn_blocking(move || {
@@ -507,6 +568,27 @@ impl Receiving {
                 }
                 None => None,
             };
+            // Cleaned like any image: a browser that draws a picture anew leaves its
+            // details behind, but that is only what the sender's page says.
+            let view = match sent_view {
+                Some((_, part, _)) => {
+                    let sent = Bytes::from(std::fs::read(part.0.as_deref().expect("as above"))?);
+                    let kind = Image::sniff(&sent).filter(|k| k.is_shown());
+                    let clean = kind.and_then(|k| Some((k, without_details(k, &sent)?)));
+                    Some(clean.ok_or(FileError::NoView)?)
+                }
+                None => None,
+            };
+            // Only for a photo that needs one.
+            if view.is_some() && sniffed.is_none_or(Image::is_shown) {
+                return Err(FileError::NoView);
+            }
+            // One that cannot be cleaned is not kept: the picture made of it is all
+            // there is to show without its details.
+            let (clean, view, converted) = match (clean, view) {
+                (None, Some((kind, view))) if !original => (Some((kind, true, view)), None, true),
+                (clean, view) => (clean, view, false),
+            };
             let mut received = Received {
                 name: String::new(),
                 cleaned: None,
@@ -515,6 +597,7 @@ impl Receiving {
                 pixels: None,
                 details: Details::Kept,
                 copy: None,
+                view: None,
                 not_shown: match (&clean, sniffed) {
                     (None, Some(_)) if !original && image.is_none() => Some(NotShown::TooLarge),
                     (None, Some(_)) if !original => Some(NotShown::Unreadable),
@@ -534,7 +617,7 @@ impl Receiving {
                 None | Some((_, false, _)) if original => {}
                 None => {}
                 Some((kind, _, clean)) if original => {
-                    let copy = path.with_extension("copy");
+                    let copy = Which::Copy.of(&path);
                     received.on_disk.push(OnDisk(Some(copy.clone())));
                     write_new(&copy, &clean)?;
                     received._arriving.add(clean.len() as u64);
@@ -556,20 +639,43 @@ impl Receiving {
                     }
                     received.cleaned = Some(kind);
                     received.size = clean.len() as u64;
-                    received.shown = Some(kind).filter(|k| k.is_shown());
+                    received.shown = view
+                        .as_ref()
+                        .map(|v| v.0)
+                        .or(Some(kind))
+                        .filter(|k| k.is_shown());
                     received.details = if changed {
                         Details::Removed
                     } else {
                         Details::None
                     };
+                    let (kind, drawn) = view.as_ref().map_or((kind, &clean), |(k, v)| (*k, v));
                     received.pixels = received.shown.and_then(|_| {
-                        let s = imagesize::size(from).ok()?;
-                        let turned = kind == Image::Jpeg && is_turned(&clean);
+                        let s = imagesize::blob_size(drawn).ok()?;
+                        let turned = kind == Image::Jpeg && is_turned(drawn);
                         let (w, h) = (u32::try_from(s.width).ok()?, u32::try_from(s.height).ok()?);
                         Some(if turned { (h, w) } else { (w, h) })
                     });
                 }
             }
+            if let Some((kind, view)) = view {
+                // It says where, too, when the photo does so by its sender's choice.
+                let located = location
+                    .filter(|_| !original)
+                    .and_then(|l| with_location(kind, &view, l));
+                let view = located.unwrap_or(view);
+                let beside = Which::View.of(&path);
+                received.on_disk.push(OnDisk(Some(beside.clone())));
+                write_new(&beside, &view)?;
+                received.view = Some((kind, view.len() as u64));
+            }
+            // A name that ends as the photo did says something else than what is kept.
+            let naming = match naming {
+                Naming::As(name) if converted && extension(&name) == extension(&sent_name) => {
+                    Naming::As(stem(&name).to_owned())
+                }
+                other => other,
+            };
             received.name = naming.name(&received.id, &sent_name, received.cleaned);
             if received.cleaned.is_none() {
                 received.holds = Holds::sniff(&head);
@@ -912,6 +1018,11 @@ fn with_location(kind: Image, clean: &Bytes, location: Location) -> Option<Bytes
     }
 }
 
+/// Whether [`with_location`] can write a place into this kind.
+pub fn takes_location(kind: Image) -> bool {
+    matches!(kind, Image::Jpeg | Image::Png | Image::WebP)
+}
+
 /// An Exif block that says which way up the picture is and nothing else.
 fn only_orientation(turn: u16) -> Bytes {
     let mut out = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01".to_vec();
@@ -940,8 +1051,6 @@ pub struct Said {
     pub naming: Naming,
     /// Keep an image as the file it was sent as.
     pub original: bool,
-    /// The sender's browser made it from another format, a HEIC photo.
-    pub converted: bool,
     pub caption: Option<String>,
     pub location: Option<Location>,
 }
@@ -1100,6 +1209,14 @@ impl Naming {
                 }
             }
         }
+    }
+}
+
+/// A name without its extension.
+pub fn stem(name: &str) -> &str {
+    match extension(name) {
+        Some(end) => &name[..name.len() - end.len() - 1],
+        None => name,
     }
 }
 

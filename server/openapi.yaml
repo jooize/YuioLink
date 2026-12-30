@@ -130,12 +130,13 @@ paths:
                   type: boolean
                   default: false
                   description: Give any file a random name. Not with `name`.
-                converted:
-                  type: boolean
-                  default: false
+                view:
+                  type: string
+                  format: binary
                   description: >-
-                    Say that the image was made from another format before it was
-                    sent, so that its page does not call it the original.
+                    For a HEIC photo, after `file`: a JPEG made of it for its page
+                    to show, up to 32 MB. It is cleaned, and offered beside the
+                    photo. If the photo cannot be cleaned, it is kept instead.
                 caption:
                   type: string
                   maxLength: 500
@@ -536,6 +537,9 @@ components:
         clean_path:
           type: string
           description: The same for the cleaned copy of an image kept as sent.
+        view_path:
+          type: string
+          description: The same for the picture its page shows for a HEIC photo.
         caption:
           type: string
         location:
@@ -547,7 +551,7 @@ components:
           enum: [original, cleaned, converted]
           description: >-
             Whether what is at `path` is byte for byte what was sent, has lost its
-            hidden details, or was made from another format before it was sent.
+            hidden details, or is the `view` of a photo that could not be cleaned.
         sha256:
           type: string
           description: The SHA-256 of what is at `path`, in hex.
