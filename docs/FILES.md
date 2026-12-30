@@ -86,9 +86,11 @@ the form's menu calls Original. A cleaned copy is then kept beside it, and its
 page offers both.
 
 The bytes are at `/NAME/ADDRESS`, where the address is twelve random characters
-made for the file, and in the page and the API's `file.path`. Nothing is kept
-about spent ones. At 57 bits, chance alone sees to it that none comes back. Other sites may show an image by it, unless
-the link is one-time. No chat app or cache is told it may keep the image, but
+made for the file, and in the page and the API's `file.path`. The characters are
+`djkprtwxy347`, picked so that none looks like another letter or digit. Nothing
+is kept about spent addresses: a later file under the same name gets the same
+one by chance once in nine trillion. Other sites may show an image by its
+address, unless the link is one-time. No chat app or cache is told it may keep the image, but
 nothing stops one.
 
 Deleting removes a file. It does not wipe the disk under it.
@@ -105,4 +107,4 @@ keeps its copy of a card for as long as it likes.
 | `YUIOLINK_FILES` | `yuiolink-files` beside the database | The directory, made for the server's user alone. |
 | `YUIOLINK_MAX_FILE_MB` | 250 | Largest file. It goes straight to disk. Images are cleaned in memory, one at a time, which takes up to about 130 MB. |
 | `YUIOLINK_FILES_PERCENT` | 50 | Room for all files, in percent of the disk's free space and what they already take. It shrinks as anything else fills the disk. |
-| `YUIOLINK_FILES_SPARE_MB` | 5000 | Free space that files never take. With less than this free, no file is accepted. |
+| `YUIOLINK_FILES_SPARE_MB` | 1000 | Free space that files never take. With less than this free, no file is accepted. |

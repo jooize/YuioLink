@@ -21,7 +21,7 @@ pub const DEFAULT_MAX_FILE_MB: u64 = 250;
 /// Default room for all files together, in percent of what the disk has for them.
 pub const DEFAULT_FILES_PERCENT: u8 = 50;
 /// Default free space files never take, in megabytes.
-pub const DEFAULT_FILES_SPARE_MB: u64 = 5000;
+pub const DEFAULT_FILES_SPARE_MB: u64 = 1000;
 /// Whose `X-Forwarded-For` is believed: a proxy on this machine.
 pub const DEFAULT_TRUSTED_PROXIES: &str = "127.0.0.0/8 ::1";
 

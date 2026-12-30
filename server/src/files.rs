@@ -584,18 +584,20 @@ fn file_of(name: &str) -> &str {
 /// it shows this file or nothing.
 ///
 /// Nothing is kept to make sure of that, since a list of spent addresses would
-/// outlive the links it is about. Chance does it: 27^12 is 57 bits, so a later
-/// file under the same name has the same address once in 150 million billion.
+/// outlive the links it is about. Chance does it: 12^12 is 43 bits, so a later
+/// file under the same name has the same address once in nine trillion.
 ///
-/// The characters are the ones Kubernetes ends its names with: no vowels, so no
-/// words, and none of 0, 1 and 3, which look like letters.
+/// The characters are picked so that none looks like another letter or digit,
+/// whichever font it is read in. Out went both of nearly every pair that can be
+/// mistaken: 1 l i, 0 o, 2 z, 5 s, 6 8 b, 9 g q, c e, u v, h n, and m, which rn
+/// looks like. f went for t's sake. No vowels are left, so no words either.
 pub fn address(id: &str) -> String {
-    const CHARS: &[u8; 27] = b"bcdfghjklmnpqrstvwxz2456789";
+    const CHARS: &[u8; 12] = b"djkprtwxy347";
     let mut n = u128::from_str_radix(id, 16).unwrap_or_default();
     (0..12)
         .map(|_| {
-            let c = CHARS[(n % 27) as usize];
-            n /= 27;
+            let c = CHARS[(n % 12) as usize];
+            n /= 12;
             char::from(c)
         })
         .collect()
@@ -1073,6 +1075,17 @@ pub mod tests {
         assert_eq!(without_details(Image::Gif, &clean).unwrap(), clean);
         for cut in 0..gif().len() - 18 {
             assert!(without_details(Image::Gif, &gif()[..cut].to_vec().into()).is_none());
+        }
+    }
+
+    #[test]
+    fn an_address_has_only_characters_nothing_else_looks_like() {
+        let some = address("00112233445566778899aabbccddeeff");
+        assert_eq!(some.len(), 12);
+        assert_ne!(some, address("00112233445566778899aabbccddeefe"));
+        for _ in 0..200 {
+            let made = address(&new_id());
+            assert!(!made.contains(|c: char| "0o1li2z5s6b89gqceuvmnhaf".contains(c)));
         }
     }
 
