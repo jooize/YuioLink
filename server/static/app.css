@@ -410,6 +410,22 @@ main p.block-text {
     text-wrap: pretty;
 }
 
+/* The same around several, or one that might be short: as wide as its longest
+   line, so a message that fits on one line still stands in the middle. */
+main div.block-text {
+    width: fit-content;
+    max-width: 34ch;
+    margin: 0 auto;
+    font-size: 15px;
+}
+
+main div.block-text > p {
+    max-width: none;
+    margin-inline: 0;
+    text-align: left;
+    text-wrap: pretty;
+}
+
 form {
     margin: 24px 0 0;
 }

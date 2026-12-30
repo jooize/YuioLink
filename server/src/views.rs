@@ -4433,9 +4433,11 @@ pub fn gone_page(expires_at: Option<&str>) -> Markup {
     let body = html! {
         (home_chip("/", "Go to YuioLink"))
         p.error-code { "410" }
-        p { "This link has been used or withdrawn." }
-        @if let Some(exp) = expires_at {
-            p.meta { "Its name stays reserved for " (humanize_expires_in(exp)) "." }
+        div.block-text {
+            p { "This link has been used or withdrawn." }
+            @if let Some(exp) = expires_at {
+                p.meta { "Its name stays reserved for " (humanize_expires_in(exp)) "." }
+            }
         }
         a.btn.btn-block href="/" { "Create a New Link" }
     };
@@ -4448,7 +4450,9 @@ pub fn not_found_page() -> Markup {
     let body = html! {
         (home_chip("/", "Go to YuioLink"))
         p.error-code { "404" }
-        p { "This link has expired or never existed — links on YuioLink are ephemeral." }
+        div.block-text {
+            p { "This link has expired or never existed — links on YuioLink are ephemeral." }
+        }
         a.btn.btn-block href="/" { "Create a New Link" }
     };
     document_short("YuioLink — Link Not Found", body, html! {})
@@ -5082,8 +5086,10 @@ pub fn error_page_list(code: u16, messages: &[&str]) -> Markup {
     let body = html! {
         (home_chip("/", "Go to YuioLink"))
         p.error-code { (code) }
-        @for message in messages {
-            p { (message) }
+        div.block-text {
+            @for message in messages {
+                p { (message) }
+            }
         }
         footer { a href="/" { "Back to YuioLink" } }
     };
