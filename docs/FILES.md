@@ -28,6 +28,12 @@ start with one it cannot read, rather than guess who is trusted.
   A proxy added in front of the first one, such as a CDN, hides every visitor
   behind its own address, so nobody matches until this is worked out again.
 
+To try it on your own machine, with no proxy in front:
+
+```sh
+YUIOLINK_UPLOAD_IPS=127.0.0.1 YUIOLINK_TRUSTED_PROXIES= yuiolink-server
+```
+
 ### An invite
 
 ```sh
