@@ -10,6 +10,12 @@
 	storage file_system "{$YUIOLINK_HTTPS_STATE}/caddy"
 	servers {
 		protocols h1 h2
+		# Safari may ask over plain HTTP here, which TLS alone answers with an
+		# error. Send it to the same address over HTTPS.
+		listener_wrappers {
+			http_redirect
+			tls
+		}
 	}
 }
 
