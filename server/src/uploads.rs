@@ -370,11 +370,11 @@ impl FileInfo {
         self.state_says = match (self.state, self.location.is_some()) {
             (Fidelity::Original, _) => "Exactly as it was sent.",
             (Fidelity::Cleaned, false) => {
-                "Not the original: hidden details are removed. The picture itself is the same."
+                "Not the original: hidden details are removed. The image itself is the same."
             }
             (Fidelity::Cleaned, true) => {
                 "Not the original: hidden details are removed, except where it was taken. \
-                 The picture itself is the same."
+                 The image itself is the same."
             }
             (Fidelity::Converted, _) => {
                 "Not the original: converted from another format in the browser it was sent \
@@ -878,9 +878,9 @@ mod tests {
                 "a.jpg",
                 photo.as_slice(),
                 "cleaned",
-                "hidden details are removed. The picture",
+                "hidden details are removed. The image",
             ),
-            (&[], "a.png", &plain, "original", "Download Original"),
+            (&[], "a.png", &plain, "original", "Exactly as it was sent."),
             (
                 &[("original", "true")],
                 "a.jpg",
@@ -991,7 +991,7 @@ mod tests {
         .await
         .text();
         assert!(page.contains("Me at home.jpg") && !page.contains("<img"));
-        assert!(page.contains("Download Original") && page.contains("Download Cleaned Copy"));
+        assert!(page.contains("Exactly as it was sent.") && page.contains("Download Cleaned Copy"));
 
         let of = |key: &str| get(j["file"][key].as_str().unwrap());
         let whole = from(&st, STRANGER, of("path")).await;

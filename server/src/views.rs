@@ -661,7 +661,7 @@ fn result_output(made: Option<&Made>) -> Markup {
                     // This link's own page, so the creator sees what a recipient will.
                     a.made-act #preview-result href=[made.map(|m| m.url)] target="_blank"
                         rel="noopener noreferrer" aria-label="Preview" title="Preview in a new tab" {
-                        (stroke("M1.8 9S4.4 4.2 9 4.2 16.2 9 16.2 9 13.6 13.8 9 13.8 1.8 9 1.8 9ZM11.1 9A2.1 2.1 0 1 1 6.9 9a2.1 2.1 0 0 1 4.2 0Z"))
+                        (stroke("M5 13 13 5M6.6 5H13v6.4"))
                     }
                     // Withdrawing needs the creation token, which only the JavaScript
                     // path holds — so this ships hidden and app.js reveals it.
@@ -1381,13 +1381,9 @@ fn file_row(f: &FileInfo) -> Markup {
             @if let Some(caption) = f.caption.as_deref() {
                 p.file-said dir="auto" { (caption) }
             }
-            p.file-state {
-                // Its sender is told what goes along; app.js says the same.
-                @if f.details == Some("kept") {
-                    "Shared exactly as it is, with anything hidden in it."
-                } @else {
-                    (f.state_says)
-                }
+            // An original needs no words: its sender knows what they sent.
+            @if f.state != Fidelity::Original {
+                p.file-state { (f.state_says) }
             }
         }
     }
@@ -1467,7 +1463,6 @@ pub fn file_page(v: &FileView) -> Markup {
         Kind::File
     };
     let src = v.file.path.as_deref().unwrap_or_default();
-    let original = v.file.state == Fidelity::Original;
     let body = html! {
         (link_heading(kind, v.name, v.base_host, home_chip("/", "Go to YuioLink")))
         @if image.is_some() {
@@ -1497,7 +1492,7 @@ pub fn file_page(v: &FileView) -> Markup {
             }
         }
         a.btn.btn-block href=(src) download=(v.file.name) {
-            @if original { "Download Original" } @else { "Download" }
+            "Download"
         }
         p.file-state { (v.file.state_says) }
         @if let Some(clean) = v.file.clean_path.as_deref() {

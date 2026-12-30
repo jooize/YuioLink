@@ -3228,7 +3228,7 @@
             rowEl.hidden = !file;
             if (file) {
                 const words = document.createElement("div");
-                for (const [cls, text] of [["file-name", file.name], ["file-about", file.about], ["file-said", file.caption], ["file-state", file.details === "kept" ? "Shared exactly as it is, with anything hidden in it." : file.state_says]]) {
+                for (const [cls, text] of [["file-name", file.name], ["file-about", file.about], ["file-said", file.caption], ["file-state", file.state !== "original" && file.state_says]]) {
                     if (!text) continue;
                     const line = document.createElement("p");
                     line.className = cls;
@@ -3420,7 +3420,7 @@
             if (cleanable(file) && !originalBox.checked) return `This browser can\u2019t turn a HEIC photo into a JPEG, so it will be a file to download, without its hidden details.${place && ` ${place}`}`;
             return cleanable(file)
                 ? "Shared as the original file, with hidden details, such as where it was taken."
-                : "Shared as a file, exactly as it is, with anything hidden in it.";
+                : ""; // a file goes as it is, which needs no saying
         };
         // A HEIC photo no browser here reads is a file either way: cleaned, or not.
         const onlyCleaned = () => isHeic(chosenFile()) && !ready?.jpeg;

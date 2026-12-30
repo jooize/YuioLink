@@ -134,7 +134,7 @@ impl Holds {
     pub fn words(self) -> &'static str {
         match self {
             Holds::Program => "a program",
-            Holds::Picture => "a picture",
+            Holds::Picture => "an image",
             Holds::Recording => "sound or video",
             Holds::Pdf => "a PDF",
             Holds::Document => "a document",
