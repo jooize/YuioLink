@@ -21,7 +21,9 @@
 //!   sender and the recipient are told so. An image is one when its sender asks
 //!   for the original.
 //! - A file's name is reduced to plain visible characters ([`clean_name`]), so
-//!   the page cannot be made to show one extension while the file has another.
+//!   the page cannot be made to show one extension while the file has another. Its
+//!   sender may give it another extension, and the page then says when the contents
+//!   are something else (`holds.rs`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1086,12 +1088,16 @@ impl Naming {
             Naming::Unsaid | Naming::Random => with_end(&address(id)),
             Naming::As(name) => {
                 let name = clean_name(name);
-                // Typed with its end, it is not said twice.
-                let said = extension(&name).filter(|said| {
-                    end.is_some_and(|end| said.eq_ignore_ascii_case(end))
-                        || (cleaned == Some(Image::Jpeg) && said.eq_ignore_ascii_case("jpg"))
+                // Its extension is the sender's to change, and stays when left out.
+                // The 2 of "v1.2" is no extension. app.js `endIn` reads it the same.
+                let said = extension(&name).is_some_and(|said| {
+                    end == Some(said) || !said.bytes().all(|b| b.is_ascii_digit())
                 });
-                with_end(said.map_or(&*name, |said| &name[..name.len() - said.len() - 1]))
+                if said {
+                    name
+                } else {
+                    with_end(name.trim_end_matches('.'))
+                }
             }
         }
     }
@@ -1485,7 +1491,7 @@ pub mod tests {
     }
 
     #[test]
-    fn a_name_can_be_chosen_but_not_its_end() {
+    fn a_name_is_the_senders_and_keeps_its_extension_when_left_out() {
         let id = "00112233445566778899aabbccddeeff";
         let random = address(id);
         let called = |naming: &Naming, sent, cleaned| naming.name(id, sent, cleaned);
@@ -1497,12 +1503,16 @@ pub mod tests {
             (Naming::Random, "a.pdf", None, format!("{random}.pdf")),
             (Naming::Random, "Makefile", None, random.clone()),
             (to("Trip"), "a.jpg", jpeg, "Trip.jpeg".to_owned()),
-            (to("Trip.JPG"), "a.jpg", jpeg, "Trip.jpeg".to_owned()),
+            (to("Trip."), "a.jpg", jpeg, "Trip.jpeg".to_owned()),
+            (to("Trip.JPG"), "a.jpg", jpeg, "Trip.JPG".to_owned()),
             (to("Trip.jpg"), "a.jpg", None, "Trip.jpg".to_owned()),
             (to("v1.2"), "a.pdf", None, "v1.2.pdf".to_owned()),
-            // It still says what it is.
-            (to("photo.png"), "a.exe", None, "photo.png.exe".to_owned()),
+            (to("part.001"), "a.001", None, "part.001".to_owned()),
+            // Another extension is theirs to give; hidden characters are not.
+            (to("page.txt"), "a.html", None, "page.txt".to_owned()),
+            (to("LICENSE.txt"), "LICENSE", None, "LICENSE.txt".to_owned()),
             (to("x\u{202E}gpj"), "a.exe", None, "xgpj.exe".to_owned()),
+            (to("x\u{202E}gpj.exe"), "a.exe", None, "xgpj.exe".to_owned()),
             (to("../up"), "a.txt", None, "up.txt".to_owned()),
             (to("Notes"), "README", None, "Notes".to_owned()),
             (to("\u{200B}"), "a.txt", None, "file.txt".to_owned()),

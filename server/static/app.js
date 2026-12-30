@@ -334,6 +334,22 @@
             ["path", { ...round, d: "M3 2.6c0-.8.6-1.4 1.4-1.4h3.7L11 4.1v7.3c0 .8-.6 1.4-1.4 1.4H4.4c-.8 0-1.4-.6-1.4-1.4Z", "stroke-width": "1.4" }],
             ["path", { ...round, d: "M7.9 1.4v2.8h2.9", "stroke-width": "1.4" }],
         ]);
+    // The extension in a file's name, with its dot, as files.rs `extension` reads it.
+    const endIn = (name) => /[^]\.([^. ]{1,15})$/.exec(name) ? name.slice(name.lastIndexOf(".")) : "";
+    // A sheet of paper with the extension on it: views.rs `file_sheet`.
+    const fileSheet = (name) => {
+        const end = endIn(name).slice(1);
+        const sheet = icon(64, "0 0 64 80", [
+            ["path", { class: "sheet", d: "M8 1.5h33L62.5 23v49a6.5 6.5 0 0 1-6.5 6.5H8A6.5 6.5 0 0 1 1.5 72V8A6.5 6.5 0 0 1 8 1.5Z" }],
+            ["path", { class: "fold", d: "M41 1.5V16.5A6.5 6.5 0 0 0 47.5 23H62.5Z" }],
+            ...([...end].length > 0 && [...end].length <= 5 ? [["text", { x: "32", y: "58", "text-anchor": "middle" }]] : []),
+        ]);
+        sheet.setAttribute("class", "file-sheet");
+        for (const size of ["width", "height"]) sheet.removeAttribute(size);
+        const text = sheet.querySelector("text");
+        if (text) text.textContent = end.toUpperCase();
+        return sheet;
+    };
     const imageIcon = (size = 14) =>
         icon(size, "0 0 14 14", [
             ["rect", { ...round, x: "1.4", y: "2.2", width: "11.2", height: "9.6", rx: "1.8", "stroke-width": "1.4" }],
@@ -3207,17 +3223,21 @@
             // A public link is normally one word; more means the short tiers are
             // crowded right now — say so, since the name is longer than expected.
             if (type === "public" && entry.words > 1) notes.push(`Short names are in high demand right now, so this link uses ${entry.words} words.`);
-            // What people will find there, in the server's words: views.rs `file_facts`.
-            const factsEl = document.getElementById("result-facts");
-            const facts = [...(file?.caption ? [["Caption", file.caption]] : []), ...(file?.facts ?? [])];
-            factsEl.replaceChildren(...facts.flatMap(([label, value]) => {
-                const [dt, dd] = [document.createElement("dt"), document.createElement("dd")];
-                dt.textContent = label;
-                dd.textContent = value;
-                if (label === "Caption") dd.dir = "auto";
-                return [dt, dd];
-            }));
-            factsEl.hidden = !facts.length;
+            // What people will find there, in the server's words: views.rs `file_row`.
+            const rowEl = document.getElementById("result-file");
+            rowEl.hidden = !file;
+            if (file) {
+                const words = document.createElement("div");
+                for (const [cls, text] of [["file-name", file.name], ["file-about", file.about], ["file-said", file.caption && `\u201c${file.caption}\u201d`], ["file-state", file.details === "kept" ? "Shared exactly as it is, with anything hidden in it." : file.state_says]]) {
+                    if (!text) continue;
+                    const line = document.createElement("p");
+                    line.className = cls;
+                    line.dir = "auto";
+                    line.textContent = text;
+                    words.append(line);
+                }
+                rowEl.replaceChildren(fileSheet(file.name), words);
+            }
             resultNoteEl.textContent = notes.join(" ");
             resultNoteEl.hidden = !notes.length;
             document.getElementById("result-say").textContent = form.querySelector(`.type-say .for-${type}`).textContent;
@@ -3514,46 +3534,129 @@
         };
 
         // What the file will be called. Its name is a field: what stands in it is
-        // what people get, and empty means a random name. The end, which says what
-        // the file is, stands after it and cannot be changed. An image starts with
-        // a random name, since its own can say when it was taken, and any other
-        // file with its own. `named` says the person has chosen; until then the
-        // name follows what the file goes as.
+        // what people get, and empty means a random name. An image starts with a
+        // random name, since its own can say when it was taken, and any other file
+        // with its own. `named` says the person has chosen; until then the name
+        // follows what the file goes as.
+        //
+        // The extension is part of it, as in a file browser: left out of what a
+        // click selects, back when it is left out, and changed only after a
+        // question (settleName). `newEnd` is the one that was agreed to.
         let named = false;
+        let newEnd = null;
         const TYPE_ENDS = { "image/png": ".png", "image/jpeg": ".jpeg", "image/gif": ".gif", "image/webp": ".webp", "image/avif": ".avif" };
-        // As files.rs `extension` reads it.
-        const ownEnd = (file) => /[^]\.([^. ]{1,15})$/.exec(file.name) ? file.name.slice(file.name.lastIndexOf(".")) : "";
-        const ownStem = (file) => file.name.slice(0, file.name.length - ownEnd(file).length);
+        const sameEnd = (a, b) => a.toLowerCase().replace(/^\.jpg$/, ".jpeg") === b.toLowerCase().replace(/^\.jpg$/, ".jpeg");
         const staysOriginal = (file) => originalBox.checked || !cleanable(file);
-        const endOf = (file) => staysOriginal(file) ? ownEnd(file)
+        // The extension it has by what it goes as, and under a random name.
+        const typeEnd = (file) => staysOriginal(file) ? endIn(file.name)
             : isHeic(file) ? (ready?.jpeg ? ".jpeg" : ".heic")
                 : TYPE_ENDS[file.type];
+        // Its own way of writing the same one stays: .JPG.
+        const endOf = (file) => sameEnd(endIn(file.name), typeEnd(file)) ? endIn(file.name) : typeEnd(file);
+        const ownName = (file) => file.name.slice(0, file.name.length - endIn(file.name).length) + endOf(file);
+        // The extension someone typed. The 2 of "v1.2" is none (files.rs `Naming`).
+        const typedEnd = (name) => {
+            const end = endIn(name);
+            return end === endOf(chosenFile()) || !/^\.\d+$/.test(end) ? end : "";
+        };
         const nameInput = () => attached.querySelector(".attached-name input");
         const setName = (name, chosen = true) => {
             const input = nameInput();
-            input.value = name;
+            // Setting it moves the caret, also to where it was.
+            if (input.value !== name) input.value = name;
             named = chosen;
             // Holds the field as wide as what is in it.
             input.previousElementSibling.textContent = name || input.placeholder;
+            // What it will end in, while that is not typed.
+            const end = name ? (newEnd ?? endOf(chosenFile())) : typeEnd(chosenFile());
+            attached.querySelector(".attached-end").textContent = name && typedEnd(name) ? "" : end.slice(name.endsWith(".") ? 1 : 0);
+        };
+        const selectStem = () => {
+            const input = nameInput();
+            input.setSelectionRange(0, input.value.length - typedEnd(input.value).length);
+        };
+        // Asks as a file browser does. Answers "use", "keep", or "" when waved off.
+        const askEnd = (from, to) => new Promise((answer) => {
+            const dialog = document.createElement("dialog");
+            dialog.className = "kbd-dialog ask-dialog";
+            const button = (cls, text, value) => {
+                const el = document.createElement("button");
+                el.className = `btn ${cls}`;
+                el.value = value;
+                el.textContent = text;
+                return el;
+            };
+            const mark = cautionIcon();
+            mark.setAttribute("width", "44");
+            mark.setAttribute("height", "44");
+            const head = document.createElement("h2");
+            head.id = "ask-head";
+            head.textContent = from
+                ? `Are you sure you want to change the extension from \u201c${from}\u201d to \u201c${to}\u201d?`
+                : `Are you sure you want to add the extension \u201c${to}\u201d?`;
+            const say = document.createElement("p");
+            say.id = "ask-say";
+            say.textContent = "If you make this change, the file might open in a different app.";
+            const form = document.createElement("form");
+            form.method = "dialog";
+            const keep = button("", from ? `Keep ${from}` : "Don\u2019t Add", "keep");
+            keep.autofocus = true;
+            form.append(button("btn-quiet", from ? `Use ${to}` : "Add", "use"), keep);
+            dialog.setAttribute("aria-labelledby", head.id);
+            dialog.setAttribute("aria-describedby", say.id);
+            dialog.append(mark, head, say, form);
+            dialog.addEventListener("close", () => {
+                dialog.remove();
+                answer(dialog.returnValue);
+            });
+            document.body.append(dialog);
+            dialog.showModal();
+        });
+        // Done with the name: its extension is put back if it was left out, and
+        // asked about if it is another. False when the question was waved off.
+        let asking = false;
+        const settleName = async () => {
+            const input = nameInput();
+            const file = chosenFile();
+            if (asking || !input || !file) return false;
+            const name = input.value.trim();
+            const was = newEnd ?? endOf(file);
+            if (name === "") { setName("", named); return true; }
+            const end = typedEnd(name);
+            if (end === "") { setName(name.replace(/\.+$/, "") + was); return true; }
+            if (sameEnd(end, was)) { setName(name, named); return true; }
+            asking = true;
+            const answer = await askEnd(was, end);
+            asking = false;
+            if (chosenFile() !== file) return false;
+            if (answer === "use") newEnd = end;
+            else setName(name.slice(0, -end.length) + was);
+            paintChosen();
+            return answer !== "";
         };
         const nameItems = () => {
             const file = chosenFile();
             const now = nameInput().value.trim();
-            const own = ownStem(file);
+            const own = ownName(file);
             const pick = (name) => () => {
+                newEnd = null;
                 setName(name);
                 closeMenu(true);
+                paintChosen();
             };
             return [
                 settingItem("t-file t-name", randomIcon(), "Random", "", now === "", pick("")),
-                settingItem("t-file t-name", fileIcon(16), "Its Own", own + endOf(file), now === own, pick(own)),
+                settingItem("t-file t-name", fileIcon(16), "Its Own", own, now === own, pick(own)),
                 settingItem("t-file t-name", pencilIcon(), "Specify\u2026", "", now !== "" && now !== own, () => {
                     closeMenu();
                     nameInput().focus();
-                    nameInput().select();
+                    selectStem();
                 }),
             ];
         };
+        // Whether the pointer last went down on a button.
+        let toButton = false;
+        document.addEventListener("pointerdown", (event) => { toButton = !!event.target.closest?.("button, a"); }, true);
         const nameField = (file) => {
             const input = document.createElement("input");
             input.type = "text";
@@ -3564,35 +3667,50 @@
             input.setAttribute("aria-label", "File name");
             let before = "";
             let emptied = false; // by hand, since it got the focus
-            input.addEventListener("focus", () => { before = input.value; emptied = false; });
+            let entering = false; // the click under way is what gave it the focus
+            input.addEventListener("focus", () => {
+                if (asking) return;
+                before = input.value;
+                emptied = false;
+                // Tab selects all of it, after this.
+                if (!entering && input.value) setTimeout(selectStem);
+            });
             input.addEventListener("input", () => {
                 setName(input.value);
                 emptied = input.value === "";
             });
-            // Pointed at, a random name gives way to the file's own, selected, to
-            // keep or type over. Not when Tab passes by: nobody would have asked.
+            // Pointed at, a random name gives way to the file's own, to keep or type
+            // over. Not when Tab passes by: nobody would have asked. The first click
+            // selects all but the extension, unless it dragged out a selection.
             input.addEventListener("click", () => {
-                if (input.value !== "" || emptied) return;
-                setName(ownStem(file));
-                input.select();
+                const first = entering;
+                entering = false;
+                if (input.value === "" && !emptied) setName(ownName(file));
+                else if (!first || input.selectionStart !== input.selectionEnd) return;
+                selectStem();
             });
-            input.addEventListener("blur", () => {
-                if (input.value !== input.value.trim()) setName(input.value.trim());
-            });
-            input.addEventListener("keydown", (event) => {
+            input.addEventListener("blur", () => setTimeout(() => {
+                // Still in it: another window came to the front.
+                if (asking || !input.isConnected || document.activeElement === input) return;
+                // On the way to a button, the press comes first. Create Link asks.
+                if (toButton || document.activeElement?.closest("button, a")) return;
+                settleName();
+            }));
+            input.addEventListener("keydown", async (event) => {
                 if (event.isComposing) return;
                 if (event.key === "Enter") {
                     // Done with the name. Creating the link is the next Enter.
                     event.preventDefault();
-                    submitBtn.focus();
+                    if (await settleName()) submitBtn.focus();
                 } else if (event.key === "Escape") {
                     event.preventDefault();
                     setName(before);
-                    input.select();
+                    selectStem();
                 }
             });
             const field = document.createElement("label");
             field.className = "attached-name";
+            field.addEventListener("pointerdown", () => { entering = document.activeElement !== input; });
             const room = span("attached-room", "");
             room.setAttribute("aria-hidden", "true");
             const typed = span("attached-typed", "");
@@ -3637,10 +3755,16 @@
             line.replaceChildren(is);
             if (canLocate()) line.append(placeButton());
             if (ready?.caption && !captioned) setCaption(ready.caption);
-            attached.querySelector(".attached-end").textContent = endOf(file);
-            if (!named) setName(staysOriginal(file) ? ownStem(file) : "", false);
-            attached.querySelector(".attached-thumb").replaceChildren(
-                ready?.picture && !originalBox.checked ? ready.picture : cleanable(file) && !originalBox.checked ? imageIcon(22) : fileIcon(22));
+            // An extension nobody changed follows what the file goes as.
+            const input = nameInput();
+            const typed = endIn(input.value);
+            if (!named) setName(staysOriginal(file) ? ownName(file) : "", false);
+            else if (input.value && input !== document.activeElement && newEnd === null && [endIn(file.name), TYPE_ENDS[file.type], ".jpeg", ".heic"].includes(typed) && !sameEnd(typed, endOf(file))) setName(input.value.slice(0, -typed.length) + endOf(file));
+            else setName(input.value);
+            const image = !staysOriginal(file);
+            const thumb = attached.querySelector(".attached-thumb");
+            thumb.classList.toggle("as-sheet", !image);
+            thumb.replaceChildren(image ? ready?.picture ?? imageIcon(22) : fileSheet(input.value || `x${typeEnd(file)}`));
             updateSubmitLabel();
         };
         const showChosen = () => {
@@ -3658,6 +3782,7 @@
             words.className = "attached-words";
             words.append(nameField(file), span("attached-line", ""), captionField());
             named = located = captioned = false;
+            newEnd = null;
             const away = document.createElement("button");
             away.type = "button";
             away.className = "attached-remove";
@@ -3707,7 +3832,7 @@
             const body = new FormData();
             for (const [k, v] of Object.entries(fields)) body.append(k, v);
             // Its own name stays here unless it was chosen; the end says what it is.
-            body.append("file", file, `file${ownEnd(file)}`);
+            body.append("file", file, `file${endIn(file.name)}`);
             const xhr = new XMLHttpRequest();
             sending = xhr;
             xhr.open("POST", `${API_BASE}/api/v0/files`);
@@ -3729,6 +3854,8 @@
             const uses = maxUses();
             const priv = isSecret();
             await preparing;
+            if (sending || chosenFile() !== file) return;
+            if (!await settleName()) { if (!asking) nameInput()?.focus(); return; }
             if (sending || chosenFile() !== file) return;
             const original = originalBox.checked;
             const fields = { ttl_seconds: String(ttlSeconds()), secret: String(priv), original: String(original) };
@@ -3759,13 +3886,10 @@
                 if (!data) return; // taken back while it was being sent
                 const image = !!data.file.image;
                 const thumb = image && ready?.picture ? packThumb(ready.picture) : undefined;
-                // The same words as views.rs `details_note`, `not_shown_note` and
-                // `warned_note`.
+                // The same words as views.rs `not_shown_note` and `warned_note`.
                 const note = data.file.not_shown
                     ? `${data.file.not_shown === "too_large" ? `This image is over ${fileInput.dataset.imageLimit}, too large to clean here` : "This image could not be cleaned"}, so it was shared as the original file, with hidden details, such as where it was taken.`
-                    : data.file.details === "kept"
-                        ? "Shared as the original file, with anything hidden in it."
-                        : "";
+                    : "";
                 const warned = { program: "Whoever opens the link is told that it appears to be a program.", misnamed: "Its name does not match what is in it, and whoever opens the link is told so." }[data.file.warning];
                 const entry = { url: data.url, name: data.name, kind: "file", uses, secret: priv, snippet: name ? data.file.name : file.name, size: data.file.size, image: image || undefined, thumb, expires: data.expires_at, token: data.creator_token, terms: data.terms, created: Date.now() };
                 addHistory(entry);

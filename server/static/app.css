@@ -1076,6 +1076,8 @@ html.js .attach input:focus-visible + label {
 }
 
 .attached-thumb canvas { width: 100%; height: 100%; }
+.attached-thumb.as-sheet { overflow: visible; border-radius: 0; background: none; }
+.attached-thumb .file-sheet { width: 42px; height: 52px; }
 
 .attached-words {
     display: grid;
@@ -1105,10 +1107,13 @@ html.js .attach input:focus-visible + label {
 
 .attached-name:hover { background: var(--soft); }
 
+/* White while it is edited, so that what is selected shows, and what is not. */
 .attached-name:focus-within {
-    background: var(--soft);
+    background: var(--composer);
     box-shadow: 0 0 0 2px var(--accent);
 }
+
+.attached-name input::selection { background: color-mix(in srgb, var(--accent) 32%, transparent); }
 
 /* As wide as what is typed: the text is in the grid once more, unseen, and the
    field fills the room it takes. */
@@ -1863,7 +1868,7 @@ html:not(.js) :is(#show-qr, #preview-result) { display: none; }
 html:not(.js) #new-link { display: inline-flex; }
 
 /* A deleted link has nothing left to show, scan or explain. */
-.result.withdrawn :is(#show-qr, #preview-result, .result-code, .result-note, .file-facts, .type-say) { display: none; }
+.result.withdrawn :is(#show-qr, #preview-result, .result-code, .result-note, .file-row, .type-say) { display: none; }
 
 .result-code img {
     display: block;
@@ -5314,16 +5319,80 @@ html.js .history-cast.pv-cast {
     border-radius: 14px;
 }
 
-/* A file has no picture, so its page has a sheet. */
-.file-mark {
+/* A file as a desktop draws it: a sheet of paper, its extension on it, and its
+   name underneath. An image has its picture in the sheet's place. */
+.file-sheet {
+    display: block;
+    width: 64px;
+    height: 80px;
+    overflow: visible;
+}
+
+.file-sheet .sheet {
+    fill: #fff;
+    stroke: oklch(0.62 0.06 275 / 0.55);
+    filter: drop-shadow(0 1.5px 2px rgba(20, 24, 40, 0.16));
+}
+
+.file-sheet .fold {
+    fill: oklch(0.93 0.025 275);
+    stroke: oklch(0.62 0.06 275 / 0.55);
+    stroke-linejoin: round;
+}
+
+.file-sheet text {
+    font: 700 15px var(--font);
+    letter-spacing: 0.02em;
+    fill: #0c6a70; /* --file-kind on white: paper is white in the dark too */
+}
+
+.file-icon {
     display: grid;
-    place-items: center;
-    width: 84px;
-    height: 84px;
-    margin: 22px auto 0;
-    border-radius: 21px;
-    color: var(--file-kind);
-    background: color-mix(in srgb, var(--file-kind) 12%, transparent);
+    justify-content: center;
+    margin: 24px 0 0;
+}
+
+main p.file-name {
+    max-width: none;
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+main p:is(.file-about, .file-state, .file-said) {
+    max-width: none;
+    margin: 2px 0 0;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--text-secondary);
+}
+
+.sheet-body > p.file-name { margin-top: 9px; font-size: 16px; text-align: center; text-wrap: balance; }
+.sheet-body > p:is(.file-about, .file-state) { text-align: center; text-wrap: balance; }
+.sheet-body > p.file-state { margin-top: 8px; }
+
+/* The same in the sender's view of a made link, as a row of a list of files. */
+.file-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin: 16px 16px 0;
+    text-align: left;
+}
+
+.file-row[hidden] { display: none; }
+.file-row > div { min-width: 0; }
+main .file-row p { text-align: left; }
+.file-row .file-sheet { flex: none; width: 32px; height: 40px; }
+
+main .file-row p.file-said {
+    font-size: 13.5px;
+    color: var(--text);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
 }
 
 .file-clean {
@@ -5332,14 +5401,6 @@ html.js .history-cast.pv-cast {
     font-size: 13.5px;
     font-weight: 600;
     text-align: center;
-}
-
-main p.file-less {
-    max-width: none;
-    margin: 2px 0 0;
-    font-size: 12.5px;
-    text-align: center;
-    color: var(--text-secondary);
 }
 
 /* The sender's words, as they broke them, under a label of their own. */
@@ -5365,70 +5426,30 @@ main .file-caption p {
     overflow-wrap: anywhere;
 }
 
-/* What there is to know of a file: a label and a value a row. */
-.file-facts {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    margin: 20px 0;
-    padding: 4px 16px;
-    border-radius: 16px;
-    font-size: 13.5px;
-    line-height: 1.4;
-    text-align: left;
-    background: color-mix(in srgb, var(--file-kind) 7%, transparent);
-}
-
-.file-facts[hidden] { display: none; }
-
-.file-facts > * {
-    margin: 0;
-    padding: 7px 0;
-    border-top: 0.5px solid var(--separator);
-}
-
-.file-facts > :is(dt:first-of-type, dd:first-of-type) { border-top: 0; }
-.file-facts dt { padding-right: 16px; color: var(--text-secondary); }
-
-.file-facts dd {
-    color: var(--text);
-    white-space: pre-line;
-    overflow-wrap: anywhere;
-}
-
-#result-facts { margin: 14px 0 0; }
-
+/* There for whoever looks for it: dim until pointed at. On one line where that
+   fits, else on two of the same length (views.rs `checksum`). */
 .file-sum {
-    margin-top: 14px;
-    font-size: 12.5px;
-    text-align: center;
-    color: var(--text-secondary);
+    container-type: inline-size;
+    margin-top: 18px;
+    font-size: 11px;
+    line-height: 1.5;
+    text-align: left;
+    color: var(--text-tertiary);
+    transition: color 0.15s ease;
 }
 
-.file-sum summary {
-    width: fit-content;
-    margin: 0 auto;
-    padding: 4px 8px;
-    border-radius: 8px;
-    font-weight: 600;
-    cursor: pointer;
-}
-
-.file-sum summary:focus-visible { outline: 2px solid var(--accent); }
-
-main .file-sum p {
-    max-width: 44ch;
-    margin: 6px auto 0;
-    font-size: inherit;
-    color: inherit;
-}
+.file-sum:hover { color: var(--text); }
+.file-sum span { display: block; }
 
 .file-sum code {
     display: block;
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--text);
-    overflow-wrap: anywhere;
+    font-size: min(11.5px, calc(100cqi / 20.5));
+    white-space: nowrap;
     user-select: all;
+}
+
+@container (min-width: 390px) {
+    .file-sum code { font-size: min(11.5px, calc(100cqi / 41)); }
 }
 
 .page-title {
@@ -5913,6 +5934,31 @@ pre.license-text {
     font-weight: 600;
     letter-spacing: -0.01em;
     text-align: center;
+}
+
+/* A question that waits for its answer, as macOS lays one out. */
+.ask-dialog {
+    width: min(92vw, 330px);
+    padding: 20px;
+    text-align: left;
+}
+
+.ask-dialog > svg { display: block; color: var(--warn); }
+.ask-dialog h2 { margin: 12px 0 8px; font-size: 15px; line-height: 1.35; text-align: left; overflow-wrap: anywhere; }
+.ask-dialog p { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--text); }
+
+.ask-dialog form {
+    display: flex;
+    gap: 9px;
+    margin-top: 18px;
+}
+
+.ask-dialog .btn {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 14px;
 }
 
 /* Keys left, what they do right — one row per shortcut. */

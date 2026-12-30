@@ -164,6 +164,10 @@ fn is_text(head: &[u8]) -> bool {
 pub fn warning(name: &str, holds: Option<Holds>) -> Option<Warning> {
     let said = crate::files::extension(name).and_then(|end| Holds::said(&end.to_ascii_lowercase()));
     match (said, holds) {
+        // These hold nothing to run, whatever they are called.
+        (Some(Holds::Program), Some(Holds::Picture | Holds::Recording | Holds::Pdf)) => {
+            Some(Warning::Misnamed)
+        }
         (Some(Holds::Program), _) => Some(Warning::Program),
         (None, Some(Holds::Program)) => Some(Warning::Program),
         (Some(said), Some(holds)) if said != holds && holds != Holds::Text => {
@@ -230,6 +234,7 @@ mod tests {
             ("invoice.pdf", Some(Holds::Program), Some(Misnamed)),
             ("photo.jpg", Some(Holds::Pdf), Some(Misnamed)),
             ("invoice.pdf", Some(Holds::WebPage), Some(Misnamed)),
+            ("photo.app", Some(Holds::Picture), Some(Misnamed)),
             // Nothing to say.
             ("invoice.pdf", Some(Holds::Pdf), None),
             ("invoice.pdf", None, None),

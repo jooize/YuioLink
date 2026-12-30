@@ -14,7 +14,7 @@ use crate::files::{self, Fidelity, Image};
 use crate::holds::Warning;
 use crate::joining;
 use crate::phone;
-use crate::uploads::{FileInfo, TAKEN_AT};
+use crate::uploads::FileInfo;
 use crate::urlview::{self, Hazard, IdnWarning, Piece, Role, Tier, UriView};
 use crate::variation;
 
@@ -678,8 +678,8 @@ fn result_output(made: Option<&Made>) -> Markup {
                 }
             }
             // What people will find there, for a file.
-            dl.file-facts #result-facts hidden[file.is_none()] {
-                @if let Some(f) = file { (file_facts(f, true)) }
+            div.file-row #result-file hidden[file.is_none()] {
+                @if let Some(f) = file { (file_row(f)) }
             }
             // What became of it that the sender should know; app.js fills it too.
             p.result-note #result-note hidden[made.is_none_or(|m| m.note.is_none())] {
@@ -1055,10 +1055,7 @@ pub fn result_page(link: &CreatedLink, redo: Option<&ResultRedo>) -> Markup {
     let crowded = (max_uses.is_none() && !secret && words > 1).then(|| {
         format!("Short names are in high demand right now, so this link uses {words} words.")
     });
-    let details = file.and_then(|f| match f.not_shown {
-        Some(why) => Some(not_shown_note(why)),
-        None => f.details.and_then(details_note).map(str::to_owned),
-    });
+    let details = file.and_then(|f| f.not_shown).map(not_shown_note);
     let warned = file
         .and_then(|f| f.warning)
         .map(|w| warned_note(w).to_owned());
@@ -1358,32 +1355,52 @@ pub fn file_kind(image: bool) -> &'static str {
     if image { "Image" } else { "File" }
 }
 
-/// What the sender is told when hidden details went along
-/// (`FileInfo::details`); app.js says the same.
-fn details_note(details: &str) -> Option<&'static str> {
-    (details == "kept").then_some("Shared as the original file, with anything hidden in it.")
+/// A sheet of paper with the file's extension on it, as a desktop draws a file:
+/// app.js `fileSheet`. A long one would not fit, and the name has it anyway.
+fn file_sheet(name: &str) -> Markup {
+    let end = files::extension(name).filter(|e| e.chars().count() <= 5);
+    html! {
+        svg.file-sheet viewBox="0 0 64 80" aria-hidden="true" {
+            path.sheet d="M8 1.5h33L62.5 23v49a6.5 6.5 0 0 1-6.5 6.5H8A6.5 6.5 0 0 1 1.5 72V8A6.5 6.5 0 0 1 8 1.5Z" {}
+            path.fold d="M41 1.5V16.5A6.5 6.5 0 0 0 47.5 23H62.5Z" {}
+            @if let Some(end) = end {
+                text x="32" y="58" text-anchor="middle" { (end.to_uppercase()) }
+            }
+        }
+    }
 }
 
-/// What there is to know of a file, a label and a value a row; app.js draws the
-/// same from the API's `file.facts`. The caption leads in the sender's own view;
-/// the file's page has it above, in full size.
-fn file_facts(f: &FileInfo, caption: bool) -> Markup {
+/// The made link's file in the sender's own view: a file as a list of files shows
+/// it, then its caption and whether it is the original. app.js draws the same.
+fn file_row(f: &FileInfo) -> Markup {
     html! {
-        @if let Some(caption) = f.caption.as_deref().filter(|_| caption) {
-            dt { "Caption" }
-            dd dir="auto" { (caption) }
-        }
-        @for (label, value) in &f.facts {
-            dt { (label) }
-            @match f.location.as_deref().and_then(files::Location::parse) {
-                Some(at) if *label == TAKEN_AT => {
-                    dd {
-                        a href=(at.map_url()) target="_blank" rel="noopener noreferrer"
-                            title="Open the map at openstreetmap.org" { (value) }
-                    }
-                }
-                _ => { dd { (value) } }
+        (file_sheet(&f.name))
+        div {
+            p.file-name dir="auto" { (f.name) }
+            p.file-about { (f.about) }
+            @if let Some(caption) = f.caption.as_deref() {
+                p.file-said dir="auto" { "\u{201c}" (caption) "\u{201d}" }
             }
+            p.file-state {
+                // Its sender is told what goes along; app.js says the same.
+                @if f.details == Some("kept") {
+                    "Shared exactly as it is, with anything hidden in it."
+                } @else {
+                    (f.state_says)
+                }
+            }
+        }
+    }
+}
+
+/// A checksum in two halves, so that where one line cannot hold it, it breaks in
+/// the middle.
+fn checksum(sum: &str) -> Markup {
+    let (a, b) = sum.split_at_checked(32).unwrap_or((sum, ""));
+    html! {
+        div.file-sum title="A download with the same SHA-256 checksum arrived whole and unchanged." {
+            span { "SHA-256" }
+            code { (a) wbr; (b) }
         }
     }
 }
@@ -1460,7 +1477,17 @@ pub fn file_page(v: &FileView) -> Markup {
                 img src=(src) alt="The shared image" width=[v.file.width] height=[v.file.height];
             }
         } @else {
-            span.file-mark { (file_icon(44)) }
+            div.file-icon { (file_sheet(&v.file.name)) }
+        }
+        // Under its picture, as a desktop has it.
+        p.file-name dir="auto" { (v.file.name) }
+        p.file-about { (v.file.about) }
+        @if let Some(at) = v.file.location.as_deref().and_then(files::Location::parse) {
+            p.file-about {
+                "Taken at "
+                a href=(at.map_url()) target="_blank" rel="noopener noreferrer"
+                    title="Open the map at openstreetmap.org" { (at.words()) }
+            }
         }
         @if let Some(caption) = v.file.caption.as_deref() {
             // Said to be one, or it could pass for the file's name.
@@ -1469,13 +1496,13 @@ pub fn file_page(v: &FileView) -> Markup {
                 p dir="auto" { (caption) }
             }
         }
-        dl.file-facts { (file_facts(v.file, false)) }
         a.btn.btn-block href=(src) download=(v.file.name) {
             @if original { "Download Original" } @else { "Download" }
         }
+        p.file-state { (v.file.state_says) }
         @if let Some(clean) = v.file.clean_path.as_deref() {
             a.file-clean href=(clean) download { "Download Cleaned Copy" }
-            p.file-less { "Not the original: its name and hidden details are removed." }
+            p.file-state { "Not the original: its name and hidden details are removed." }
         }
         @if let Some(gone_at) = v.gone_at {
             p.pv-revealed {
@@ -1485,17 +1512,12 @@ pub fn file_page(v: &FileView) -> Markup {
         } @else {
             p.pv-meta { "Expires in " (humanize_expires_in(v.expires_at)) }
         }
-        details.file-sum {
-            summary { "Checksum" }
-            p { "SHA-256" }
-            code { (v.file.sha256) }
-            p {
-                "A download with the same checksum arrived whole and unchanged. "
-                @if original { "The sender\u{2019}s own file has the same one." }
-                @else { "The sender\u{2019}s own file has another, since this is not the original." }
+        (checksum(&v.file.sha256))
+        @if image.is_some() {
+            @if let Some(warning) = file_warning(v.file) {
+                span.pv-caution.single { strong { (warning) } }
             }
-        }
-        @if image.is_none() {
+        } @else {
             span.pv-caution.single {
                 @if let Some(warning) = file_warning(v.file) { strong { (warning) } }
                 "YuioLink does not check files for harm. Open it only if you trust who sent it."
@@ -4526,11 +4548,13 @@ pub fn help_page(base_url: &str) -> Markup {
             "carries one, it stands in the form for you to change or remove. A file\u{2019}s page "
             "says when it appears to be a program, or something else than its name says. "
             "That is not a check for harm. It also says whether you get the original, exactly as "
-            "the sender had it, and has a checksum to compare a download with."
+            "it was sent, and has a checksum to compare a download with."
         }
         p.help-p {
             "A HEIC photo becomes a JPEG where your browser can turn it into one, as Safari can. "
-            "Elsewhere it is a file to download, still without its hidden details. A one-time "
+            "Elsewhere it is a file to download, still without its hidden details. An iPhone "
+            "might do the same by itself when you pick a photo, before this site gets it, and "
+            "then the site cannot tell. A one-time "
             "file can be opened for ten minutes by the browser that revealed it, and is then "
             "deleted. A download that has started finishes."
         }

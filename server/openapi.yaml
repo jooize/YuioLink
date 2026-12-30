@@ -123,9 +123,9 @@ paths:
                 name:
                   type: string
                   description: >-
-                    What to call the file. Its extension stays what the file is,
-                    and is added when left out. Unless given, a cleaned image
-                    gets a random name and anything else keeps its own.
+                    What to call the file. Without an extension it gets the one
+                    the file has. Unless given, a cleaned image gets a random
+                    name and anything else keeps its own.
                 random_name:
                   type: boolean
                   default: false
@@ -551,17 +551,13 @@ components:
         sha256:
           type: string
           description: The SHA-256 of what is at `path`, in hex.
-        facts:
-          type: array
-          description: >-
-            What its page tells a person of it: a label and a value each, in
-            English, to show and not to parse.
-          items:
-            type: array
-            items:
-              type: string
-            minItems: 2
-            maxItems: 2
+        about:
+          type: string
+          example: "JPEG image \u00B7 2.1 MB \u00B7 3024 \u00D7 4032"
+          description: What it is, in English, to show and not to parse.
+        state_says:
+          type: string
+          description: "`state` in a sentence, to show and not to parse."
         warning:
           type: string
           enum: [program, misnamed]

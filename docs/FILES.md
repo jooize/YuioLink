@@ -70,7 +70,7 @@ give the pass up.
 | Another site's page sharing through a visitor on a trusted network | Refused by `Sec-Fetch-Site`, or by `Origin` where a browser does not send that. | Nothing known in a browser. A program on that network is trusted. |
 | An uploaded page or script running as this site | Only PNG, JPEG, GIF, WebP and AVIF, told by their bytes, are served as what they are. All else is `application/octet-stream` with `nosniff`, as an attachment. SVG counts as a file. | A flaw in a browser's image decoder. |
 | A harmful download | Nothing. The page says that files are not checked. | The recipient has to trust the sender. |
-| A name that shows one extension and has another | Hidden and control characters are taken out on arrival, and the shown name is the saved one. A sender can choose the name but not its extension. | Letters that look like others. |
+| A name that shows one extension and has another | Hidden and control characters are taken out on arrival, and the shown name is the saved one. A sender can change the extension, after a question in the form, and the page says when the contents are something else (next row). | Letters that look like others. |
 | A name that says something else than the file holds | The first bytes are compared with the extension, and the page says when they disagree, or when it appears to be a program (`server/src/holds.rs`). | Only common types are known, and only by how they begin. It is silent when unsure. This is no check for harm. |
 | An image telling where it was taken, or by whom | Its name goes unless the sender picks it. JPEG, PNG, WebP, GIF, HEIC and AVIF keep a list of what stays (picture, color, which way up), and all else goes, with anything appended after the picture. An image this cannot be done to becomes a file. | What the picture itself shows, and a caption or place the sender chose to share. |
 | A file telling more than its sender knows | It is kept as it was sent, and both the sender and the recipient are told so. | Whatever is in it: a document's author, a video's place. |
@@ -92,16 +92,22 @@ Everything else is a **file**. So is an image sent with `original=true`, which
 the form's menu calls File. A cleaned copy is then kept beside it, and its
 page offers both.
 
-A file's page says which **version** it is, since a recipient cannot tell:
+A file's page says whether it has the **original**, since a recipient cannot tell:
 
 | `file.state` | The page says | It is |
 |---|---|---|
-| `original` | Original, exactly as sent | Byte for byte what the sender had. An image that held no hidden details is one too. |
-| `cleaned` | Cleaned copy | Without its hidden details. The picture is not re-encoded. |
-| `converted` | Converted | Made from a HEIC photo by the sender's browser, which says so with `converted=true`. |
+| `original` | Download Original, exactly as it was sent | Byte for byte what the sender's browser gave. An image that held no hidden details is one too. |
+| `cleaned` | Not the original: hidden details are removed | Without its hidden details. The picture is not re-encoded. |
+| `converted` | Not the original: converted | Made from a HEIC photo by app.js in the sender's browser, which says so with `converted=true`. |
+
+What happens before the browser hands a file to the page stays unknown. An
+iPhone's photo picker can itself turn a HEIC photo into a JPEG, and that JPEG is
+then the original as far as anyone here can tell. So the page says "exactly as it
+was sent", and not that it is what the camera made.
 
 A photo kept as a file offers both, and says that the cleaned copy is not the
-original. The page also has the **checksum** (SHA-256) of the main download.
+original. The page also has the **checksum** (SHA-256) of the main download, in
+small dim print for whoever looks for it.
 It shows that a download arrived whole, and that two people have the same file. It
 proves nothing against this server, which gives out both. It is blanked with the
 file, since it names the contents to whoever has a copy.
@@ -109,8 +115,10 @@ file, since it names the contents to whoever has a copy.
 The **name** a file is shown and saved under is the sender's to choose: `name` gives
 one, `random_name=true` a random one. Unless they say, a cleaned image gets a
 random name, since its own can say when it was taken, and any other file keeps
-its own. The extension always follows what the file is. The form shows the name
-as a field that holds exactly what people will get.
+its own. A name given without an extension gets the one the file has. The form
+shows the name as a field that holds exactly what people will get, and treats it
+as macOS does: a click selects all but the extension, one that is left out comes
+back, and changing it to another is asked about first.
 
 A **caption** (`caption`, up to 500 characters) shows on the link's page as plain
 text. It is not written into the file. The **place** a photo was taken
