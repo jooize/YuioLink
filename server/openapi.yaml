@@ -213,6 +213,134 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /api/v0/uploads:
+    post:
+      tags: [links]
+      operationId: announceFile
+      summary: Make a link for a file that is still to come
+      description: |
+        The link works at once: its page says how far the file is. Send the file
+        with `PUT /api/v0/files/{name}`. A link that waits three minutes without a
+        byte is withdrawn. Who may, and how often, is as for `POST /api/v0/files`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [size]
+              properties:
+                size:
+                  type: integer
+                  minimum: 1
+                  description: >-
+                    Bytes of the file and, with one, of its `view`. No more than
+                    this is taken.
+                name:
+                  type: string
+                  description: >-
+                    What the page calls the file until it is here. Only kept for a
+                    public link.
+                ttl_seconds:
+                  type: integer
+                max_uses:
+                  type: integer
+                  enum: [1]
+                secret:
+                  type: boolean
+                  default: false
+              additionalProperties: false
+      responses:
+        "201":
+          description: Created. There is no `file` in the answer yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "403":
+          description: The sender may not share files here.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: The file is over the size limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "507":
+          description: The server has no room for more files right now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/v0/files/{name}:
+    parameters:
+      - $ref: "#/components/parameters/name"
+    put:
+      tags: [links]
+      operationId: sendFile
+      summary: Send the file a link waits for
+      description: |
+        The same form as `POST /api/v0/files` takes, without `ttl_seconds`,
+        `max_uses` and `secret`. If it breaks off, send it again from the start.
+      security:
+        - creatorToken: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: The file is here.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [file]
+                properties:
+                  file:
+                    $ref: "#/components/schemas/File"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "408":
+          description: The upload stopped before all of it arrived.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The file is already being sent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: More arrived than was announced, or the file is over the size limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/Internal"
+
   /api/v0/links/{name}:
     parameters:
       - $ref: "#/components/parameters/name"
@@ -487,6 +615,20 @@ components:
           description: The body, for unlimited Text links. Absent when limited.
         file:
           $ref: "#/components/schemas/File"
+        arriving:
+          type: object
+          description: >-
+            For a file link whose file is still on its way, instead of `file`: how
+            far it has come. `GET /{name}/progress` says the same.
+          required: [state, received, size]
+          properties:
+            state:
+              type: string
+              enum: [arriving, finishing, cut_off]
+            received:
+              type: integer
+            size:
+              type: integer
         uses:
           type: integer
           description: >-

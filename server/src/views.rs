@@ -678,6 +678,8 @@ fn result_output(made: Option<&Made>) -> Markup {
                     }
                 }
             }
+            // How far a file has been sent (app.js).
+            div.sending-line #result-sending hidden {}
             // What people will find there, for a file.
             div.file-row #result-file hidden[file.is_none()] {
                 @if let Some(f) = file { (file_row(f)) }
@@ -4649,6 +4651,11 @@ pub fn help_page(base_url: &str) -> Markup {
             "then the site cannot tell. A one-time "
             "file can be opened for ten minutes by the browser that revealed it, and is then "
             "deleted. A download that has started finishes."
+        }
+        p.help-p {
+            "You get the link before the file is sent, so you can pass it on while a long upload "
+            "runs. Whoever opens it sees how far the file is and about how long is left. Keep the "
+            "page open until it is done."
         }
         p.help-p {
             "The link can come to lead to something else once it has expired and its name is "

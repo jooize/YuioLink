@@ -867,6 +867,10 @@
     // Fits the form again when it comes back into the made link's place: it had no
     // size to measure while it was hidden (initCreate).
     let formBack = () => {};
+    // A file's size in its history row, or how much of it has been sent; and the end
+    // of sending one whose link is deleted (initCreate).
+    let uploadSize = (it) => (it.size ? humanSize(it.size) : "");
+    let stopUpload = () => {};
     // Set when the user turns persistence off while links exist, to show the warning.
     let warnArmed = false;
 
@@ -1146,7 +1150,7 @@
         if (it.kind === "file") {
             const size = document.createElement("span");
             size.className = "history-file-size";
-            size.textContent = it.size ? humanSize(it.size) : "";
+            size.textContent = uploadSize(it);
             const name = document.createElement("span");
             name.className = "history-file-name";
             name.textContent = it.snippet;
@@ -2212,7 +2216,10 @@
             const gone = resp.ok || resp.status === 404;
             // Marked here rather than at each call site, so no delete path added later
             // can forget to: every one of them comes through this function.
-            if (gone) markPanelWithdrawn(name);
+            if (gone) {
+                stopUpload(name);
+                markPanelWithdrawn(name);
+            }
             return gone;
         } catch {
             return false;
@@ -3205,15 +3212,34 @@
         });
 
         // Puts the made link where the form was.
-        const showReady = (entry, thumb, notes, file) => {
-            closeMenu();
-            const type = typeOf(entry.uses, entry.secret);
+        const paintKind = (entry, thumb) => {
             const thumbEl = document.getElementById("result-thumb");
             const kind = kindLabel(entry.image ? "image" : entry.kind);
             thumbEl.dataset.kind = kind;
             thumbEl.setAttribute("aria-label", kind);
             thumbEl.replaceChildren(({ Redirect: arrowIcon, Text: quoteIcon, Image: imageIcon }[kind] ?? fileIcon)(26));
             if (thumb) paintThumb(thumb, thumbEl);
+        };
+        // What people will find there, in the server's words: views.rs `file_row`.
+        const paintFile = (file) => {
+            const rowEl = document.getElementById("result-file");
+            rowEl.hidden = !file;
+            if (!file) return;
+            const words = document.createElement("div");
+            for (const [cls, text] of [["file-name", file.name], ["file-about", file.about], ["file-said", file.caption], ["file-state", file.state !== "original" && file.state_says]]) {
+                if (!text) continue;
+                const line = document.createElement("p");
+                line.className = cls;
+                line.dir = "auto";
+                line.textContent = text;
+                words.append(line);
+            }
+            rowEl.replaceChildren(fileSheet(file.name), words);
+        };
+        const showReady = (entry, thumb, notes) => {
+            closeMenu();
+            const type = typeOf(entry.uses, entry.secret);
+            paintKind(entry, thumb);
             fillHero(linkWordEl, entry.name);
             linkEl.textContent = entry.url;
             // `withdrawn` is sticky by design (see markPanelWithdrawn) and this is a
@@ -3227,21 +3253,9 @@
             // A public link is normally one word; more means the short tiers are
             // crowded right now — say so, since the name is longer than expected.
             if (type === "public" && entry.words > 1) notes.push(`Short names are in high demand right now, so this link uses ${entry.words} words.`);
-            // What people will find there, in the server's words: views.rs `file_row`.
-            const rowEl = document.getElementById("result-file");
-            rowEl.hidden = !file;
-            if (file) {
-                const words = document.createElement("div");
-                for (const [cls, text] of [["file-name", file.name], ["file-about", file.about], ["file-said", file.caption], ["file-state", file.state !== "original" && file.state_says]]) {
-                    if (!text) continue;
-                    const line = document.createElement("p");
-                    line.className = cls;
-                    line.dir = "auto";
-                    line.textContent = text;
-                    words.append(line);
-                }
-                rowEl.replaceChildren(fileSheet(file.name), words);
-            }
+            // A file's is filled once it has arrived (fileArrived).
+            paintFile(null);
+            document.getElementById("result-sending").hidden = true;
             resultNoteEl.textContent = notes.join(" ");
             resultNoteEl.hidden = !notes.length;
             setupResultActions(entry);
@@ -3328,7 +3342,8 @@
         const attached = document.getElementById("attached");
         const composer = form.querySelector(".composer");
         const chosenFile = () => fileInput?.files[0] ?? null;
-        let sending = null; // the request, while a file is on its way
+        let sending = false; // while a file's link is being made
+        const uploads = new Map();
         const span = (cls, text) => {
             const el = document.createElement("span");
             el.className = cls;
@@ -3336,7 +3351,7 @@
             return el;
         };
         const detach = () => {
-            sending?.abort();
+            if (sending) return;
             fileInput.value = "";
             showChosen();
         };
@@ -3952,31 +3967,122 @@
             showChosen();
             submitBtn.focus();
         };
-        // One request with the file and the settings. XMLHttpRequest, since fetch
-        // cannot say how much of it has been sent. `view` is the picture its page
-        // shows for a photo few browsers draw.
-        const sendFile = (file, fields, view, onSent) => new Promise((resolve, reject) => {
+        // The link comes first, from its settings and the file's size, and works at
+        // once: its page says how far the file is. Then the file is sent to it, which
+        // goes on whatever else is done on this page. `uploads` holds the ones that
+        // are not finished, by the history entry they are for.
+        //
+        // XMLHttpRequest, since fetch cannot say how much of it has been sent. `view`
+        // is the picture its page shows for a photo few browsers draw.
+        const sendFile = (up) => {
             const body = new FormData();
-            for (const [k, v] of Object.entries(fields)) body.append(k, v);
+            for (const [k, v] of Object.entries(up.fields)) body.append(k, v);
             // Its own name stays here unless it was chosen; the end says what it is.
-            body.append("file", file, `file${endIn(file.name)}`);
-            if (view) body.append("view", view, "view.jpeg");
+            body.append("file", up.file, `file${endIn(up.file.name)}`);
+            if (up.view) body.append("view", up.view, "view.jpeg");
             const xhr = new XMLHttpRequest();
-            sending = xhr;
-            xhr.open("POST", `${API_BASE}/api/v0/files`);
+            Object.assign(up, { xhr, part: 0, trouble: "" });
+            xhr.open("PUT", `${API_BASE}/api/v0/files/${encodeURIComponent(up.entry.name)}`);
+            xhr.setRequestHeader("Authorization", `Bearer ${up.entry.token}`);
             xhr.responseType = "json";
-            xhr.upload.addEventListener("progress", (e) => { if (e.lengthComputable) onSent(e.loaded / e.total); });
-            xhr.addEventListener("load", () => {
-                const data = xhr.response;
-                if (xhr.status === 201 && data) { resolve(data); return; }
-                const all = Array.isArray(data?.errors) ? data.errors.map((e) => e?.message).filter(Boolean) : [];
-                reject(new Error(all.join("\n") || data?.error || "Could not share the file."));
+            xhr.upload.addEventListener("progress", (e) => {
+                if (!e.lengthComputable) return;
+                up.part = e.loaded / e.total;
+                paintUpload(up);
             });
-            xhr.addEventListener("error", () => reject(new Error("The upload was cut off. Try again.")));
-            xhr.addEventListener("abort", () => resolve(null));
-            xhr.addEventListener("loadend", () => { sending = null; });
+            const failed = (why) => { up.xhr = null; up.trouble = why; paintUpload(up); };
+            xhr.addEventListener("load", () => {
+                if (xhr.status === 200 && xhr.response?.file) { fileArrived(up, xhr.response.file); return; }
+                if (xhr.status === 404) {
+                    // Given up on by the server, after minutes without a byte.
+                    uploads.delete(up.entry.id);
+                    paintUpload(up);
+                    markPanelWithdrawn(up.entry.name);
+                    tombstone(up.entry, "deleted");
+                    return;
+                }
+                failed(xhr.response?.error || "Could not share the file.");
+            });
+            xhr.addEventListener("error", () => failed("The upload was cut off."));
             xhr.send(body);
+            paintUpload(up);
+        };
+        // How it is going: in the made link's bubble while it shows this one, and in
+        // the history's row.
+        const paintUpload = (up) => {
+            const going = uploads.has(up.entry.id);
+            const size = document.querySelector(`.history-well[data-for="${up.entry.id}"] .history-file-size`);
+            if (size) size.textContent = uploadSize(up.entry);
+            const line = document.getElementById("result-sending");
+            if (!line || panel.dataset.entry !== up.entry.id) return;
+            line.hidden = !going;
+            if (!going) { line.replaceChildren(); return; }
+            let [bar, words, again] = line.children;
+            if (!bar) {
+                bar = document.createElement("progress");
+                bar.max = 1;
+                bar.setAttribute("aria-label", "Sent");
+                words = span("sending-words", "");
+                words.setAttribute("role", "status");
+                again = document.createElement("button");
+                again.type = "button";
+                again.className = "redo-btn";
+                again.textContent = "Try Again";
+                line.replaceChildren(bar, words, again);
+            }
+            bar.value = up.part;
+            bar.hidden = again.hidden = false;
+            again.onclick = () => sendFile(up);
+            if (up.trouble) bar.hidden = true;
+            else again.hidden = true;
+            const say = up.trouble ? `${up.trouble} People see that at the link for now.`
+                : up.part >= 1 ? "Finishing\u2026"
+                    : "The link works already. It shows people how far the file is.";
+            // Read out when it changes, so not at every percent.
+            if (words.textContent !== say) words.textContent = say;
+        };
+        uploadSize = (it) => {
+            const up = uploads.get(it.id);
+            if (!up) return it.size ? humanSize(it.size) : "";
+            if (up.trouble) return "Cut off";
+            return up.part < 1 ? `${Math.floor(up.part * 100)}% of ${humanSize(up.whole)}` : "Finishing\u2026";
+        };
+        stopUpload = (name) => {
+            for (const up of uploads.values()) {
+                if (up.entry.name !== name) continue;
+                uploads.delete(up.entry.id);
+                up.xhr?.abort();
+                paintUpload(up);
+            }
+        };
+        const fileArrived = (up, file) => {
+            uploads.delete(up.entry.id);
+            // The history may hold a copy of it by now, from another tab.
+            const it = memHistory.find((one) => one.id === up.entry.id) ?? up.entry;
+            const image = !!file.image;
+            for (const one of new Set([it, up.entry])) {
+                Object.assign(one, { size: file.size, image: image || undefined, thumb: image ? one.thumb : undefined });
+                if (up.fields.name) one.snippet = file.name;
+            }
+            persistNow();
+            renderHistory();
+            paintUpload(up);
+            if (panel.dataset.entry !== up.entry.id) return;
+            paintKind(it, it.thumb);
+            paintFile(file);
+            // The same words as views.rs `not_shown_note` and `warned_note`.
+            const note = file.not_shown
+                ? `${file.not_shown === "too_large" ? `This image is over ${fileInput.dataset.imageLimit}, too large to clean here` : "This image could not be cleaned"}, so it was shared as the original file, with hidden details, such as where it was taken.`
+                : "";
+            const warned = { program: "Whoever opens the link is told that it appears to be a program.", misnamed: "Its name does not match what is in it, and whoever opens the link is told so." }[file.warning];
+            const notes = [resultNoteEl.textContent, note, warned].filter(Boolean);
+            resultNoteEl.textContent = notes.join(" ");
+            resultNoteEl.hidden = !notes.length;
+        };
+        window.addEventListener("beforeunload", (event) => {
+            if ([...uploads.values()].some((up) => up.xhr)) event.preventDefault();
         });
+
         const createFileLink = async (file) => {
             clearFormError();
             const uses = maxUses();
@@ -3986,8 +4092,7 @@
             if (!await settleName()) { if (!asking) nameInput()?.focus(); return; }
             if (sending || chosenFile() !== file) return;
             const original = originalBox.checked;
-            const fields = { ttl_seconds: String(ttlSeconds()), secret: String(priv), original: String(original) };
-            if (uses) fields.max_uses = String(uses);
+            const fields = { original: String(original) };
             const view = original ? ready?.small : ready?.jpeg;
             const whole = file.size + (view?.size ?? 0);
             const name = nameInput().value.trim();
@@ -3998,37 +4103,39 @@
             if (located && canLocate()) fields.location = ready.location;
             if (keyworded && !original) fields.keywords = ready.keywords.join("\n");
             if (along.size && takesDetails()) fields.keep = [...along].join(",");
-            const bar = document.createElement("progress");
-            bar.max = 1;
-            bar.value = 0;
-            bar.setAttribute("aria-label", "Sent");
-            const size = attached.querySelector(".attached-line");
-            attached.querySelector(".attached-words").append(bar);
+            const image = goesAsImage();
+            const thumb = image && ready?.picture ? packThumb(ready.picture) : undefined;
+            sending = true;
             attached.classList.add("sending");
             submitBtn.disabled = true;
-            submitBtn.textContent = "Sending\u2026";
+            const creatingLabel = setTimeout(() => { submitBtn.textContent = "Creating\u2026"; }, 150);
             try {
-                const data = await sendFile(file, fields, view, (part) => {
-                    bar.value = part;
-                    size.textContent = part < 1 ? `${Math.floor(part * 100)}% of ${humanSize(whole)}` : "Finishing\u2026";
+                const asked = { size: whole, ttl_seconds: ttlSeconds(), max_uses: uses, secret: priv };
+                if (name) asked.name = name;
+                const resp = await fetch(`${API_BASE}/api/v0/uploads`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(asked),
                 });
-                if (!data) return; // taken back while it was being sent
-                const image = !!data.file.image;
-                const thumb = image && ready?.picture ? packThumb(ready.picture) : undefined;
-                // The same words as views.rs `not_shown_note` and `warned_note`.
-                const note = data.file.not_shown
-                    ? `${data.file.not_shown === "too_large" ? `This image is over ${fileInput.dataset.imageLimit}, too large to clean here` : "This image could not be cleaned"}, so it was shared as the original file, with hidden details, such as where it was taken.`
-                    : "";
-                const warned = { program: "Whoever opens the link is told that it appears to be a program.", misnamed: "Its name does not match what is in it, and whoever opens the link is told so." }[data.file.warning];
-                const entry = { url: data.url, name: data.name, kind: "file", uses, secret: priv, snippet: name ? data.file.name : file.name, size: data.file.size, image: image || undefined, thumb, expires: data.expires_at, token: data.creator_token, terms: data.terms, created: Date.now() };
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok) {
+                    const all = Array.isArray(data.errors) ? data.errors.map((e) => e?.message).filter(Boolean) : [];
+                    throw new Error(all.join("\n") || data.error || "Could not share the file.");
+                }
+                const entry = { url: data.url, name: data.name, kind: "file", uses, secret: priv, snippet: name || file.name, size: file.size, image: image || undefined, thumb, expires: data.expires_at, token: data.creator_token, terms: data.terms, created: Date.now() };
                 addHistory(entry);
+                const up = { entry, file, view, fields, whole, xhr: null, part: 0, trouble: "" };
+                uploads.set(entry.id, up);
                 renderHistory();
-                showReady({ ...entry, words: data.words }, thumb, [note, warned].filter(Boolean), data.file);
+                showReady({ ...entry, words: data.words }, thumb, []);
                 scheduleTick();
                 fileInput.value = "";
+                sendFile(up);
             } catch (e) {
                 showFormError(e.message);
             } finally {
+                clearTimeout(creatingLabel);
+                sending = false;
                 attached.classList.remove("sending");
                 submitBtn.disabled = false;
                 showChosen();

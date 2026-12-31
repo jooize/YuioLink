@@ -1322,11 +1322,16 @@ html.js .attach input:focus-visible + label {
 
 .attached-place { margin-block: 1px 0; }
 
-.attached progress {
+/* A file being sent to the link it already has. */
+.sending-line { margin: 14px 16px 0; font-size: 13px; text-align: center; color: var(--text-secondary); }
+.sending-line[hidden], .sending-line > [hidden] { display: none; }
+.sending-words { display: block; margin-top: 7px; text-wrap: balance; }
+.sending-line .redo-btn { margin-top: 10px; }
+
+.sending-line progress {
     display: block;
     width: 100%;
-    height: 5px;
-    margin-top: 3px;
+    height: 6px;
     border: 0;
     border-radius: 999px;
     overflow: hidden;
@@ -1335,9 +1340,9 @@ html.js .attach input:focus-visible + label {
     background: var(--soft);
 }
 
-.attached progress::-webkit-progress-bar { background: var(--soft); }
-.attached progress::-webkit-progress-value { background: var(--file-kind); }
-.attached progress::-moz-progress-bar { background: var(--file-kind); }
+.sending-line progress::-webkit-progress-bar { background: var(--soft); }
+.sending-line progress::-webkit-progress-value { background: var(--file-kind); }
+.sending-line progress::-moz-progress-bar { background: var(--file-kind); }
 
 .attached-remove {
     display: grid;

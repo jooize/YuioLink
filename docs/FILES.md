@@ -166,6 +166,25 @@ Deleting removes a file. It does not wipe the disk under it.
 An unfurl says "Image on YuioLink" and never carries the picture. A chat service
 keeps its copy of a card for as long as it likes.
 
+## A link before its file has arrived
+
+With script, the link comes first and the file after it, so it can be sent on while
+a long upload runs. Its page says how far the file is and about how long is left, and
+turns into the file's page by itself. It asks `/NAME/progress` every two seconds and
+works the time out from what it sees. Without script it says how far the file was,
+with a button to look again.
+
+- A public link's page says the file's name meanwhile, when its sender chose one. A
+  one-time or secret link says only the size. A one-time link cannot be revealed yet.
+- What the file is, its warnings and its caption are only known once it is here.
+- Its size is held in the room for files from the start.
+- An upload that breaks off is said to be, to both ends, and can be sent again. A
+  link that has waited three minutes without a byte is withdrawn. So is one whose
+  upload a restart of the server cut short.
+- How far it has come is only in the server's memory.
+
+A browser without script and `curl` send everything in one request, as before.
+
 ## Settings
 
 | Variable | Unless set | |

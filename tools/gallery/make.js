@@ -46,6 +46,35 @@ export async function file(name, content, fields = {}, view = null) {
     }
 }
 
+/** Makes a link whose file does not come, and returns its path; with `cut`, its
+ * file begins to and is broken off. */
+export async function announce(body, { cut = false } = {}) {
+    const back = visitor();
+    visit("trusted");
+    try {
+        const made = await (await read(await fetch("/api/v0/uploads", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+        }))).json();
+        if (cut) {
+            const form = new FormData();
+            form.append("file", new File([new Uint8Array(body.size)], body.name));
+            await new Promise((done) => {
+                const xhr = new XMLHttpRequest();
+                xhr.open("PUT", `/api/v0/files/${made.name}`);
+                xhr.setRequestHeader("authorization", `Bearer ${made.creator_token}`);
+                xhr.upload.addEventListener("progress", () => xhr.abort());
+                xhr.addEventListener("loadend", done);
+                xhr.send(form);
+            });
+        }
+        return `/${made.name}`;
+    } finally {
+        restore(back);
+    }
+}
+
 export const sample = (name) => async () => (await read(await fetch(`samples/${name}`))).arrayBuffer();
 export const bytes = (s) => async () => Uint8Array.from(s, (c) => c.charCodeAt(0));
 export const text = (lines) => Array.from({ length: lines }, (_, i) => `Line ${i + 1} of a text that goes on for a while.`).join("\n");

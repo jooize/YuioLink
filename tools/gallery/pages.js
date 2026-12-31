@@ -10,7 +10,7 @@
 //   steps    works the page once it is there, as a person would
 //   image    the address is a picture, not a page
 
-import { link, file, invite, text, sample, bytes, jpeg } from "./make.js";
+import { link, file, announce, invite, text, sample, bytes, jpeg } from "./make.js";
 
 const HIDDEN = "Meet me at the\u200b old\u00a0pier\u2060 at \u202e7\u202c. Bring no\u00adthing.";
 const HIDDEN_ADDRESS = "https://example.com/account\u200b/sign\u2060in?next=%2Fhome";
@@ -30,6 +30,8 @@ const click = (selector, words) => async (on) => { await on.shown(selector); on.
 const type = (content) => (on) => on.type("#content", content);
 const create = then(click("#submit"), (on) => on.shown("#link-panel"));
 const make = (content, kind = "public") => then((on) => on.click(`#type-${kind}`), type(content), create);
+// A file's link is there before the file is, so its end is waited for.
+const send = then(create, (on) => on.shown("#result-file"));
 const attach = (name, content) => async (on) => {
     await on.attach("#file", name, await content());
     await on.shown(".attached-name");
@@ -61,11 +63,11 @@ export const GROUPS = [
         { name: "Public", open: () => "/", steps: make(LONG) },
         { name: "Secret", open: () => "/", steps: make(KEY, "secret") },
         { name: "One-Time", open: () => "/", steps: make(KEY, "once") },
-        { name: "Image", open: () => "/", steps: then(attachPhoto, create) },
-        { name: "Image with details", open: () => "/", steps: then(attachPhoto, click(".details-line"), click(".details-switch[aria-label='Share Keywords']"), click(".details-switch[aria-label='Share Model']"), click(".details-switch[aria-label='Share Location']"), create) },
-        { name: "HEIC photo", open: () => "/", steps: then(attachHeic, create) },
-        { name: "File", open: () => "/", steps: then(attach("Quarterly plan.pdf", bytes("%PDF-1.7 plan")), create) },
-        { name: "File that is not what it says", open: () => "/", steps: then(attach("invoice.pdf", bytes("MZ\x90\0\x03\0\0\0")), create) },
+        { name: "Image", open: () => "/", steps: then(attachPhoto, send) },
+        { name: "Image with details", open: () => "/", steps: then(attachPhoto, click(".details-line"), click(".details-switch[aria-label='Share Keywords']"), click(".details-switch[aria-label='Share Model']"), click(".details-switch[aria-label='Share Location']"), send) },
+        { name: "HEIC photo", open: () => "/", steps: then(attachHeic, send) },
+        { name: "File", open: () => "/", steps: then(attach("Quarterly plan.pdf", bytes("%PDF-1.7 plan")), send) },
+        { name: "File that is not what it says", open: () => "/", steps: then(attach("invoice.pdf", bytes("MZ\x90\0\x03\0\0\0")), send) },
         { name: "QR code", open: () => "/", steps: then(make("https://example.com/"), click("#show-qr")) },
         { name: "Delete asks first", open: () => "/", steps: then(make("https://example.com/"), click("#delete-result")) },
         { name: "Deleted", open: () => "/", steps: then(make("https://example.com/"), click("#delete-result"), click(".result-confirm .delete")) },
@@ -103,6 +105,12 @@ export const GROUPS = [
         { name: "File that is not what it says", as: "stranger", open: () => file("invoice.pdf", bytes("MZ\x90\0\x03\0\0\0")) },
         { name: "One-Time, before", as: "stranger", open: () => photo(once) },
         { name: "One-Time, revealed", as: "stranger", open: reveal(() => photo(once)) },
+    ]],
+    ["While a file is on its way", [
+        { name: "Public", as: "stranger", open: () => announce({ size: 48_000_000, name: "Midsummer.mov" }) },
+        { name: "One-Time", as: "stranger", open: () => announce({ size: 48_000_000, name: "Midsummer.mov", max_uses: 1 }) },
+        { name: "Without JavaScript", as: "stranger", script: false, open: () => announce({ size: 48_000_000, name: "Midsummer.mov" }) },
+        { name: "Cut off", as: "stranger", open: () => announce({ size: 30_000_000, name: "Midsummer.mov" }, { cut: true }) },
     ]],
     ["When something is not there", [
         { name: "Link not found", as: "stranger", open: () => "/nosuchLINK" },
