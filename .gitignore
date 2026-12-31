@@ -20,6 +20,11 @@ build/
 /result
 /result-*
 
+# The server's database when it runs from the repo
+*.db
+*.db-shm
+*.db-wal
+
 # Secrets (never commit)
 SECRETS.md
 *.pem
