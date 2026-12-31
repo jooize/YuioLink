@@ -23,7 +23,7 @@ const once = { max_uses: 1 };
 const reveal = (make) => async () => ({ post: `${await make()}/reveal`, fields: {} });
 const photo = (more) => file("Lake.png", sample("photo.png"), more);
 const heic = (more, view = jpeg(sample("photo.png"))) => file("Lake.heic", sample("photo.heic"), more, view);
-const form = (fields) => () => ({ post: "/", fields: { ttl_stop: 12, link_type: "public", ...fields } });
+const form = (fields) => () => ({ post: "/", fields: { ttl_custom: 1, ttl_unit: "d", link_type: "public", ...fields } });
 
 const then = (...all) => async (on) => { for (const step of all) await step(on); };
 const click = (selector, words) => async (on) => { await on.shown(selector); on.click(selector, words); };

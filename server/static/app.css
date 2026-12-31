@@ -460,9 +460,10 @@ form {
    pasted newlines. JS sets the height; CSS bounds it. */
 textarea.form-control {
     display: block;
-    resize: none;
+    /* By its corner, for more room than its text takes. */
+    resize: vertical;
     min-height: 46px;
-    max-height: 40vh;
+    max-height: 80vh;
     line-height: 1.45;
     /* Vertically center the text when the field is taller than its content (a
        single line at min-height). Some engines, notably Windows Edge, otherwise
@@ -473,7 +474,7 @@ textarea.form-control {
     word-break: break-word;
     overflow-x: hidden;
     /* No scrollbar while the content fits; app.js flips this to `auto` only once
-       the text exceeds max-height. */
+       the text is taller. */
     overflow-y: hidden;
 }
 
@@ -547,8 +548,7 @@ textarea.form-control {
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
-/* Exact-expiry row: the whole control without JavaScript; app.js hides it and
-   re-opens it when the readout is tapped. */
+/* The time without JavaScript: a number and its unit. */
 .custom-field {
     display: flex;
     gap: 8px;
@@ -564,11 +564,8 @@ textarea.form-control {
    then rearranging it: the exact-expiry field is a whole row, and collapsing
    it after load was this page's largest layout shift.
 
-   Without JS the exact field IS the control (the slider posts its stop
-   natively, but only this can express "23 minutes"), so it stays open and the
-   two script-driven controls go away. With JS it folds behind the readout,
-   which app.js opens by adding `.open`. */
-html:not(.js) :is(.ttl-readout, .setting, .composer-clear) {
+   Without JS a number and its unit set the time, and with it a bar does. */
+html:not(.js) :is(.setting, .composer-clear) {
     display: none;
 }
 
@@ -579,187 +576,94 @@ html.js #ttl-picker:not(.open) {
     display: none;
 }
 
-html.js .custom-field:not(.open) {
+html.js .custom-field {
     display: none;
 }
 
-/* --- Expires After: readout + stepped slider (JS un-hides these) --- */
-
-/* The live readout — also the tap target that opens the exact field. It sits
-   on the legend's line: "Expires after" stays left, the duration is centered,
-   and the concrete deadline is pinned to the right edge (monospace, so its
-   width never changes as the day or time ticks over). */
-.ttl-readout {
-    display: block;
-    position: relative;
-    width: 100%;
-    /* Its line, before app.js fills it: an empty button has no height, and the
-       slider and all under it moved down by it on every load. */
-    min-height: 1.2em;
-    margin: -24px 0 10px;
-    padding: 0;
-    border: 0;
-    background: none;
-    text-align: center;
-    font-family: var(--font-mono);
-    font-size: 17px;
-    font-weight: 700;
-    line-height: 1.2;
-    letter-spacing: -0.01em;
-    color: var(--text);
-    cursor: pointer;
-}
-
-/* The duration is tappable (opens the exact field): a wavy underline hints that
-   the value can be specified, like a "there is more here" affordance. */
-.ttl-readout .ttl-dur {
-    text-decoration: underline wavy;
-    text-decoration-color: color-mix(in srgb, var(--accent) 50%, transparent);
-    text-decoration-thickness: 1px;
-    text-underline-offset: 5px;
-}
-
-.ttl-readout:hover .ttl-dur {
-    text-decoration-color: var(--accent);
-}
-
-.ttl-readout small {
+/* --- Expires After, with script: one bar that fills --- */
+html.js #ttl-picker > legend {
     position: absolute;
-    right: 0;
-    top: 50%;
-    transform: translateY(-50%);
-    font-family: var(--font-mono);
-    font-size: 11.5px;
-    font-weight: 500;
-    color: var(--text-secondary);
-    white-space: nowrap;
+    clip-path: inset(50%);
 }
 
-/* Over-limit (exact field above the 7-day ceiling): the typed duration reads
-   as rejected — red and struck out, its deletion time hidden — while the field
-   and hint state the rule. Submission stays blocked by the field's max. */
-.ttl-readout.ttl-over .ttl-dur {
-    color: var(--danger);
-    text-decoration: line-through;
-    text-decoration-color: currentColor;
-    text-decoration-thickness: 1.5px;
+html:not(.js) :is(.ttl-bar, .ttl-most) { display: none; }
+
+.ttl-bar {
+    /* How wide the fill is at the first stop: room for its handle. */
+    --handle: 34px;
+    --at: calc(var(--handle) + var(--part, 1) * (100% - var(--handle)));
+    position: relative;
+    height: 54px;
+    overflow: hidden;
+    border-radius: 27px;
+    background: var(--soft);
+    cursor: ew-resize;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
 }
 
-/* Absurd magnitudes (scientific notation, Infinity): red, but a strikethrough
-   would belabor the obvious — keep the wavy tap affordance instead. */
-.ttl-readout.ttl-over.ttl-absurd .ttl-dur {
-    text-decoration: underline wavy;
-    text-decoration-color: color-mix(in srgb, var(--danger) 50%, transparent);
-    text-decoration-thickness: 1px;
+.ttl-bar:has(:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 
-.custom-field.over .custom-num {
-    border-color: color-mix(in srgb, var(--danger) 70%, transparent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 22%, transparent);
-}
-
-.custom-field.over .custom-hint {
-    color: var(--danger);
-    font-weight: 600;
-}
-
+/* The control for the keyboard and assistive tech; the bar is what is seen. */
 .ttl-slider {
-    -webkit-appearance: none;
-    appearance: none;
-    display: block;
-    width: 100%;
-    height: 28px;
-    margin: 0;
-    background: none;
-}
-
-.ttl-slider::-webkit-slider-runnable-track {
-    height: 6px;
-    border-radius: 999px;
-    background: var(--switch-off);
-}
-
-.ttl-slider::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    width: 24px;
-    height: 24px;
-    margin-top: -9px;
-    border-radius: 50%;
-    background: #fff;
-    border: 0.5px solid rgba(0, 0, 0, 0.12);
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
-    cursor: pointer;
-}
-
-.ttl-slider::-moz-range-track {
-    height: 6px;
-    border-radius: 999px;
-    background: var(--switch-off);
-}
-
-.ttl-slider::-moz-range-thumb {
-    width: 23px;
-    height: 23px;
-    border-radius: 50%;
-    background: #fff;
-    border: 0.5px solid rgba(0, 0, 0, 0.12);
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
-    cursor: pointer;
-}
-
-.ttl-slider:focus-visible {
-    outline: none;
-    border-radius: 999px;
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
-}
-
-
-/* Landmark labels under the slider, positioned at their stops (half-thumb
-   inset so each label centers under the thumb at that stop). Each is a
-   clickable shortcut with a notch mark tying it to the track above. */
-.ttl-ticks {
-    position: relative;
-    height: 30px;
-    margin: -3px 12px 8px;
-    font-size: 13px;
-}
-
-.ttl-tick {
     position: absolute;
-    transform: translateX(-50%);
-    white-space: nowrap;
-    padding: 10px 4px 2px;
-    border: 0;
-    background: none;
-    font-family: inherit;
-    font-size: inherit;
-    color: var(--text-secondary);
-    cursor: pointer;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
 }
 
-.ttl-tick:hover {
-    color: var(--text);
+.ttl-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--at);
+    background: color-mix(in srgb, var(--composer-line) 46%, var(--composer));
+    transition: width 0.12s ease-out;
 }
 
-/* The notch: a small vertical mark above the label, at the stop's position. */
-.ttl-tick::before {
+.ttl-fill::after {
     content: "";
     position: absolute;
-    top: 2px;
-    left: 50%;
-    width: 2px;
-    height: 6px;
-    border-radius: 1px;
-    background: var(--text-tertiary);
-    transform: translateX(-50%);
+    top: 16px;
+    right: 9px;
+    bottom: 16px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--text);
+    opacity: 0.5;
 }
 
-/* Stops 0, 3, 7, 12, 16 of 16: 1 min, 10 min, 1 hour, 1 day, 7 days. */
-.ttl-tick:nth-child(1) { left: 0; }
-.ttl-tick:nth-child(2) { left: 18.75%; }
-.ttl-tick:nth-child(3) { left: 43.75%; }
-.ttl-tick:nth-child(4) { left: 75%; }
-.ttl-tick:nth-child(5) { left: 100%; }
+.ttl-says {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 26px 0 22px;
+    pointer-events: none;
+    color: var(--text);
+}
+
+.ttl-says b { font-size: 17px; font-weight: 600; }
+.ttl-says span { font-size: 13.5px; font-variant-numeric: tabular-nums; }
+
+main .ttl-most {
+    max-width: none;
+    margin: 5px 16px 0;
+    text-align: right;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ttl-fill { transition: none; }
+}
 
 .custom-num {
     flex: 1;
@@ -1737,13 +1641,11 @@ html.js .attach input:focus-visible + label {
 
 .details-line svg { margin-left: 5px; vertical-align: 1px; transition: transform 0.15s ease; }
 .details-line[aria-expanded="true"] svg { transform: rotate(180deg); }
-.details-line:focus-visible,
-.details-table:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 8px; }
+.details-line:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 8px; }
 
 .details-table {
     margin-top: 6px;
-    max-height: 320px;
-    overflow: auto;
+    overflow: hidden;
     background: var(--field-bg);
     border: 0.5px solid var(--field-border);
     border-radius: 14px;
@@ -1761,7 +1663,25 @@ html.js .attach input:focus-visible + label {
     font-weight: 600;
     color: var(--text);
 }
+.details-table th small { display: block; font-size: 12px; font-weight: 400; color: var(--text-secondary); }
 .details-table td:last-child { padding-right: 12px; }
+.details-table td:has(.details-more) { padding: 0; }
+.details-table tr:focus { outline: 0; }
+
+.details-more {
+    display: block;
+    width: 100%;
+    padding: 9px 12px;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-weight: 600;
+    color: var(--accent-text);
+    cursor: pointer;
+}
+
+.details-more:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.details-more:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: 12px; }
 
 /* The whole cell is easy to hit. */
 button.details-switch {
@@ -3058,6 +2978,12 @@ html.js .text-cast .entry:not(.in-group) {
    site-wide, and that thing is the registrable domain. */
 .pv-url .ps {
     color: var(--c-path);
+    /* A name in the path moves to the next line whole: broken at a hyphen of its
+       own, it could be read as a hyphen that was added. One longer than the line
+       still breaks inside. */
+    display: inline-block;
+    max-width: 100%;
+    text-indent: 0;
 }
 
 /* A keyless fragment and a refused scheme's printed body: content, so they read
@@ -3106,50 +3032,48 @@ html.js .text-cast .entry:not(.in-group) {
     color: var(--text);
 }
 
-/* Lookalike / IDN warning: red (danger), plain language, left-aligned table. */
+/* A lookalike domain: what it looks like over what it is, in one column, with the
+   letters from another alphabet marked. No box; the marks and the head are red. */
 .pv-idn {
-    margin: 13px auto 0;
-    max-width: 94%;
-    padding: 11px 14px;
-    border-radius: 10px;
+    margin: 20px auto 6px;
+    width: fit-content;
+    max-width: 100%;
     text-align: left;
-    font-size: 11.5px;
-    line-height: 1.5;
+    font-size: 13px;
+    line-height: 1.45;
     color: var(--text-secondary);
-    background: color-mix(in srgb, var(--danger) 9%, var(--field-bg));
-    border: 0.5px solid color-mix(in srgb, var(--danger) 38%, transparent);
 }
 
-.pv-idn p {
-    margin: 0 0 9px;
-    max-width: none;
-    text-align: left;
-    font-size: inherit;
-    color: inherit;
-}
+.pv-idn p { margin: 0; max-width: none; text-align: left; font-size: inherit; color: inherit; }
 
-.pv-idn p strong {
+main .pv-idn .pv-idn-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 15px;
+    font-weight: 700;
     color: var(--danger);
-    font-weight: 700;
 }
 
-.pv-idn .rows {
+.pv-idn dl {
     display: grid;
-    grid-template-columns: auto 1fr;
-    column-gap: 12px;
-    row-gap: 3px;
-    font-family: var(--font-mono);
-    line-height: 1.7;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 3px 14px;
+    margin: 8px 0;
 }
 
-.pv-idn .lbl {
-    color: var(--text-tertiary);
-}
-
-.pv-idn .val {
+.pv-idn dd {
+    margin: 0;
+    font: 600 17px/1.5 var(--font-mono);
+    overflow-wrap: anywhere;
     color: var(--text);
-    font-weight: 700;
-    word-break: break-all;
+}
+
+.pv-idn .odd {
+    color: var(--danger);
+    text-decoration: underline 2px;
+    text-underline-offset: 4px;
 }
 
 /* The consume forms wrap a single button; drop the form's default top margin so
@@ -3202,20 +3126,14 @@ html.js .text-cast .entry:not(.in-group) {
     margin-top: 9px;
 }
 
-/* The delete-on-reveal notice, with a leading green check: the content really is
-   gone now, so it wraps instead of forcing one line at small widths. */
+/* What became of a one-time link's contents, under them. */
 .pv-revealed {
+    margin-top: 16px;
     text-align: center;
-    font-size: 11.5px;
+    text-wrap: balance;
+    font-size: 12px;
+    line-height: 1.5;
     color: var(--text-secondary);
-    margin-top: 11px;
-    line-height: 1.4;
-}
-
-.pv-revealed::before {
-    content: "\2713\00a0";
-    color: var(--switch-on-text);
-    font-weight: 700;
 }
 
 /* The recycling caution, with "Always check the destination." on its own line. */
@@ -3228,6 +3146,7 @@ html.js .text-cast .entry:not(.in-group) {
     margin-top: 20px;
     padding-top: 15px;
     border-top: 0.5px solid var(--separator);
+    text-wrap: balance;
 }
 
 .pv-caution strong {
@@ -3584,7 +3503,7 @@ html.js .text-cast .entry:not(.in-group) {
     align-items: baseline;
     gap: 9px;
     padding: 7px 0;
-    border-top: 0.5px solid var(--card-border);
+    border-top: 0.5px solid var(--separator);
     text-align: left;
 }
 
@@ -3827,7 +3746,7 @@ html.js .pv-cast .entry.shown {
 
 html:not(.js) .pv-cast .entry + .entry,
 .pv-cast.whole .entry + .entry {
-    border-top: 0.5px solid var(--card-border);
+    border-top: 0.5px solid var(--separator);
 }
 
 @keyframes cast-pulse {
@@ -4031,7 +3950,7 @@ html:not(.js) .pv-index {
     display: block;
     margin-top: 14px;
     padding-top: 11px;
-    border-top: 0.5px solid var(--card-border);
+    border-top: 0.5px solid var(--separator);
     font-family: var(--font-mono);
     font-size: 11.5px;
     line-height: 1.65;
@@ -4045,11 +3964,10 @@ html:not(.js) .pv-index {
     align-items: center;
     justify-content: space-between;
     font-family: var(--font);
-    font-size: 11px;
-    font-weight: 500;
-    font-style: italic;
-    color: var(--text-tertiary);
-    margin-bottom: 3px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 5px;
 }
 
 .rawline .sch {
@@ -4082,7 +4000,6 @@ html:not(.js) .pv-index {
 /* JS-injected and JS-shown: without a script this element never exists, so
    nothing here reveals or hides anything on load. */
 .rawline.edited {
-    border-top-style: dashed;
     display: none;
 }
 
@@ -4095,27 +4012,20 @@ html:not(.js) .pv-index {
 }
 
 .copybtn {
-    font-family: var(--font);
-    font-size: 10.5px;
-    font-weight: 600;
-    font-style: normal;
-    line-height: 1.6;
-    padding: 1px 9px;
-    border-radius: 999px;
+    min-height: 28px;
+    padding: 0 13px;
+    border: 0;
+    border-radius: 14px;
+    font: 600 12.5px/1 var(--font);
     cursor: pointer;
-    color: var(--text-secondary);
-    background: transparent;
-    border: 0.5px solid var(--card-border);
-}
-
-.copybtn:hover {
     color: var(--text);
+    background: var(--soft);
+    transition: background 0.15s ease;
 }
 
-.copybtn.done {
-    color: var(--switch-on-text);
-    border-color: transparent;
-}
+.copybtn:hover { background: color-mix(in srgb, var(--composer-line) 38%, var(--composer)); }
+.copybtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.copybtn.done { color: var(--switch-on-text); }
 
 /* The hazard notes fold behind their chips (2026-08-24): the chip warns, a
    click explains. Same deck as the cast — stacked in one cell, hidden by
@@ -4563,13 +4473,13 @@ html.history-collapsed .history-body {
     gap: 20px;
     /* The rows' height, held open from the first paint: `--history-rows` is the
        saved count (pre-paint script) and then the rendered count (app.js), and
-       `--history-live` the live rows among them. A tombstone is 24px, a live
-       row 70px (its 40px bubble, 6px, and the 24px line that signs it: 46px
+       `--history-live` the live rows among them. A tombstone is 32px, a live
+       row 70px (its 40px bubble, 6px, and the 24px line that signs it: 38px
        more), with 20px between rows. `--history-extra` adds the pixels a row's
        contents are known to take before layout (app.js `knownExtraPx`: Text's
        line breaks, a cut row's note). Only ever a floor, so contents that wrap
        still grow. */
-    min-height: calc(var(--history-rows, 0) * 44px + var(--history-live, 0) * 46px
+    min-height: calc(var(--history-rows, 0) * 52px + var(--history-live, 0) * 38px
         + var(--history-extra, 0) * 1px - 20px);
 }
 
@@ -5234,61 +5144,56 @@ html.js .history-cast.pv-cast {
     to { transform: rotate(360deg); }
 }
 
-/* Tombstone marking where a removed entry was: a line of small print on the sheet,
-   no bubble, since nothing is left to hold. */
-.history-tomb {
+/* Where a removed row was: its bubble folded down to one line, which a cross takes
+   away. */
+.history-item.history-tomb {
     display: flex;
     align-items: center;
-    gap: 12px;
-    min-height: 24px;
+    width: fit-content;
+    max-width: calc(100% - 30px);
+    min-height: 32px;
+    margin-left: 30px;
+    padding: 0 4px 0 14px;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--soft) 70%, transparent);
 }
 
 .history-tomb-msg {
     min-width: 0;
-    font-size: 12px;
-    font-style: italic;
+    margin-right: 6px;
+    font-size: 13px;
+    line-height: 17px;
     color: var(--text-secondary);
 }
 
-/* Green, not --warn (the user, 2026-08-25): clearing a tombstone is the same
-   safe tidying act as Clear Expired, and every AA orange on the light glass
-   is brown. 4.7:1 on the light row. */
 .history-tomb-clear {
+    display: grid;
     flex: none;
-    font-family: inherit;
-    font-size: 12px;
-    color: var(--result-text);
-    background: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
     border: 0;
-    padding: 4px 2px;
+    border-radius: 50%;
+    color: var(--text-secondary);
+    background: none;
     cursor: pointer;
 }
 
-/* The pre-audit Apple orange, dark only (the user, 2026-08-25: calmer than
-   --warn's yellow there). 5.9:1 on the dark row; on the light glass it is
-   1.9:1, hence the green above. */
-@media (prefers-color-scheme: dark) {
-    .history-tomb-clear {
-        color: #ff9500;
-    }
-}
-
-.history-tomb-clear:hover {
-    text-decoration: underline;
-}
+.history-tomb-clear:hover { color: var(--text); background: var(--soft); }
+:is(.history-tomb-clear, .history-tomb-delete):focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; border-radius: 14px; }
 
 /* The grace-window out: also delete the just-forgotten link from the server. Its label
    counts down the seconds left; tabular figures keep the width steady as it ticks. */
 .history-tomb-delete {
     flex: none;
-    font-family: inherit;
-    font-size: 12px;
+    font: 600 13px/20px var(--font);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     color: var(--danger);
     background: none;
     border: 0;
-    padding: 4px 2px;
+    padding: 4px 6px;
     cursor: pointer;
 }
 
@@ -5613,12 +5518,12 @@ main .file-caption p {
 }
 
 .file-sum:hover { color: var(--text); }
-.file-sum span { display: block; }
+.file-sum > span { display: block; }
+.file-sum code span { display: inline-block; }
 
 .file-sum code {
     display: block;
     font-size: min(11.5px, calc(100cqi / 20.5));
-    white-space: nowrap;
     user-select: all;
 }
 

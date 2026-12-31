@@ -462,6 +462,16 @@ pub fn format_card_date(expires_at: &str) -> String {
     }
 }
 
+/// When a link ends, for a page that cannot count down: `Jan 1, 19:26 UTC`.
+fn until_utc(expires_at: &str) -> String {
+    let date = format_card_date(expires_at);
+    let day = date.split(", ").next().unwrap_or(&date);
+    match format_card_time(expires_at) {
+        Some(time) => format!("{day}, {time}"),
+        None => day.to_owned(),
+    }
+}
+
 /// The footer's release date, short enough for one line on a phone: the day in
 /// the year it falls in (`Nov 27`), the month once that year is over (`Nov 2026`).
 fn format_release_date(date: &str, this_year: i64) -> String {
@@ -638,7 +648,7 @@ fn result_output(made: Option<&Made>) -> Markup {
                         code.result-url #link-element { @if let Some(m) = made { (m.url) } }
                         small.result-meta #link-expiry {
                             @if let Some(m) = made {
-                                (type_label(m.link_type)) " " (m.kind) " \u{b7} expires " (m.expires_at) " UTC"
+                                (type_label(m.link_type)) " \u{b7} until " (until_utc(m.expires_at))
                             }
                         }
                     }
@@ -866,41 +876,30 @@ pub fn index_page(max_ttl_secs: i64, max_file: Option<u64>) -> Markup {
             // Hidden with script until the time menu's Specify… asks for it.
             fieldset.picker #ttl-picker {
                 legend { "Expires after" }
-                // JS path (CSS shows these, app.js drives them): a big readout over a
-                // stepped slider whose 17 stops are sensible durations from 1 minute
-                // to 7 days. Tapping the readout opens the exact field below.
-                button.ttl-readout #ttl-readout type="button"
-                    title="Set an exact expiry" {}
-                // The slider and its ticks work without JavaScript too (the index
-                // posts as ttl_stop); only the live readout needs app.js.
-                input.ttl-slider #ttl-slider type="range" name="ttl_stop"
-                    min="0" max="16" step="1" value="16"
-                    aria-label="Expires after";
-                // Labeled landmarks under the track, each a shortcut to its stop
-                // (app.js wires the clicks; without it they are inert labels).
-                div.ttl-ticks #ttl-ticks {
-                    button.ttl-tick type="button" data-stop="0" { "1 min" }
-                    button.ttl-tick type="button" data-stop="3" { "10 min" }
-                    button.ttl-tick type="button" data-stop="7" { "1 hour" }
-                    button.ttl-tick type="button" data-stop="12" { "1 day" }
-                    button.ttl-tick type="button" data-stop="16" { "7 days" }
+                // With script: a bar to fill, which is the control and says what it
+                // is set to. The range input is what the keyboard and assistive tech
+                // work; app.js moves it by touch and draws the rest.
+                div.ttl-bar #ttl-bar {
+                    input.ttl-slider #ttl-slider type="range" min="0" max="16" step="1" value="16"
+                        aria-label="Expires after";
+                    span.ttl-fill {}
+                    span.ttl-says aria-hidden="true" { b #ttl-dur {} span #ttl-until {} }
                 }
-                // Exact expiry: the whole control without JavaScript; with it, the
-                // escape hatch behind a readout tap. Left empty, the slider governs.
-                div.custom-field #ttl-custom-field {
+                p.ttl-most aria-hidden="true" { (humanize_duration(max_ttl_secs)) }
+                // Without: a number and its unit.
+                div.custom-field {
                     input #ttl-custom-value.custom-num name="ttl_custom" type="number"
-                        min="1" step="1" inputmode="numeric" placeholder="1"
-                        aria-label="Custom expiry amount";
+                        min="1" step="1" inputmode="numeric" value="7"
+                        aria-label="Expires after, how many";
                     div.segmented.unit-segmented {
                         input.seg-radio #ttl-unit-m type="radio" name="ttl_unit" value="m";
                         label.seg-label for="ttl-unit-m" { "minutes" }
-                        input.seg-radio #ttl-unit-h type="radio" name="ttl_unit" value="h" checked;
+                        input.seg-radio #ttl-unit-h type="radio" name="ttl_unit" value="h";
                         label.seg-label for="ttl-unit-h" { "hours" }
-                        input.seg-radio #ttl-unit-d type="radio" name="ttl_unit" value="d";
+                        input.seg-radio #ttl-unit-d type="radio" name="ttl_unit" value="d" checked;
                         label.seg-label for="ttl-unit-d" { "days" }
                     }
-                    // role=status: screen readers announce the over-limit swap.
-                    small.custom-hint role="status" { "Up to " (humanize_duration(max_ttl_secs)) }
+                    small.custom-hint { "Up to " (humanize_duration(max_ttl_secs)) }
                 }
             }
 
@@ -990,7 +989,7 @@ pub fn index_page(max_ttl_secs: i64, max_file: Option<u64>) -> Markup {
     )
 }
 
-/// The no-JS result page shown after `POST /` creates a link. "Open link" leads
+/// The no-JS result page shown after `POST /` creates a link. "Open Link" leads
 /// to the link's own interstitial (the always-preview), not straight out.
 /// What the no-JS result page needs to offer "the same content, the other kind".
 ///
@@ -1100,7 +1099,7 @@ pub fn result_page(link: &CreatedLink, redo: Option<&ResultRedo>) -> Markup {
             note: note.as_deref(),
             snippet,
         })))
-        a.btn.btn-block href=(url) { "Open link" }
+        a.btn.btn-block href=(url) { "Open Link" }
         // Only offered after a Redirect: a non-URL is already Text, so there is
         // no other kind to offer it as.
         @if let Some(r) = redo {
@@ -1112,7 +1111,7 @@ pub fn result_page(link: &CreatedLink, redo: Option<&ResultRedo>) -> Markup {
                 // The address was created as written, so its hidden
                 // characters, if any, were already answered for.
                 input type="hidden" name="hidden_chars" value="keep";
-                button.redo-btn type="submit" { "Share the address as a text link instead" }
+                button.redo-btn type="submit" { "Share as a Text Link Instead" }
             }
             p.meta.redo-note {
                 "Creates a second link with the same content. The redirect above "
@@ -1178,7 +1177,7 @@ pub fn hidden_step_page(s: &HiddenStep) -> Markup {
             }
             p.hidden-step-head {
                 (alert_icon())
-                (what) " holds " (count_of(s.hidden, "hidden character")) ". Nothing is created yet."
+                (what) " holds " (count_of(s.hidden, "hidden character")) "."
             }
             @if s.soft > 0 {
                 p.hidden-step-head.soft {
@@ -1395,14 +1394,14 @@ fn file_row(f: &FileInfo) -> Markup {
     }
 }
 
-/// A checksum in two halves, so that where one line cannot hold it, it breaks in
-/// the middle. `of` says which download it is of, where there are two.
+/// A checksum in two halves, each a box, so that where one line cannot hold it, it
+/// breaks in the middle. (Safari takes no `wbr` where nothing else may wrap.) `of` says which download it is of, where there are two.
 fn checksum(sum: &str, of: Option<Image>) -> Markup {
     let (a, b) = sum.split_at_checked(32).unwrap_or((sum, ""));
     html! {
         div.file-sum title="A download with the same SHA-256 checksum arrived whole and unchanged." {
             span { "SHA-256" @if let Some(of) = of { " of the " (of.label()) } }
-            code { (a) wbr; (b) }
+            code { span { (a) } span { (b) } }
         }
     }
 }
@@ -1762,7 +1761,7 @@ fn redirect_card(i: &Interstitial, uri: &UriView, href: &str) -> Markup {
         span.pv-caution {
             // "Will", not "may": reuse is the design, not an accident, and the
             // caution's job is to make the reader believe it.
-            "YuioLinks expire and are reused, so will point elsewhere later. "
+            "Once expired, this link will lead elsewhere. "
             strong { "Always check the destination." }
         }
     }
@@ -3740,16 +3739,29 @@ fn path_markup(display: &[Piece]) -> Markup {
     }
 }
 
+/// What a lookalike domain looks like and what it is, one above the other, with
+/// the letters that are from another alphabet marked in it.
 fn idn_panel(w: &IdnWarning) -> Markup {
+    let odd = w.displays_as.chars().filter(|c| !c.is_ascii()).count();
     html! {
         div.pv-idn {
-            p {
-                strong { "Lookalike domain." }
-                " Domain uses special characters that can deceptively imitate another name."
+            p.pv-idn-head { (alert_icon()) "Lookalike domain" }
+            dl {
+                dt { "Looks like" }
+                dd {
+                    @for c in w.displays_as.chars() {
+                        @if c.is_ascii() { (c) } @else { span.odd { (c) } }
+                    }
+                }
+                dt { "Really is" }
+                dd { (w.real) }
             }
-            div.rows {
-                span.lbl { "displays as" } span.val { (w.displays_as) }
-                span.lbl { "real address" } span.val { (w.real) }
+            p {
+                @match odd {
+                    0 => { "Its characters can pass for another name\u{2019}s." }
+                    1 => { "The marked letter comes from another alphabet." }
+                    _ => { "The marked letters come from another alphabet." }
+                }
             }
         }
     }
@@ -3869,7 +3881,6 @@ pub enum RevealedTarget<'a> {
 pub struct RevealedView<'a> {
     pub base_host: &'a str,
     pub name: &'a str,
-    pub expires_at: &'a str,
     pub target: RevealedTarget<'a>,
 }
 
@@ -3892,8 +3903,7 @@ pub fn revealed_page(r: RevealedView) -> Markup {
                 // A one-time link is spent to LOOK, never to be thrown: what
                 // arrives here is the whole card, with the button waiting.
                 @if linkable { (card_body(uri, href)) } @else { (refusal_block(uri)) }
-                p.pv-revealed { "Deleted from the server on this view. Refreshing won't bring it back." }
-                p.pv-meta { "Expires in " (humanize_expires_in(r.expires_at)) }
+                (revealed_note())
                 @if linkable {
                     span.pv-caution.single { strong { "Always check the destination." } }
                 }
@@ -3908,8 +3918,8 @@ pub fn revealed_page(r: RevealedView) -> Markup {
         RevealedTarget::Text(text) => {
             let body = html! {
                 (link_heading(Kind::Text, r.name, r.base_host, back))
-                p.pv-revealed { "Deleted from the server on this view. Refreshing won't bring it back." }
                 (text_body(text))
+                (revealed_note())
             };
             document_link(
                 &link_title("Text", r.name, None),
@@ -3918,6 +3928,13 @@ pub fn revealed_page(r: RevealedView) -> Markup {
                 script_tag("/static/text.js"),
             )
         }
+    }
+}
+
+/// What became of a one-time link's contents, under them.
+fn revealed_note() -> Markup {
+    html! {
+        p.pv-revealed { "Deleted from the server. Reloading won\u{2019}t bring it back." }
     }
 }
 

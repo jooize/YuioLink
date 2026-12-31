@@ -1168,7 +1168,7 @@ mod tests {
                 .await
                 .body;
             assert_eq!(j["file"]["sha256"], sum(&got));
-            assert!(html.replace("<wbr>", "").contains(&sum(&got)));
+            assert!(html.replace("</span><span>", "").contains(&sum(&got)));
             assert_eq!(got == bytes, state != "cleaned");
         }
     }
@@ -1918,13 +1918,18 @@ mod tests {
             TRUSTED,
             form(
                 "/",
-                &[("content", ""), ("link_type", "secret"), ("ttl_stop", "3")],
+                &[
+                    ("content", ""),
+                    ("link_type", "secret"),
+                    ("ttl_custom", "10"),
+                    ("ttl_unit", "m"),
+                ],
                 &[("a.pdf", b"%PDF-1.7")],
             ),
         )
         .await;
         assert_eq!(a.status, StatusCode::OK);
-        assert!(a.text().contains("File \u{b7} expires"), "{}", a.text());
+        assert!(a.text().contains("data-kind=\"File\""), "{}", a.text());
 
         // An image is on the page that made it, by an address that answers.
         let a = from(
@@ -1950,7 +1955,7 @@ mod tests {
         )
         .await;
         assert_eq!(a.status, StatusCode::OK);
-        assert!(a.text().contains("Text \u{b7} expires"), "{}", a.text());
+        assert!(a.text().contains("data-kind=\"Text\""), "{}", a.text());
         // And from someone whose pass ended while the page was open.
         let a = from(
             &st,

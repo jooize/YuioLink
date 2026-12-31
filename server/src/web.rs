@@ -514,12 +514,6 @@ pub async fn form_create(
     let ttl_seconds = if has_custom || form.ttl_seconds.as_deref() == Some("custom") {
         parse_custom_ttl(form.ttl_custom.as_deref(), form.ttl_unit.as_deref())
             .map_err(str::to_string)
-    } else if let Some(i) = form
-        .ttl_stop
-        .as_deref()
-        .and_then(|s| s.parse::<usize>().ok())
-    {
-        Ok(TTL_STOPS.get(i).copied().unwrap_or(DEFAULT_TTL_SECS))
     } else {
         Ok(match form.ttl_seconds.as_deref() {
             Some(s) => s.parse::<i64>().unwrap_or(DEFAULT_TTL_SECS),
@@ -686,14 +680,6 @@ pub async fn form_create(
             .into_response(),
     }
 }
-
-/// The expiry slider's stop ladder — fine steps in the minutes range, coarser
-/// through hours and days. Index 7 (1 hour) is the form's default; must match
-/// `TTL_STOPS` in `app.js` and the slider's `min`/`max` in `views.rs`.
-const TTL_STOPS: [i64; 17] = [
-    60, 120, 300, 600, 900, 1800, 2700, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 259200,
-    432000, 604800,
-];
 
 /// Parse the no-JS "Custom" expiry (a number plus a minutes/hours/days unit) into
 /// seconds. The accepted range is enforced afterward by [`check_ttl`].
@@ -963,7 +949,6 @@ async fn revealed_view(state: &AppState, name: &str) -> Response {
             views::revealed_page(RevealedView {
                 base_host,
                 name: &d.name,
-                expires_at: &d.expires_at,
                 target: RevealedTarget::Redirect {
                     uri: &uri,
                     href: &d.content,
@@ -973,7 +958,6 @@ async fn revealed_view(state: &AppState, name: &str) -> Response {
         "text" => views::revealed_page(RevealedView {
             base_host,
             name: &d.name,
-            expires_at: &d.expires_at,
             target: RevealedTarget::Text(&d.content),
         }),
         _ => return AppError::NotFound.into_response(),
@@ -1455,9 +1439,6 @@ pub struct FormCreate {
     /// Legacy expiry preset (`600`/`3600`/`604800`) or the sentinel `custom`.
     #[serde(default)]
     pub ttl_seconds: Option<String>,
-    /// Expiry slider stop — an index into [`TTL_STOPS`].
-    #[serde(default)]
-    pub ttl_stop: Option<String>,
     /// Custom-expiry amount (with [`Self::ttl_unit`]), used when `ttl_seconds` is `custom`.
     #[serde(default)]
     pub ttl_custom: Option<String>,
@@ -1468,7 +1449,7 @@ pub struct FormCreate {
     #[serde(default)]
     pub link_type: Option<String>,
     /// Force the kind instead of letting the server detect it. Only the result
-    /// page's "share the address as a text link instead" sends it; absent or `auto`
+    /// page's "Share as a Text Link Instead" sends it; absent or `auto`
     /// means detection, which is what the form itself always does.
     #[serde(default)]
     pub kind: Option<String>,
@@ -2311,7 +2292,10 @@ pub mod tests {
         let st = test_state().await;
         let (s, _, body) = send(
             &st,
-            post_body("/", "content=one%0D%0Atwo%0D%0A&kind=text&ttl_stop=7"),
+            post_body(
+                "/",
+                "content=one%0D%0Atwo%0D%0A&kind=text&ttl_custom=1&ttl_unit=h",
+            ),
         )
         .await;
         assert_eq!(s, StatusCode::OK, "body: {body}");
@@ -2364,12 +2348,12 @@ pub mod tests {
                 &st,
                 post_body(
                     "/",
-                    &format!("content=sig%E2%80%8Bned%C2%A0now&ttl_stop=7&link_type=once{answer}"),
+                    &format!("content=sig%E2%80%8Bned%C2%A0now&ttl_custom=1&ttl_unit=h&link_type=once{answer}"),
                 ),
             )
             .await;
             assert_eq!(s, StatusCode::OK, "body: {body}");
-            assert!(body.contains("Nothing is created yet"), "{body}");
+            assert!(body.contains("Remove and Create"), "{body}");
             assert!(body.contains("This text holds 1 hidden character."));
             assert!(body.contains("It also holds 1 special character"));
             assert!(!body.contains("http://yuio.test/"), "a link was made");
@@ -2397,7 +2381,7 @@ pub mod tests {
         ] {
             let (s, _, body) = send(
                 &st,
-                post_body("/", &format!("content={content}&ttl_stop=7")),
+                post_body("/", &format!("content={content}&ttl_custom=1&ttl_unit=h")),
             )
             .await;
             assert_eq!(s, StatusCode::OK, "body: {body}");
@@ -2410,7 +2394,8 @@ pub mod tests {
     #[tokio::test]
     async fn an_address_asks_about_an_emojis_joiners() {
         let st = test_state().await;
-        let text = "content=https://example.com/%F0%9F%91%A8%E2%80%8D%F0%9F%91%A9&ttl_stop=7";
+        let text =
+            "content=https://example.com/%F0%9F%91%A8%E2%80%8D%F0%9F%91%A9&ttl_custom=1&ttl_unit=h";
         let (s, _, body) = send(&st, post_body("/", text)).await;
         assert_eq!(s, StatusCode::OK, "body: {body}");
         assert!(
@@ -2431,7 +2416,7 @@ pub mod tests {
     #[tokio::test]
     async fn the_steps_answers_remove_or_keep() {
         let st = test_state().await;
-        let text = "content=a%E2%80%8Bb%C2%A0c%E2%80%A8d&ttl_stop=7";
+        let text = "content=a%E2%80%8Bb%C2%A0c%E2%80%A8d&ttl_custom=1&ttl_unit=h";
         for (answer, stored) in [
             ("remove", "ab\u{a0}c\nd"),
             ("keep", "a\u{200b}b\u{a0}c\u{2028}d"),
@@ -2455,7 +2440,7 @@ pub mod tests {
     #[tokio::test]
     async fn removing_a_joiner_from_a_domain_makes_a_redirect() {
         let st = test_state().await;
-        let url = "content=https%3A%2F%2Fexa%E2%80%8Dmple.com%2Flogin&ttl_stop=7";
+        let url = "content=https%3A%2F%2Fexa%E2%80%8Dmple.com%2Flogin&ttl_custom=1&ttl_unit=h";
         let (_, _, body) = send(&st, post_body("/", url)).await;
         assert!(
             body.contains("This text holds 1 hidden character."),
@@ -2471,7 +2456,7 @@ pub mod tests {
             ("redirect", "https://example.com/login")
         );
 
-        let path = "content=https%3A%2F%2Fexample.com%2Flo%E2%80%8Dgin&ttl_stop=7";
+        let path = "content=https%3A%2F%2Fexample.com%2Flo%E2%80%8Dgin&ttl_custom=1&ttl_unit=h";
         let (_, _, body) = send(&st, post_body("/", path)).await;
         assert!(
             body.contains("This address holds 1 hidden character."),
@@ -2840,14 +2825,16 @@ pub mod tests {
                 .method("POST")
                 .uri("/")
                 .header("content-type", "application/x-www-form-urlencoded")
-                .body(Body::from(format!("content={content}&ttl_stop=7")))
+                .body(Body::from(format!(
+                    "content={content}&ttl_custom=1&ttl_unit=h"
+                )))
                 .unwrap()
         };
         // An address a redirect will not take is a text link, not a refusal,
         // and the result page says why.
         let (s, _, body) = send(&st, post("gopher%3A%2F%2Fexample.com")).await;
         assert_eq!(s, StatusCode::OK, "body: {body}");
-        assert!(body.contains("Text · expires"), "body: {body}");
+        assert!(body.contains("data-kind=\"Text\""), "body: {body}");
         assert!(
             body.contains("redirect to gopher: addresses"),
             "body: {body}"
@@ -2855,7 +2842,7 @@ pub mod tests {
         // Prose with a colon is plain Text, with nothing to explain.
         let (s, _, body) = send(&st, post("Shopping%3A+oat+milk")).await;
         assert_eq!(s, StatusCode::OK, "body: {body}");
-        assert!(body.contains("Text · expires"), "body: {body}");
+        assert!(body.contains("data-kind=\"Text\""), "body: {body}");
         assert!(!body.contains("so this became a text link"), "body: {body}");
     }
 
@@ -2869,14 +2856,14 @@ pub mod tests {
                 .uri("/")
                 .header("content-type", "application/x-www-form-urlencoded")
                 .body(Body::from(format!(
-                    "content=https%3A%2F%2Fexample.com%2Fpath&ttl_stop=7{extra}"
+                    "content=https%3A%2F%2Fexample.com%2Fpath&ttl_custom=1&ttl_unit=h{extra}"
                 )))
                 .unwrap()
         };
         let (s, _, body) = send(&st, form("")).await;
         assert_eq!(s, StatusCode::OK);
         assert!(
-            body.contains("Share the address as a text link instead"),
+            body.contains("Share as a Text Link Instead"),
             "redirect result should offer the Text alternative"
         );
         assert!(body.contains(r#"name="kind" value="text""#));
@@ -2887,7 +2874,7 @@ pub mod tests {
         assert_eq!(s, StatusCode::OK);
         assert!(body.contains("Text"), "should report a Text link: {body}");
         // Not offered again: a Text link has no other kind to become.
-        assert!(!body.contains("Share the address as a text link instead"));
+        assert!(!body.contains("Share as a Text Link Instead"));
     }
 
     /// Every bare segment routed at the root shadows `/{name}`, so it must also be

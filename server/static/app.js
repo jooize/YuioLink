@@ -469,6 +469,8 @@
             ["circle", { ...round, cx: "8", cy: "8", r: "6.2", "stroke-width": "2", opacity: "0.25" }],
             ...(part ? [["circle", { ...round, cx: "8", cy: "8", r: "6.2", "stroke-width": "2", pathLength: "1", "stroke-dasharray": `${part} 1`, transform: "rotate(-90 8 8)" }]] : []),
         ]);
+    const crossIcon = () =>
+        icon(9, "0 0 10 10", [["path", { ...round, d: "M1.5 1.5 8.5 8.5M8.5 1.5 1.5 8.5", "stroke-width": "1.7" }]]);
     // A bare check: what is set, in a menu.
     const tickIcon = () =>
         icon(14, "0 0 14 14", [["path", { ...round, d: "M2.5 7.5 5.5 10.5 11.5 3.5", "stroke-width": "2" }]]);
@@ -1749,7 +1751,9 @@
                 const clear = document.createElement("button");
                 clear.className = "history-tomb-clear";
                 clear.type = "button";
-                clear.textContent = "Clear";
+                clear.append(crossIcon());
+                clear.title = "Clear";
+                clear.setAttribute("aria-label", "Clear This Line");
                 clear.addEventListener("click", () => clearTombstone(it));
                 li.append(clear);
                 listEl.append(li);
@@ -2051,10 +2055,10 @@
     // stands on the server.
     const tombMessage = (it) => {
         switch (it.tombstone) {
-            case "deleted": return "Removed from this device and deleted from the server";
-            case "gone": return "Removed from this device — the link has expired";
-            case "forgotten": return "Removed from this device — the link still works";
-            default: return "Removed from this device";
+            case "deleted": return "Deleted. The link no longer works.";
+            case "gone": return "Removed. It had expired.";
+            case "forgotten": return "Removed. The link still works.";
+            default: return "Removed";
         }
     };
     // Label for a grace-window Delete button: the action plus the seconds left to use it.
@@ -2892,153 +2896,49 @@
         const metaEl = document.getElementById("link-expiry");
         const panel = document.getElementById("link-panel");
         const resultNoteEl = document.getElementById("result-note");
-        const ttlCustomValue = document.getElementById("ttl-custom-value");
-
-        // --- Expires After: stepped slider + tappable readout ---
-        // The stop ladder; must match TTL_STOPS in web.rs and the slider's range.
-        const TTL_STOPS = [60, 120, 300, 600, 900, 1800, 2700, 3600, 7200, 10800,
-            21600, 43200, 86400, 172800, 259200, 432000, 604800];
+        // --- Expires After: a bar to fill ---
+        // Every stop is as far from the next, so the days have the room they need.
+        const TTL_STOPS = [300, 600, 900, 1800, 2700, 3600, 7200, 10800, 21600, 43200,
+            86400, 172800, 259200, 345600, 432000, 518400, 604800];
         const ttlSlider = document.getElementById("ttl-slider");
-        const ttlReadout = document.getElementById("ttl-readout");
-        const ttlCustomField = document.getElementById("ttl-custom-field");
+        const ttlBar = document.getElementById("ttl-bar");
+        const ttlSeconds = () => TTL_STOPS[Number(ttlSlider.value)];
         const fmtTtl = (secs) => {
-            if (!Number.isFinite(secs)) return "Infinity years"; // digits past float range read as forever
-            if (secs < 3600) { const m = Math.round(secs / 60); return `${m} minute${m === 1 ? "" : "s"}`; }
-            if (secs < 86400) {
-                const h = Math.floor(secs / 3600), m = Math.round((secs % 3600) / 60);
-                return `${h} hour${h === 1 ? "" : "s"}${m ? ` ${m} min` : ""}`;
-            }
-            // Valid values stop at 7 days; the larger units only ever show a
-            // struck-out over-limit fantasy, climbing weeks -> months -> years
-            // and finally scientific notation so it always fits the readout.
-            const days = secs / 86400;
-            if (days < 14) {
-                const d = Math.floor(days), h = Math.round((secs % 86400) / 3600);
-                return `${d} day${d === 1 ? "" : "s"}${h ? ` ${h} h` : ""}`;
-            }
-            if (days < 61) {
-                const w = Math.floor(days / 7), d = Math.round(days % 7);
-                return `${w} week${w === 1 ? "" : "s"}${d ? ` ${d} d` : ""}`;
-            }
-            if (days < 730) {
-                const mo = Math.floor(days / 30.44), d = Math.round(days % 30.44);
-                return `${mo} month${mo === 1 ? "" : "s"}${d ? ` ${d} d` : ""}`;
-            }
-            const y = days / 365.25;
-            if (y < 1e5) {
-                const yr = Math.floor(y), mo = Math.round((days - yr * 365.25) / 30.44);
-                return `${yr} year${yr === 1 ? "" : "s"}${mo ? ` ${mo} mo` : ""}`;
-            }
-            return `${y.toExponential(1)} years`;
+            const [n, unit] = secs < 3600 ? [secs / 60, "minute"] : secs < 86400 ? [secs / 3600, "hour"] : [secs / 86400, "day"];
+            return plural(n, unit);
         };
-        // The concrete deadline under the duration, so "what is set" is unambiguous.
-        const deadlineLabel = (secs) => {
-            const t = new Date(Date.now() + secs * 1000);
-            const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-            const hm = `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`;
-            return `≈ deleted ${days[t.getDay()]} ${hm}`;
-        };
-        const ttlHint = document.querySelector("#ttl-custom-field .custom-hint");
-        const ttlHintDefault = ttlHint?.textContent ?? "";
-        // True when the exact field holds a value above the 7-day ceiling: the
-        // field's synced `max` blocks submission, and the readout/hint show why.
-        const ttlOverLimit = () => {
-            const n = Number.parseInt(ttlCustomValue.value.trim(), 10);
-            return !Number.isNaN(n) && n > Number(ttlCustomValue.max);
-        };
-        // Park the thumb on the stop nearest the duration actually in force, so the
-        // slider never contradicts the readout while the exact field is driving.
-        // Setting .value programmatically fires no "input" event, so this cannot
-        // trip the handler that clears the exact field when the slider is dragged.
-        // An over-limit value pins the thumb to the last stop: the ceiling is where
-        // that duration will land if it is submitted.
-        const syncSliderToSeconds = (secs, over) => {
-            if (!ttlSlider) return;
-            if (over || !Number.isFinite(secs)) {
-                ttlSlider.value = String(TTL_STOPS.length - 1);
-                return;
-            }
-            let best = 0;
-            for (let i = 1; i < TTL_STOPS.length; i += 1) {
-                if (Math.abs(TTL_STOPS[i] - secs) < Math.abs(TTL_STOPS[best] - secs)) best = i;
-            }
-            ttlSlider.value = String(best);
-        };
-
-        const updateTtlReadout = () => {
-            if (!ttlReadout) return;
-            // Over the ceiling: the typed duration is shown struck out in red
-            // with no deletion time, the field and hint flag the value, and the
-            // native bubble speaks on submit. badInput counts too — the browser
-            // sets it for digit strings past ITS float range (~1e308), the same
-            // "too big" one step further, so it reads as Infinity years rather
-            // than a distinct error.
-            const bad = ttlCustomValue.validity.badInput;
-            const over = bad || ttlOverLimit();
-            const secs = bad ? Infinity : ttlSeconds();
-            // The duration in its own span so the wavy "you can specify this"
-            // underline never runs under the deadline label.
-            const dur = document.createElement("span");
-            dur.className = "ttl-dur";
-            dur.textContent = fmtTtl(secs);
-            if (over) {
-                ttlReadout.replaceChildren(dur);
-            } else {
-                const small = document.createElement("small");
-                small.textContent = deadlineLabel(secs);
-                ttlReadout.replaceChildren(dur, small);
-            }
-            syncSliderToSeconds(secs, over);
-            ttlReadout.classList.toggle("ttl-over", over);
-            // Striking out "45 days" corrects a plausible ask; striking out
-            // "3.2e+300 years" belabors it. Absurd magnitudes (scientific
-            // notation, Infinity) stay red but unstruck.
-            ttlReadout.classList.toggle("ttl-absurd", over && secs / 86400 / 365.25 >= 1e5);
-            ttlCustomField?.classList.toggle("over", over);
-            if (ttlHint) ttlHint.textContent = over ? `Longest is ${fmtTtl(MAX_TTL)}.` : ttlHintDefault;
-            ttlCustomValue.setCustomValidity(over && !bad ? `Links can last at most ${fmtTtl(MAX_TTL)}.` : "");
+        const paintTtl = () => {
+            const secs = ttlSeconds();
+            ttlBar.style.setProperty("--part", String(Number(ttlSlider.value) / Number(ttlSlider.max)));
+            document.getElementById("ttl-dur").textContent = fmtTtl(secs);
+            document.getElementById("ttl-until").textContent = untilLabel(secs);
+            ttlSlider.setAttribute("aria-valuetext", `${fmtTtl(secs)}, ${untilLabel(secs)}`);
             paintSettings();
         };
-        // The exact field's ceiling depends on the chosen unit (7 days = 168 hours
-        // = 10080 minutes), so keep its `max` in step with the unit. requestSubmit()
-        // then flags an over-limit value (e.g. 45 days) natively, before the POST,
-        // instead of the user learning the ceiling from a server error.
-        const MAX_TTL = TTL_STOPS[TTL_STOPS.length - 1];
-        const syncCustomMax = () => {
-            const unit = checkedValue("ttl_unit", "h");
-            ttlCustomValue.max = Math.floor(MAX_TTL / (UNIT_SECS[unit] ?? 3600));
+        const setTtl = (stop) => {
+            ttlSlider.value = String(stop);
+            paintTtl();
         };
         const setupTtl = () => {
-            if (!ttlSlider || !ttlReadout) return;
-            // The slider and ticks work without JS (ttl_stop posts natively);
-            // JS adds the live readout, and CSS has already folded the exact
-            // field away behind it (a filled exact field beats the slider).
-            syncCustomMax();
-            ttlSlider.addEventListener("input", () => {
-                ttlCustomValue.value = ""; // the slider takes back over
-                updateTtlReadout();
+            if (!ttlSlider) return;
+            ttlSlider.addEventListener("input", paintTtl);
+            // By touch the whole bar is the control: iOS only lets a range input's
+            // own thumb be dragged. The fill starts as wide as its handle needs.
+            const follow = (event) => {
+                const box = ttlBar.getBoundingClientRect();
+                const handle = Number.parseFloat(getComputedStyle(ttlBar).getPropertyValue("--handle"));
+                const part = (event.clientX - box.left - handle + 8) / (box.width - handle);
+                setTtl(Math.round(Math.min(1, Math.max(0, part)) * Number(ttlSlider.max)));
+            };
+            ttlBar.addEventListener("pointerdown", (event) => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                ttlBar.setPointerCapture(event.pointerId);
+                ttlSlider.focus({ preventScroll: true, focusVisible: false });
+                follow(event);
             });
-            ttlReadout.addEventListener("click", () => {
-                // Closing the exact field on an over-limit value settles it at
-                // the ceiling — tapping the number is accepting what it shows.
-                const open = ttlCustomField.classList.contains("open");
-                if (open && (ttlOverLimit() || ttlCustomValue.validity.badInput)) {
-                    ttlCustomValue.value = ttlCustomValue.max;
-                    updateTtlReadout();
-                }
-                if (ttlCustomField.classList.toggle("open")) ttlCustomValue.focus();
-            });
-            // The labeled landmarks jump straight to their stop.
-            for (const tick of document.querySelectorAll(".ttl-tick"))
-                tick.addEventListener("click", () => {
-                    ttlSlider.value = tick.dataset.stop;
-                    ttlCustomValue.value = "";
-                    updateTtlReadout();
-                });
-            ttlCustomValue.addEventListener("input", updateTtlReadout);
-            for (const r of document.querySelectorAll('input[name="ttl_unit"]'))
-                r.addEventListener("change", () => { syncCustomMax(); updateTtlReadout(); });
-            updateTtlReadout();
+            ttlBar.addEventListener("pointermove", (event) => { if (ttlBar.hasPointerCapture(event.pointerId)) follow(event); });
+            paintTtl();
             setupSettings();
         };
 
@@ -3067,7 +2967,7 @@
             if (!typeButton || !timeButton) return;
             typeButton.querySelector(".setting-value").textContent = LINK_TYPES.find(([v]) => v === linkType())[1];
             timeButton.querySelector(".setting-value").textContent = namedTime()?.[1]
-                ?? ttlReadout.querySelector(".ttl-dur").textContent.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+                ?? fmtTtl(ttlSeconds()).replace(/minutes?/, "min").replace(/\b[a-z]/g, (c) => c.toUpperCase());
         };
         // When a link made now would be gone.
         const untilLabel = (secs) => {
@@ -3104,19 +3004,16 @@
                 const [secs, name, part] = time;
                 return settingItem("t-time", ringIcon(part), name, untilLabel(secs), time === set, () => {
                     ttlPicker.classList.remove("open");
-                    ttlCustomValue.value = "";
-                    ttlSlider.value = String(TTL_STOPS.indexOf(secs));
-                    updateTtlReadout();
+                    setTtl(TTL_STOPS.indexOf(secs));
                     closeMenu(true);
                 });
             });
-            // Anything else: the slider, and the field for an exact time.
+            // Anything else: the bar.
             const other = settingItem("t-time", ringIcon(0), "Specify\u2026", "", !set, () => {
                 closeMenu();
                 ttlPicker.classList.add("open");
-                ttlCustomField.classList.add("open");
-                paintSettings();
-                ttlCustomValue.focus();
+                paintTtl();
+                ttlSlider.focus();
             });
             return [...items, other];
         };
@@ -3173,7 +3070,6 @@
         };
         const clearFormError = () => { if (formError) formError.hidden = true; };
 
-        const UNIT_SECS = { m: 60, h: 3600, d: 86400 };
         // The hidden-character marks over the field (setupFieldMarks).
         let fieldMarks = null;
         // What the form says of a chosen file (setupFiles).
@@ -3182,16 +3078,6 @@
         const checkedValue = (name, fallback) =>
             document.querySelector(`input[name="${name}"]:checked`)?.value ?? fallback;
 
-        const ttlSeconds = () => {
-            // A filled exact field beats the slider (matching the server's form
-            // precedence); otherwise the slider's stop governs.
-            const raw = ttlCustomValue.value.trim();
-            if (raw !== "") {
-                const n = Number.parseInt(raw, 10);
-                if (!Number.isNaN(n)) return n * (UNIT_SECS[checkedValue("ttl_unit", "h")] ?? 3600);
-            }
-            return TTL_STOPS[+(ttlSlider?.value ?? 16)] ?? 604800;
-        };
         // One control picks the type: public (reusable, short, guessable), secret
         // (reusable, long unguessable name), or once (single-use, long name).
         const linkType = () => checkedValue("link_type", "public");
@@ -3240,14 +3126,25 @@
         window.addEventListener("keyup", (e) => { if (e.key === "Alt") setAlt(false); });
         window.addEventListener("blur", () => setAlt(false));
 
+        // As tall as what is in it, up to 40% of the window, or as tall as it was
+        // dragged by its corner, until it is emptied.
+        let dragged = 0;
+        let sized = 0;
         const autosize = () => {
+            if (content.value === "") dragged = 0;
             content.style.height = "auto";
             const h = content.scrollHeight;
-            content.style.height = `${h}px`;
-            // Only scroll once the content exceeds max-height; a single line never does.
-            const maxPx = Number.parseFloat(getComputedStyle(content).maxHeight);
-            content.style.overflowY = !Number.isNaN(maxPx) && h > maxPx ? "auto" : "hidden";
+            sized = dragged || Math.min(h, innerHeight * 0.4);
+            content.style.height = `${sized}px`;
+            // Only scroll once the content is taller; a single line never is.
+            content.style.overflowY = h > sized + 1 ? "auto" : "hidden";
         };
+        // A height nobody here set is one it was dragged to.
+        new ResizeObserver(() => {
+            if (!sized || !content.offsetHeight || Math.abs(content.offsetHeight - sized) < 2) return;
+            dragged = sized = content.offsetHeight;
+            content.style.overflowY = content.scrollHeight > sized + 1 ? "auto" : "hidden";
+        }).observe(content);
 
         content.addEventListener("input", () => {
             autosize();
@@ -3603,6 +3500,7 @@
         let along = new Set(); // names of details to let come along
         let keyworded = false;
         let detailsOpen = false;
+        const detailsWhole = new Set(); // the long groups shown to their end
         // As words: DateTimeOriginal is Date Time Original.
         const inWords = (name) => name.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").replace(/^[a-z]/, (c) => c.toUpperCase());
         // Where an image goes that has room for them. A HEIC has none, but its JPEG does.
@@ -3639,8 +3537,6 @@
             table.className = "details-table";
             table.id = "details-table";
             table.hidden = !detailsOpen;
-            // Scrolled by the keyboard too.
-            table.tabIndex = 0;
             table.setAttribute("role", "group");
             table.setAttribute("aria-label", "What this photo says of itself");
             const say = () => {
@@ -3654,8 +3550,8 @@
             };
             line.addEventListener("click", () => {
                 detailsOpen = !detailsOpen;
-                table.hidden = !detailsOpen;
-                line.setAttribute("aria-expanded", String(detailsOpen));
+                paintDetails();
+                detailsBox.querySelector(".details-line").focus({ preventScroll: true });
             });
             const cell = (tag, text, scope) => {
                 const el = document.createElement(tag);
@@ -3663,11 +3559,19 @@
                 el.append(text);
                 return el;
             };
-            const group = (title, all) => {
+            // The first of a long group, and a line that shows the rest: a box that
+            // scrolls inside the page does not say that it does.
+            const FIRST = 6;
+            const group = (title, all, note = "") => {
                 const body = document.createElement("tbody");
                 const head = document.createElement("tr");
                 head.append(cell("th", title, "rowgroup"));
                 head.firstChild.colSpan = 3;
+                if (note) {
+                    const small = document.createElement("small");
+                    small.textContent = note;
+                    head.firstChild.append(small);
+                }
                 body.append(head);
                 for (const row of all) {
                     const tr = document.createElement("tr");
@@ -3692,6 +3596,26 @@
                     } else value.colSpan = 2;
                     body.append(tr);
                 }
+                // One more is no longer than the line that would hide it.
+                const rest = [...body.rows].slice(1 + Math.max(FIRST, all.filter((row) => row.on?.()).length));
+                if (rest.length > 1 && !detailsWhole.has(title)) {
+                    for (const tr of rest) tr.hidden = true;
+                    const more = document.createElement("button");
+                    more.type = "button";
+                    more.className = "details-more";
+                    more.textContent = `Show ${rest.length} More`;
+                    const tr = document.createElement("tr");
+                    tr.append(cell("td", more));
+                    tr.firstChild.colSpan = 3;
+                    more.addEventListener("click", () => {
+                        detailsWhole.add(title);
+                        for (const row of rest) row.hidden = false;
+                        tr.remove();
+                        rest[0].tabIndex = -1;
+                        rest[0].focus({ preventScroll: true });
+                    });
+                    body.append(tr);
+                }
                 return body;
             };
             const all = document.createElement("table");
@@ -3703,18 +3627,18 @@
                 widths.append(col);
             }
             all.append(widths);
-            const may = rows.filter((row) => row.on);
+            // The ones that are on first, as of when the table was drawn: a row that
+            // moved as it was switched would be gone from under the pointer.
+            const may = rows.filter((row) => row.on).sort((a, b) => b.on() - a.on());
             const never = rows.filter((row) => !row.on);
-            if (asSent) all.append(group("In the file, as it was sent", rows));
+            if (asSent) all.append(group("In the File, As It Was Sent", rows));
             else {
-                if (may.length) all.append(group("Shared if you turn it on", may));
-                if (never.length) all.append(group("Always removed", never));
+                if (may.length) all.append(group("Shared If You Turn It On", may));
+                if (never.length) all.append(group("Always Removed", never, "Of little use to anyone, or able to hold more than it shows."));
             }
             table.append(all);
-            const scrolled = document.getElementById("details-table")?.scrollTop ?? 0;
             say();
             detailsBox.replaceChildren(line, table);
-            table.scrollTop = scrolled;
         };
 
         // The caption: a line under the rest, as tall as what is in it. One the photo
