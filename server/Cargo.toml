@@ -46,7 +46,7 @@ rand.workspace = true
 
 # Share-card image (og:image).
 resvg.workspace = true
-ttf-parser.workspace = true
+skrifa.workspace = true
 qrcode.workspace = true
 phonenumber.workspace = true
 

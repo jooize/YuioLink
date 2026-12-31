@@ -2,7 +2,7 @@
 //!
 //! Builds an SVG card from a template and rasterizes it to PNG with resvg — pure
 //! Rust, no system libraries (it builds `default-features = false, features =
-//! ["text"]`, so the SVG-embedded-raster decoders and system-font loading are
+//! ["fontdb"]`, so the SVG-embedded-raster decoders and system-font loading are
 //! dropped). The fonts are embedded so the card renders identically with no
 //! system fonts installed, e.g. in a slim container. An ordinary card shows the
 //! destination domain — decided, so a shared link reads as trustworthy.
@@ -32,6 +32,8 @@ use icu_properties::{CodePointMapData, CodePointSetData};
 use resvg::tiny_skia;
 use resvg::usvg;
 use resvg::usvg::fontdb::{Database, Family, ID, Query, Source};
+use resvg::usvg::{FontData, FontKey, FontResolver, FontdbResolver};
+use skrifa::MetadataProvider;
 
 /// Embedded fonts (see assets/fonts/LICENSE.txt). Sans for the wordmark/kicker/
 /// foot, Mono for the destination domain (it reads as a precise address).
@@ -158,25 +160,42 @@ fn parse(fonts: &Fonts, svg: &str) -> Option<usvg::Tree> {
     let opt = usvg::Options {
         // Fallback family for any text we didn't explicitly set.
         font_family: SANS.to_string(),
-        fontdb: fonts.db.clone(),
-        // No glyph-by-glyph fallback. usvg shapes the whole line once per
-        // span font, and a fallback face that has every character replaces
-        // the line's glyphs wholesale, so Latin beside Han would draw in the
-        // CJK face. [`hero_runs`] already gave each span a face that has its
-        // characters.
-        font_resolver: usvg::FontResolver {
-            select_fallback: Box::new(|_, _, _| None),
-            ..usvg::FontResolver::default()
-        },
         ..Default::default()
     };
-    usvg::Tree::from_str(svg, &opt).ok()
+    let resolvers = usvg::Resolvers {
+        font: &fonts.resolver,
+        ..Default::default()
+    };
+    usvg::Tree::from_str(svg, &opt, &resolvers).ok()
+}
+
+/// The bundled fonts as usvg asks for them, with no glyph-by-glyph fallback.
+/// usvg shapes the whole line once per span font, and a fallback face that has
+/// every character replaces the line's glyphs wholesale, so Latin beside Han
+/// would draw in the CJK face. [`hero_runs`] already gave each span a face that
+/// has its characters.
+struct NoFallback(FontdbResolver);
+
+impl FontResolver for NoFallback {
+    fn select_font(&self, font: &usvg::Font) -> Option<FontKey> {
+        self.0.select_font(font)
+    }
+
+    fn select_fallback(&self, _: char, _: &usvg::Font, _: &[FontKey]) -> Option<FontKey> {
+        None
+    }
+
+    fn load(&self, key: FontKey) -> Option<FontData> {
+        self.0.load(key)
+    }
 }
 
 /// The bundled fonts, parsed once into a shared, immutable database, and the
 /// faces the hero picks from.
 struct Fonts {
     db: Arc<Database>,
+    /// The same database, as usvg reads it.
+    resolver: NoFallback,
     mono: ID,
     mono_wide: ID,
     noto_sans: ID,
@@ -219,8 +238,11 @@ fn fonts() -> &'static Fonts {
             .map(|f| f.id)
             .filter(|id| !roles.contains(id) && !cjk.iter().any(|(_, c)| c == id))
             .collect();
+        let db = Arc::new(db);
+        let shared = db.clone();
         Fonts {
-            db: Arc::new(db),
+            db,
+            resolver: NoFallback(FontdbResolver::new(move || shared)),
             mono,
             mono_wide,
             noto_sans,
@@ -232,12 +254,15 @@ fn fonts() -> &'static Fonts {
 }
 
 impl Fonts {
+    /// Whether the face maps `c` to a glyph. Read with skrifa, whose
+    /// character map is the one harfrust (usvg's shaper) draws from, so a
+    /// face this calls complete draws no missing glyph.
     fn has(&self, face: ID, c: char) -> bool {
         self.db
             .with_face_data(face, |data, index| {
-                ttf_parser::Face::parse(data, index)
+                skrifa::FontRef::from_index(data, index)
                     .ok()
-                    .and_then(|f| f.glyph_index(c))
+                    .and_then(|f| f.charmap().map(c))
                     .is_some()
             })
             .unwrap_or(false)
@@ -475,7 +500,7 @@ fn fit_hero(fonts: &Fonts, card: &Card) -> Option<(Vec<Run>, f32)> {
 
 fn hero_width(fonts: &Fonts, card: &Card, runs: &[Run]) -> Option<f32> {
     let tree = parse(fonts, &build_svg(card, runs, 100.0))?;
-    Some(tree.node_by_id("hero")?.abs_bounding_box().width())
+    Some(tree.node_by_id("hero")?.abs_bounding_box()?.width())
 }
 
 fn build_svg(card: &Card, runs: &[Run], hero_size: f32) -> String {
@@ -730,6 +755,28 @@ mod tests {
         assert!(text.ends_with('…'), "{text}");
         let width = hero_width(fonts, &card, &runs).unwrap() * size / 100.0;
         assert!(width <= AVAIL, "{width}");
+    }
+
+    /// A vowel sign that follows its letter stands beside it. resvg 0.44 gave
+    /// these no width, and drew the next letter on top of them.
+    #[test]
+    fn a_vowel_sign_takes_its_own_room() {
+        let fonts = fonts();
+        let width = |hero: &str| {
+            let card = Card {
+                kicker: "",
+                hero,
+                blind: false,
+                foot: "",
+            };
+            hero_width(fonts, &card, &hero_runs(fonts, hero).unwrap()).unwrap()
+        };
+        // Each word with and without the sign, in the middle of it.
+        for (with, without) in [("उदाहर", "उदहर"), ("கட்காடு", "கட்கடு"), ("උදාහර", "උදහර")]
+        {
+            let room = width(with) - width(without);
+            assert!(room > 10.0, "{with}: {room} px at 100 px");
+        }
     }
 
     /// Writes a card per sample domain to `$CARD_SPECIMENS`, for looking at

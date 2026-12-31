@@ -2,12 +2,13 @@
 
 usage: build.py NOTO_DIR CJK_DIR EMOJI_DIR OUT_DIR
 
-The card renderer (resvg 0.44) draws only a font's default instance, and
-Noto ships most scripts as variable fonts. Each font here becomes a static
-Regular instance (the weight the card already draws in) with its hinting
-dropped, since the card is rasterized at display sizes where resvg ignores
-hints anyway. Every character and every layout feature is kept, so the
-scripts still shape (Arabic joining, Indic conjuncts).
+Noto ships most scripts as variable fonts, and the card renderer (resvg)
+sets a variable font's weight from the SVG, where the hero asks for bold.
+Each font here becomes a static Regular instance (the weight the card
+already draws in) with its hinting dropped, since the card is rasterized at
+display sizes where resvg ignores hints anyway. Every character and every
+layout feature is kept, so the scripts still shape (Arabic joining, Indic
+conjuncts).
 
 Output is deterministic for a given input: timestamps are kept from the
 source fonts, never set to now.
