@@ -871,6 +871,8 @@
     // of sending one whose link is deleted (initCreate).
     let uploadSize = (it) => (it.size ? humanSize(it.size) : "");
     let stopUpload = () => {};
+    // The button that sends one again, in its row, when it was cut off (initCreate).
+    let uploadRetry = () => null;
     // Set when the user turns persistence off while links exist, to show the warning.
     let warnArmed = false;
 
@@ -1063,7 +1065,7 @@
     // never shows; Text says its lines too when there is more than one. Rows saved
     // before sizes were kept say only why.
     const coverSize = (it) => {
-        if (it.kind === "file") return it.size ? humanSize(it.size) : "";
+        if (it.kind === "file") return uploadSize(it);
         if (!it.chars) return "";
         const chars = plainPlural(Math.ceil(it.chars / 10) * 10, "character");
         return it.kind === "redirect" || !(it.lines > 1) ? chars : `${plainPlural(it.lines, "line")}, ${chars}`;
@@ -1833,7 +1835,8 @@
 
             // Spelling joiners alone get no chip, but their entries still open.
             const cast = Array.isArray(drawn) ? castPanel(it) : null;
-            li.append(well, ...(cast ? [cast] : []), sign, ...(hidden.hasChildNodes() ? [hidden] : []));
+            const retry = uploadRetry(it);
+            li.append(well, ...(retry ? [retry] : []), ...(cast ? [cast] : []), sign, ...(hidden.hasChildNodes() ? [hidden] : []));
             listEl.append(li);
         }
         fitWells();
@@ -4011,8 +4014,14 @@
         // the history's row.
         const paintUpload = (up) => {
             const going = uploads.has(up.entry.id);
-            const size = document.querySelector(`.history-well[data-for="${up.entry.id}"] .history-file-size`);
+            const well = document.querySelector(`.history-well[data-for="${up.entry.id}"]`);
+            const size = well?.querySelector(".history-file-size");
             if (size) size.textContent = uploadSize(up.entry);
+            const covered = well?.querySelector(".history-cover-size");
+            if (covered) covered.textContent = `\u00b7 ${uploadSize(up.entry)}`;
+            well?.parentElement.querySelector(".history-retry")?.remove();
+            const retry = uploadRetry(up.entry);
+            if (retry) well?.after(retry);
             const line = document.getElementById("result-sending");
             if (!line || panel.dataset.entry !== up.entry.id) return;
             line.hidden = !going;
@@ -4046,6 +4055,21 @@
             if (!up) return it.size ? humanSize(it.size) : "";
             if (up.trouble) return "Cut off";
             return up.part < 1 ? `${Math.floor(up.part * 100)}% of ${humanSize(up.whole)}` : "Finishing\u2026";
+        };
+        uploadRetry = (it) => {
+            const up = uploads.get(it.id);
+            if (!up?.trouble) return null;
+            const again = document.createElement("button");
+            again.type = "button";
+            again.className = "redo-btn history-retry";
+            again.textContent = "Try Again";
+            again.setAttribute("aria-label", `Try Again, ${up.entry.name}`);
+            again.addEventListener("click", () => {
+                // It goes away with the click, and the focus with it.
+                again.closest(".history-item")?.querySelector(".history-dots")?.focus({ preventScroll: true });
+                sendFile(up);
+            });
+            return again;
         };
         stopUpload = (name) => {
             for (const up of uploads.values()) {

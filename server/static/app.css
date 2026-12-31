@@ -4661,6 +4661,9 @@ html.history-collapsed .history-body {
     white-space: nowrap;
 }
 
+/* Under the bubble of a file whose sending was cut off. */
+.history-retry { width: fit-content; margin-top: 6px; padding: 8px 14px; }
+
 /* An image's row shows it, with its name and size beside it. */
 .history-well:has(.history-thumb) { padding: 7px 16px 7px 7px; }
 .history-well-body:has(.history-thumb) { display: flex; align-items: center; gap: 11px; }
