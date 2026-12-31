@@ -39,6 +39,8 @@ pub struct LinkDetail {
     pub file_sha256: Option<String>,
     /// The type of the picture its page shows for it, beside it.
     pub view_type: Option<String>,
+    /// Shared by someone neither invited nor trusted.
+    pub from_anyone: bool,
     /// The words it is filed under, one to a line.
     pub file_keywords: Option<String>,
     /// Whether some of what its camera wrote was let come along.
@@ -57,7 +59,7 @@ macro_rules! link_columns {
         "name, kind, content, content_type, uses, created_at, expires_at, max_uses, \
          file_name, file_size, file_width, file_height, clean_type, copy_type, file_until, \
          file_caption, file_location, file_holds, file_state, file_sha256, \
-         view_type, file_keywords, file_chosen, arriving_size"
+         view_type, file_keywords, file_chosen, arriving_size, from_anyone"
     };
 }
 
@@ -97,6 +99,7 @@ pub struct Awaited<'a> {
     /// What it is called, where its page may say so before it is here.
     pub name: Option<&'a str>,
     pub invite_id: Option<i64>,
+    pub from_anyone: bool,
 }
 
 /// See [`NewLink::file`].
@@ -119,6 +122,8 @@ pub struct NewFile<'a> {
     pub sha256: &'a str,
     /// The invite it was shared with, if any.
     pub invite_id: Option<i64>,
+    /// Shared by someone neither invited nor trusted.
+    pub from_anyone: bool,
 }
 
 /// Live name counts per word-tier: `[0]` = live 1-word names, `[1]` = 2-word, and
@@ -291,8 +296,8 @@ pub async fn insert_link(
             "INSERT INTO links (name, kind, content, content_type, expires_at, max_uses, creator_token_hash, words, \
                  file_name, file_size, file_width, file_height, invite_id, clean_type, copy_type, copy_size, \
                  file_caption, file_location, file_holds, file_state, file_sha256, view_type, view_size, \
-                 file_keywords, file_chosen, arriving_size, arriving_until) \
-             VALUES (?, ?, ?, ?, datetime('now', '+' || ? || ' seconds'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', '+' || ? || ' minutes')) \
+                 file_keywords, file_chosen, from_anyone, arriving_size, arriving_until) \
+             VALUES (?, ?, ?, ?, datetime('now', '+' || ? || ' seconds'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', '+' || ? || ' minutes')) \
              RETURNING expires_at",
         )
         .bind(&name)
@@ -320,6 +325,7 @@ pub async fn insert_link(
         .bind(link.file.as_ref().and_then(|f| f.view).map(|(_, n)| n as i64))
         .bind(link.file.as_ref().and_then(|f| f.keywords))
         .bind(link.file.as_ref().is_some_and(|f| f.chosen))
+        .bind(link.file.as_ref().is_some_and(|f| f.from_anyone) || link.awaits.as_ref().is_some_and(|a| a.from_anyone))
         .bind(link.awaits.as_ref().map(|a| a.size as i64))
         .bind(link.awaits.as_ref().map(|_| WAIT_MINUTES))
         .fetch_one(pool)
@@ -493,12 +499,23 @@ pub async fn files_known(
     Ok(ids.into_iter().collect())
 }
 
+/// The bytes one link holds: of its file, or announced for it.
+macro_rules! bytes_held {
+    () => {
+        "(CASE WHEN content != '' THEN \
+             file_size + COALESCE(copy_size, 0) + COALESCE(view_size, 0) \
+          WHEN withdrawn = 0 THEN COALESCE(arriving_size, 0) ELSE 0 END)"
+    };
+}
+
 /// The bytes links hold.
 pub struct Held {
     /// Of files kept now, and of what is beside them.
     pub kept: u64,
     /// Announced for files that are still on their way.
     pub announced: u64,
+    /// Both, for files from anyone.
+    pub from_anyone: u64,
 }
 
 impl Held {
@@ -508,18 +525,38 @@ impl Held {
 }
 
 pub async fn files_held(pool: &SqlitePool) -> Result<Held, sqlx::Error> {
-    let (kept, announced): (i64, i64) = sqlx::query_as(
+    let (kept, announced, from_anyone): (i64, i64, i64) = sqlx::query_as(concat!(
         "SELECT COALESCE(SUM(CASE WHEN content != '' THEN \
              file_size + COALESCE(copy_size, 0) + COALESCE(view_size, 0) END), 0), \
-             COALESCE(SUM(CASE WHEN withdrawn = 0 THEN arriving_size END), 0) \
-         FROM links WHERE kind = 'file'",
-    )
+             COALESCE(SUM(CASE WHEN withdrawn = 0 THEN arriving_size END), 0), \
+             COALESCE(SUM(CASE WHEN from_anyone THEN ",
+        bytes_held!(),
+        " END), 0) FROM links WHERE kind = 'file'"
+    ))
     .fetch_one(pool)
     .await?;
     Ok(Held {
         kept: kept.max(0) as u64,
         announced: announced.max(0) as u64,
+        from_anyone: from_anyone.max(0) as u64,
     })
+}
+
+/// The bytes of files from anyone that the links `names` hold.
+pub async fn files_held_by(pool: &SqlitePool, names: &[String]) -> Result<u64, sqlx::Error> {
+    let mut all = 0;
+    for name in names {
+        let held: Option<i64> = sqlx::query_scalar(concat!(
+            "SELECT ",
+            bytes_held!(),
+            " FROM links WHERE name = ? AND kind = 'file' AND from_anyone"
+        ))
+        .bind(name)
+        .fetch_optional(pool)
+        .await?;
+        all += held.unwrap_or(0).max(0) as u64;
+    }
+    Ok(all)
 }
 
 /// How long a link waits for a file that is not coming, in minutes. Long enough to

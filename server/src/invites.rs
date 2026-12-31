@@ -91,6 +91,12 @@ fn whole(amount: &str) -> String {
     amount.replace(' ', "\u{a0}")
 }
 
+/// The largest file `who` may share now, in words.
+async fn largest(state: &AppState, who: &Uploader) -> String {
+    let most = state.files.most(&state.pool, who).await.unwrap_or(0);
+    whole(&human_size(most))
+}
+
 fn page(title: &str, body: Markup) -> Markup {
     document_short(
         &format!("YuioLink \u{2014} {title}"),
@@ -105,7 +111,10 @@ fn page(title: &str, body: Markup) -> Markup {
 
 /// `GET /invite` — whether this browser may share files, why, and until when.
 pub async fn status(State(state): State<AppState>, MayUpload(who): MayUpload) -> Response {
-    let limit = whole(&human_size(state.files.max_file));
+    let limit = match &who {
+        Some(who) => largest(&state, who).await,
+        None => String::new(),
+    };
     let body = match &who {
         Some(Uploader::Invited { until, .. }) => html! {
             p.meta.block-text {
@@ -121,6 +130,13 @@ pub async fn status(State(state): State<AppState>, MayUpload(who): MayUpload) ->
             p.meta.block-text {
                 "You are on a network this site trusts, so you can share files and images up to "
                 (limit) "."
+            }
+            a.btn.btn-block href="/" { "Share Something" }
+        },
+        Some(Uploader::Anyone { .. }) => html! {
+            p.meta.block-text {
+                "Anyone can share files and images here, now up to " (limit) ". The larger one is, "
+                "the shorter it can stay. An invite from whoever runs this site lifts that."
             }
             a.btn.btn-block href="/" { "Share Something" }
         },
@@ -151,7 +167,7 @@ pub async fn show(State(state): State<AppState>, Path(token): Path<String>) -> R
         p.meta.block-text {
             "Accept, and this browser can share files and images here for "
             strong { (whole(&humanize_duration(seconds))) } ", up to "
-            (whole(&human_size(state.files.max_file))) " each. Every one still expires within "
+            (largest(&state, &Uploader::Network).await) " each. Every one still expires within "
             (whole(&humanize_duration(state.max_ttl_secs))) "."
         }
         form method="post" action={ "/invite/" (token) } {

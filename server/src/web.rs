@@ -29,7 +29,7 @@ use yuiolink_core::{
     ContentType, DEFAULT_ALLOWED_SCHEMES, Kind, detect_kind, has_scheme, validate_redirect,
 };
 
-use crate::access::{MayUpload, Networks};
+use crate::access::{MayUpload, Networks, Uploader};
 use crate::config::{DEFAULT_TTL_SECS, MIN_TTL_SECS};
 use crate::db::{self, LinkDetail, NewLink};
 use crate::ratelimit::RateLimiter;
@@ -458,9 +458,24 @@ struct Created {
 
 pub async fn index(State(state): State<AppState>, MayUpload(who): MayUpload) -> Response {
     // The file control is on the page only for someone who may use it.
-    let max_file = who.map(|_| state.files.max_file);
-    let page = Html(views::index_page(state.max_ttl_secs, max_file).into_string());
-    if max_file.is_some() {
+    let share = match &who {
+        Some(who) => match state.files.most(&state.pool, who).await {
+            Ok(most) => Some(views::MayShare {
+                most,
+                amount: match who {
+                    Uploader::Anyone { .. } => state.files.anyone().map(|a| a.amount()),
+                    _ => None,
+                },
+            }),
+            Err(e) => {
+                tracing::error!(error = ?e, "could not tell the room for files");
+                None
+            }
+        },
+        None => None,
+    };
+    let page = Html(views::index_page(state.max_ttl_secs, share.as_ref()).into_string());
+    if share.is_some() {
         ([crate::security::OWN_FORMS], page).into_response()
     } else {
         page.into_response()
@@ -1195,11 +1210,7 @@ fn plain_terms(
 
 /// `curl -F file=@photo.jpg [-F ttl=1d] [-F uses=1] https://yuio.link/create`,
 /// from a network that may share files.
-async fn create_plain_file(
-    state: &AppState,
-    who: Option<crate::access::Uploader>,
-    req: Request,
-) -> Response {
+async fn create_plain_file(state: &AppState, who: Option<Uploader>, req: Request) -> Response {
     let headers = req.headers().clone();
     let refuse =
         |status: StatusCode, message: &str| (status, format!("{message}\n")).into_response();

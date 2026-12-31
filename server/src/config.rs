@@ -16,8 +16,6 @@ pub const DEFAULT_TTL_SECS: i64 = 24 * 60 * 60;
 pub const DEFAULT_MAX_TTL_SECS: i64 = 7 * 24 * 60 * 60;
 /// Default interval between reaper sweeps (seconds).
 pub const DEFAULT_REAP_SECS: u64 = 60;
-/// Default largest file, in megabytes.
-pub const DEFAULT_MAX_FILE_MB: u64 = 250;
 /// Default room for all files together, in percent of what the disk has for them.
 pub const DEFAULT_FILES_PERCENT: u8 = 50;
 /// Default free space files never take, in megabytes.
@@ -47,6 +45,9 @@ pub struct Config {
     pub files_dir: PathBuf,
     /// Largest file, in bytes (`YUIOLINK_MAX_FILE_MB`).
     pub max_file_bytes: u64,
+    /// How much anyone may share without an invite, in megabytes times days
+    /// (`YUIOLINK_ANYONE_MB_DAYS`). Unset, nobody may.
+    pub anyone_mb_days: Option<u64>,
     /// Room for all of them, in percent of the disk's free space and what they
     /// already take (`YUIOLINK_FILES_PERCENT`).
     pub files_percent: u8,
@@ -76,6 +77,14 @@ fn number(name: &str, default: u64, max: u64, what: &str) -> anyhow::Result<u64>
             .filter(|n| (1..=max).contains(n))
             .ok_or_else(|| anyhow::anyhow!("{name}: `{v}` is not a number of {what}, 1 to {max}")),
         Err(_) => Ok(default),
+    }
+}
+
+/// The same up to a million, or `None` when it is not set.
+fn number_if_set(name: &str, what: &str) -> anyhow::Result<Option<u64>> {
+    match env::var_os(name) {
+        Some(_) => number(name, 0, 1_000_000, what).map(Some),
+        None => Ok(None),
     }
 }
 
@@ -119,12 +128,9 @@ impl Config {
 
         Ok(Self {
             files_dir,
-            max_file_bytes: number(
-                "YUIOLINK_MAX_FILE_MB",
-                DEFAULT_MAX_FILE_MB,
-                1_000_000,
-                "megabytes",
-            )? * 1_000_000,
+            max_file_bytes: number_if_set("YUIOLINK_MAX_FILE_MB", "megabytes")?
+                .map_or(u64::MAX, |n| n * 1_000_000),
+            anyone_mb_days: number_if_set("YUIOLINK_ANYONE_MB_DAYS", "megabyte-days")?,
             files_percent: number(
                 "YUIOLINK_FILES_PERCENT",
                 DEFAULT_FILES_PERCENT.into(),

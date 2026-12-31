@@ -24,6 +24,7 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use crate::access::{MayUpload, Uploader, from_another_site};
+use crate::anyone;
 use crate::config::DEFAULT_TTL_SECS;
 use crate::db;
 use crate::details;
@@ -135,7 +136,12 @@ pub async fn read(
     who: Option<&Uploader>,
     req: Request,
 ) -> Result<Sent, UploadError> {
-    read_for(state, who.is_some(), None, req).await
+    let most = match who {
+        Some(who @ Uploader::Anyone { .. }) => state.files.most(&state.pool, who).await?,
+        Some(_) => u64::MAX,
+        None => 0,
+    };
+    read_for(state, who.is_some(), most, None, req).await
 }
 
 /// The same, for a link that waits for this file when `underway` is given. Whether
@@ -143,6 +149,7 @@ pub async fn read(
 async fn read_for(
     state: &AppState,
     allowed: bool,
+    most: u64,
     mut underway: Option<Underway>,
     mut req: Request,
 ) -> Result<Sent, UploadError> {
@@ -218,7 +225,11 @@ async fn read_for(
         if underway.is_none() && !state.limiter.allow(&client) {
             return Err(UploadError::TooFast);
         }
-        let mut receiving = state.files.receive(&state.pool, underway.take()).await?;
+        let mut receiving = state
+            .files
+            .receive(&state.pool, underway.take())
+            .await?
+            .at_most(most);
         receiving.write(&first).await?;
         while let Some(chunk) = Receiving::patiently(part.chunk()).await?.map_err(broken)? {
             receiving.write(&chunk).await?;
@@ -610,9 +621,9 @@ pub async fn api_announce(
     headers: HeaderMap,
     Json(req): Json<Announced>,
 ) -> Response {
-    if who.is_none() {
+    let Some(who) = who else {
         return api_error(&UploadError::NotAllowed);
-    }
+    };
     if from_another_site(&headers, &state.base_url) {
         return api_error(&UploadError::AnotherSite);
     }
@@ -627,16 +638,17 @@ pub async fn api_announce(
     let uses = Ok(req.max_uses);
     let mut errors = Vec::new();
     web::check_terms(&state, &ttl, &uses, &mut errors);
+    check_time(&state, &who, req.size, &ttl, &mut errors);
     let (Ok(ttl_seconds), Ok(max_uses), true) = (ttl, uses, errors.is_empty()) else {
         return web::ApiError::BadRequest(errors).into_response();
     };
     let refused = match req.size {
         0 => Some(FileError::Empty),
-        n if n > state.files.max_file + files::IMAGE_MAX => {
+        n if n > state.files.max_file.saturating_add(files::IMAGE_MAX) => {
             Some(FileError::TooLarge(state.files.max_file))
         }
         n => match state.files.has_room(&state.pool, n).await {
-            Ok(true) => None,
+            Ok(true) => state.files.check_share(&state.pool, &who, n).await.err(),
             Ok(false) => Some(FileError::Full),
             Err(e) => Some(e),
         },
@@ -661,14 +673,18 @@ pub async fn api_announce(
             awaits: Some(db::Awaited {
                 size: req.size,
                 name: name.as_deref(),
-                invite_id: who.as_ref().and_then(Uploader::invite_id),
+                invite_id: who.invite_id(),
+                from_anyone: matches!(who, Uploader::Anyone { .. }),
             }),
         },
         &web::occupancy_snapshot(&state.occupancy),
     )
     .await;
     match made {
-        Ok(link) => created(&state, link, Some(token), None),
+        Ok(link) => {
+            remember(&state, &who, &link.name, ttl_seconds);
+            created(&state, link, Some(token), None)
+        }
         Err(e) => {
             tracing::error!(error = %e, "failed to insert a link for a file");
             web::ApiError::Internal.into_response()
@@ -701,7 +717,7 @@ pub async fn api_put_file(
         let error = serde_json::json!({ "error": "This file is already on its way." });
         return (StatusCode::CONFLICT, Json(error)).into_response();
     };
-    let sent = match read_for(&state, true, Some(underway), req).await {
+    let sent = match read_for(&state, true, u64::MAX, Some(underway), req).await {
         Ok(sent) => sent,
         Err(e) => return api_error(&e),
     };
@@ -778,7 +794,7 @@ fn api_error(e: &UploadError) -> Response {
 }
 
 /// What a link's row says of a file.
-fn row_of(file: &Received, invite_id: Option<i64>) -> db::NewFile<'_> {
+fn row_of<'a>(file: &'a Received, who: Option<&Uploader>) -> db::NewFile<'a> {
     db::NewFile {
         name: &file.name,
         size: file.size,
@@ -793,7 +809,8 @@ fn row_of(file: &Received, invite_id: Option<i64>) -> db::NewFile<'_> {
         holds: file.holds.map(Holds::as_str),
         state: file.state.as_str(),
         sha256: &file.sha256,
-        invite_id,
+        invite_id: who.and_then(Uploader::invite_id),
+        from_anyone: matches!(who, Some(Uploader::Anyone { .. })),
     }
 }
 
@@ -810,6 +827,17 @@ pub async fn store(
 ) -> Result<db::InsertedLink, CreateError> {
     let mut errors = Vec::new();
     web::check_terms(state, &ttl_seconds, &max_uses, &mut errors);
+    let sent = file.size + file.view.as_ref().map_or(0, |v| v.1);
+    if let Some(who) = who {
+        check_time(state, who, sent, &ttl_seconds, &mut errors);
+        // Again now that it is here: others may have come in beside it.
+        if let Err(e) = state.files.check_share(&state.pool, who, sent).await {
+            errors.push(FieldError {
+                field: "file".into(),
+                message: UploadError::File(e).say().1,
+            });
+        }
+    }
     let (Ok(ttl_seconds), Ok(max_uses), true) = (ttl_seconds, max_uses, errors.is_empty()) else {
         return Err(CreateError::BadRequest(errors));
     };
@@ -823,7 +851,7 @@ pub async fn store(
             max_uses,
             secret,
             creator_token,
-            file: Some(row_of(&file, who.and_then(Uploader::invite_id))),
+            file: Some(row_of(&file, who)),
             awaits: None,
         },
         &web::occupancy_snapshot(&state.occupancy),
@@ -834,7 +862,42 @@ pub async fn store(
         CreateError::Internal
     })?;
     file.keep();
+    if let Some(who) = who {
+        remember(state, who, &link.name, ttl_seconds);
+    }
     Ok(link)
+}
+
+/// Whether a file of `size` bytes may stay that long, when anyone may share it.
+fn check_time(
+    state: &AppState,
+    who: &Uploader,
+    size: u64,
+    ttl_seconds: &Result<i64, String>,
+    errors: &mut Vec<FieldError>,
+) {
+    let (Uploader::Anyone { .. }, Some(anyone), Ok(ttl)) = (who, state.files.anyone(), ttl_seconds)
+    else {
+        return;
+    };
+    let longest = anyone.longest(size);
+    if *ttl > longest && *ttl <= state.max_ttl_secs {
+        errors.push(FieldError {
+            field: "ttl_seconds".into(),
+            message: format!(
+                "A file of {} can stay up to {} without an invite.",
+                human_size(size),
+                anyone::longest_says(longest)
+            ),
+        });
+    }
+}
+
+/// Keeps in mind whose link it is, for their share of the room.
+fn remember(state: &AppState, who: &Uploader, name: &str, ttl_seconds: i64) {
+    if let (Uploader::Anyone { sender }, Some(anyone)) = (who, state.files.anyone()) {
+        anyone.made(sender, name, ttl_seconds);
+    }
 }
 
 /// `GET /{name}/{address}` — the file itself: an image as what it is, anything
@@ -890,7 +953,7 @@ pub async fn serve(
         Ok(None) => return AppError::NotFound.into_response(),
         Err(e) => return AppError::internal(e).into_response(),
     };
-    let anywhere = shown.is_some() && !revealed;
+    let anywhere = shown.is_some() && !revealed && !d.from_anyone;
     (
         [
             (
@@ -1706,6 +1769,107 @@ mod tests {
         assert_eq!(db::files_held(&st.pool).await.unwrap().announced, 0);
         let res = from(&st, TRUSTED, put(&made, &[], "late.pdf", &[7; 30])).await;
         assert_eq!(res.status, StatusCode::NOT_FOUND);
+    }
+
+    /// Nobody, as far as this server knows, and another.
+    const OTHER: &str = "198.51.100.4";
+
+    #[tokio::test]
+    async fn anyone_has_a_part_of_the_room() {
+        let mut st = test_state().await;
+        // Half of it for everyone uninvited, a quarter for one.
+        st.files = files::tests::test_store(u64::MAX, 40_000_000).for_anyone(Some(350));
+        let ask = |mb: u64| {
+            announce(serde_json::json!({ "size": mb * 1_000_000, "ttl_seconds": 604_800 }))
+        };
+        let first = from(&st, STRANGER, ask(9)).await;
+        assert_eq!(first.status, StatusCode::CREATED, "{}", first.text());
+        let res = from(&st, STRANGER, ask(2)).await;
+        assert_eq!(res.status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert!(res.text().contains("the limit is 1 MB"), "{}", res.text());
+        assert_eq!(from(&st, OTHER, ask(10)).await.status, StatusCode::CREATED);
+        // Nineteen of the twenty are taken, whoever asks next.
+        let res = from(&st, "198.51.100.5", ask(2)).await;
+        assert_eq!(res.status, StatusCode::PAYLOAD_TOO_LARGE);
+        // The other half is still there for the ones who are trusted.
+        assert_eq!(
+            from(&st, TRUSTED, ask(20)).await.status,
+            StatusCode::CREATED
+        );
+        // Deleting gives a share back.
+        let made = first.json();
+        let delete = Request::builder()
+            .method("DELETE")
+            .uri(format!("/api/v0/links/{}", made["name"].as_str().unwrap()))
+            .header(
+                "authorization",
+                format!("Bearer {}", made["creator_token"].as_str().unwrap()),
+            )
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            from(&st, STRANGER, delete).await.status,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            from(&st, STRANGER, ask(9)).await.status,
+            StatusCode::CREATED
+        );
+    }
+
+    #[tokio::test]
+    async fn for_anyone_size_decides_the_time() {
+        let mut st = test_state().await;
+        st.files = files::tests::test_store(u64::MAX, 400_000_000).for_anyone(Some(1));
+        let ask =
+            |ttl: i64| announce(serde_json::json!({ "size": 12_000_000, "ttl_seconds": ttl }));
+        // One megabyte-day is twelve megabytes for two hours.
+        assert_eq!(
+            from(&st, STRANGER, ask(7200)).await.status,
+            StatusCode::CREATED
+        );
+        let res = from(&st, STRANGER, ask(7201)).await;
+        assert_eq!(res.status, StatusCode::BAD_REQUEST);
+        assert!(res.text().contains("up to 120 minutes"), "{}", res.text());
+        assert_eq!(
+            from(&st, TRUSTED, ask(604_800)).await.status,
+            StatusCode::CREATED
+        );
+
+        // The same in one request, where the size is only known at the end.
+        let big = vec![1; 2_000_000];
+        let send = |ttl: &str| form(API, &[("ttl_seconds", ttl)], &[("a.bin", &big)]);
+        assert_eq!(
+            from(&st, OTHER, send("43200")).await.status,
+            StatusCode::CREATED
+        );
+        let res = from(&st, OTHER, send("50000")).await;
+        assert_eq!(res.status, StatusCode::BAD_REQUEST, "{}", res.text());
+    }
+
+    #[tokio::test]
+    async fn a_strangers_image_shows_only_here() {
+        let mut st = test_state().await;
+        st.files = files::tests::test_store(u64::MAX, 40_000_000).for_anyone(Some(350));
+        for (who, policy) in [(STRANGER, "same-origin"), (TRUSTED, "cross-origin")] {
+            let j = from(&st, who, form(API, &[], &[("a.png", &fixtures::png(&[]))]))
+                .await
+                .json();
+            let path = j["file"]["path"].as_str().unwrap().to_owned();
+            let got = from(&st, OTHER, get(&path)).await;
+            assert_eq!(got.header("cross-origin-resource-policy"), policy, "{who}");
+        }
+        // The form is there for them, and says what it takes.
+        let page = from(&st, STRANGER, get("/")).await.text();
+        assert!(page.contains("data-amount=\"30240000000000\""), "{page}");
+        assert!(
+            !from(&st, TRUSTED, get("/"))
+                .await
+                .text()
+                .contains("data-amount")
+        );
+        let page = from(&st, STRANGER, get("/invite")).await.text();
+        assert!(page.contains("Anyone can share files"), "{page}");
     }
 
     #[tokio::test]

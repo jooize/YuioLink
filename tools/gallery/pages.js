@@ -3,7 +3,7 @@
 //
 //   name     what the gallery calls it
 //   as       who is visiting: "trusted" (may share files, the default),
-//            "stranger" (may not) or "invited"
+//            "stranger" (within limits) or "invited"
 //   script   false shows the page as a browser without JavaScript does
 //   open     makes what the page needs; returns its address, or a form to send
 //            as { post, fields }
@@ -42,7 +42,8 @@ const attachPhoto = then(attach("Lake.jpeg", sample("photo.jpeg")), (on) => on.s
 export const GROUPS = [
     ["Front page", [
         { name: "Empty", open: () => "/" },
-        { name: "For someone who may not share files", as: "stranger", open: () => "/" },
+        { name: "Without an invite: a large file", as: "stranger", open: () => "/", steps: then(attach("Lake.mov", () => new Uint8Array(1.8e8)), click("#set-time")) },
+        { name: "Without an invite: its time", as: "stranger", open: () => "/", steps: then(attach("Lake.mov", () => new Uint8Array(1.8e8)), click("#set-time"), click(".setting-item", "Specify")) },
         { name: "Without JavaScript", script: false, open: () => "/" },
         { name: "Keyboard shortcuts", open: () => "/", steps: click("#kbd-help") },
         { name: "Link type menu", open: () => "/", steps: click("#set-type") },
@@ -122,7 +123,7 @@ export const GROUPS = [
     ["Invites", [
         { name: "An invite", as: "stranger", open: () => invite.path() },
         { name: "An invite that is over", as: "stranger", open: () => "/invite/used-up" },
-        { name: "Not invited", as: "stranger", open: () => "/invite" },
+        { name: "Without an invite", as: "stranger", open: () => "/invite" },
         { name: "Invited", as: "invited", open: async () => { await invite.accept(); return "/invite"; } },
         { name: "On a trusted network", open: () => "/invite" },
     ]],

@@ -728,15 +728,26 @@ fn file_icon(size: u8) -> Markup {
     }
 }
 
+/// What the visitor of the front page may share.
+pub struct MayShare {
+    /// The largest file there is room for, in bytes.
+    pub most: u64,
+    /// Without an invite, the most a file's size times its time may be, in bytes
+    /// times seconds.
+    pub amount: Option<u64>,
+}
+
 /// The control that picks a file. The input works by itself; with script it is
 /// drawn as the paper clip of its label, and app.js shows what was picked, takes
 /// a file dropped or pasted on the composer, and says when one is too large
 /// before it is sent.
-fn file_control(max: u64) -> Markup {
+fn file_control(share: &MayShare) -> Markup {
+    let max = share.most;
     let limit = crate::files::human_size(max);
     html! {
         span.attach {
             input #file type="file" name="file" data-max=(max) data-limit=(limit)
+                data-amount=[share.amount]
                 data-image-max=(files::IMAGE_MAX)
                 data-reader=(asset_url("/static/photo.js"))
                 data-can-keep=(crate::details::names())
@@ -771,9 +782,8 @@ fn file_control(max: u64) -> Markup {
 /// result page comes back); `app.js` progressively enhances it with live type
 /// detection, keyboard shortcuts, an in-place result, and copy.
 ///
-/// `max_file` is the largest file this visitor may share, in bytes, or `None`
-/// for a visitor who may not: the page then has no file control at all.
-pub fn index_page(max_ttl_secs: i64, max_file: Option<u64>) -> Markup {
+/// `share` is what this visitor may share of files, or `None` for a visitor who may not: the page then has no file control at all.
+pub fn index_page(max_ttl_secs: i64, share: Option<&MayShare>) -> Markup {
     let body = html! {
         p { "Wieldy Ephemeral Links" }
 
@@ -812,7 +822,7 @@ pub fn index_page(max_ttl_secs: i64, max_file: Option<u64>) -> Markup {
         // Multipart only where there is a file control, since a file travels in
         // no other form encoding.
         form #create-form method="post" action="/"
-            enctype=[max_file.map(|_| "multipart/form-data")] {
+            enctype=[share.map(|_| "multipart/form-data")] {
             label.visually-hidden for="content" { "Link or text to share" }
             // One bubble to write in: the field, then a line with what kind of link
             // it will be, how long it lasts, and the button that makes it.
@@ -822,11 +832,11 @@ pub fn index_page(max_ttl_secs: i64, max_file: Option<u64>) -> Markup {
                 div.hc-field #hc-field {
                     textarea #content.form-control name="content" rows="1"
                         autocomplete="off" autocapitalize="off" spellcheck="false"
-                        placeholder=(if max_file.is_some() { "Link, text or file to share" } else { "Link or text to share" })
+                        placeholder=(if share.is_some() { "Link, text or file to share" } else { "Link or text to share" })
                         autofocus {}
                 }
                 // Stands in for the field while a file is chosen (app.js).
-                @if max_file.is_some() {
+                @if share.is_some() {
                     div.attached #attached role="group" aria-label="File to share" hidden {}
                 }
                 // Shown by CSS once there is something to clear, and only with
@@ -838,7 +848,7 @@ pub fn index_page(max_ttl_secs: i64, max_file: Option<u64>) -> Markup {
                     }
                 }
                 div.composer-bar {
-                    @if let Some(max) = max_file { (file_control(max)) }
+                    @if let Some(share) = share { (file_control(share)) }
                     // Each opens a menu (app.js) that sets the real controls
                     // under the composer. Without script those are shown instead.
                     (setting_button("set-type", "Link type: ", "Public"))
@@ -846,11 +856,13 @@ pub fn index_page(max_ttl_secs: i64, max_file: Option<u64>) -> Markup {
                     button #submit.btn type="submit" { "Create Link" }
                 }
             }
+            // How long a chosen file may stay, where its size decides (app.js).
+            @if share.is_some_and(|s| s.amount.is_some()) { p.form-note #file-stay hidden {} }
             // Why input that looks like an address will be a text link (app.js).
             p.form-note #form-note aria-live="polite" hidden {}
             p.form-error #form-error role="alert" hidden {}
             // What a chosen photo says of itself (app.js).
-            @if max_file.is_some() { div.details #details hidden {} }
+            @if share.is_some() { div.details #details hidden {} }
 
             // The type, as plain radios: all there is without script, and what the
             // composer's menu sets with it (CSS hides them then).
@@ -883,6 +895,7 @@ pub fn index_page(max_ttl_secs: i64, max_file: Option<u64>) -> Markup {
                     input.ttl-slider #ttl-slider type="range" min="0" max="16" step="1" value="16"
                         aria-label="Expires after";
                     span.ttl-fill {}
+                    span.ttl-not {}
                     span.ttl-says aria-hidden="true" { b #ttl-dur {} span #ttl-until {} }
                 }
                 p.ttl-most aria-hidden="true" { (humanize_duration(max_ttl_secs)) }
@@ -4637,9 +4650,10 @@ pub fn help_page(base_url: &str) -> Markup {
 
         h3.help-h #files { "Files and images" }
         p.help-p {
-            "Whoever runs this site decides who may share files: people on a network they "
-            "trust, and people they invite. If you may, a paper clip shows in the form, and you "
-            "can drop or paste a file there too. An invite is a link you open once, in the "
+            "Whoever runs this site decides who may share files: anyone, or only people on a "
+            "network they trust and people they invite. If you may, a paper clip shows in the "
+            "form, and you can drop or paste a file there too. Without an invite, the larger a "
+            "file is, the shorter it can stay. An invite is a link you open once, in the "
             "browser you want to share from. " a href="/invite" { "See whether this browser may" } "."
         }
         p.help-p {

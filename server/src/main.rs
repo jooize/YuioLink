@@ -1,4 +1,5 @@
 mod access;
+mod anyone;
 mod card;
 mod config;
 mod db;
@@ -138,7 +139,8 @@ async fn main() -> anyhow::Result<()> {
             spare: config.files_spare_bytes,
         },
     )
-    .map_err(|e| anyhow::anyhow!("cannot use {}: {e}", config.files_dir.display()))?;
+    .map_err(|e| anyhow::anyhow!("cannot use {}: {e}", config.files_dir.display()))?
+    .for_anyone(config.anyone_mb_days);
 
     let state = AppState {
         pool: pool.clone(),

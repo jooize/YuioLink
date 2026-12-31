@@ -639,6 +639,14 @@ html:not(.js) :is(.ttl-bar, .ttl-most) { display: none; }
     opacity: 0.5;
 }
 
+/* What a chosen file is too large for. */
+.ttl-not {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: calc((1 - var(--most, 1)) * (100% - var(--handle)));
+    background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--text) 11%, transparent) 6px 8px);
+}
+
 .ttl-says {
     position: absolute;
     inset: 0;
@@ -1360,6 +1368,7 @@ html.js .attach input:focus-visible + label {
     text-overflow: ellipsis;
 }
 
+.setting-item:disabled { opacity: 0.5; cursor: default; }
 .setting-tick { visibility: hidden; }
 .setting-tick svg { display: block; }
 .setting-item[aria-checked="true"] .setting-tick { visibility: visible; }

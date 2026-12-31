@@ -2907,21 +2907,44 @@
             const [n, unit] = secs < 3600 ? [secs / 60, "minute"] : secs < 86400 ? [secs / 3600, "hour"] : [secs / 86400, "day"];
             return plural(n, unit);
         };
+        // The longest what is chosen may stay, in seconds, and the stop a file took
+        // away, which comes back when the file goes.
+        let longest = Infinity;
+        let wanted = null;
+        const lastStop = () => Math.max(0, TTL_STOPS.findLastIndex((secs) => secs <= longest));
         const paintTtl = () => {
+            const top = Number(ttlSlider.max);
+            if (Number(ttlSlider.value) > lastStop()) ttlSlider.value = String(lastStop());
             const secs = ttlSeconds();
-            ttlBar.style.setProperty("--part", String(Number(ttlSlider.value) / Number(ttlSlider.max)));
+            ttlBar.style.setProperty("--part", String(Number(ttlSlider.value) / top));
+            ttlBar.style.setProperty("--most", String(lastStop() / top));
             document.getElementById("ttl-dur").textContent = fmtTtl(secs);
             document.getElementById("ttl-until").textContent = untilLabel(secs);
             ttlSlider.setAttribute("aria-valuetext", `${fmtTtl(secs)}, ${untilLabel(secs)}`);
             paintSettings();
         };
         const setTtl = (stop) => {
+            wanted = null;
             ttlSlider.value = String(stop);
             paintTtl();
         };
+        // Without an invite, a file's size decides how long it may stay.
+        const limitTime = (size) => {
+            const amount = Number(document.getElementById("file")?.dataset.amount ?? 0);
+            longest = amount && size ? amount / size : Infinity;
+            const now = wanted ?? Number(ttlSlider.value);
+            setTtl(Math.min(now, lastStop()));
+            if (now > lastStop()) wanted = now;
+            const note = document.getElementById("file-stay");
+            if (!note) return;
+            note.hidden = longest >= TTL_STOPS.at(-1);
+            // As anyone.rs longest_says has it.
+            const [each, word] = longest >= 3 * 86400 ? [86400, "day"] : longest >= 3 * 3600 ? [3600, "hour"] : [60, "minute"];
+            note.textContent = note.hidden ? "" : `${humanSize(size)} can stay up to ${plural(Math.floor(longest / each), word)}. A smaller file can stay longer.`;
+        };
         const setupTtl = () => {
             if (!ttlSlider) return;
-            ttlSlider.addEventListener("input", paintTtl);
+            ttlSlider.addEventListener("input", () => setTtl(Number(ttlSlider.value)));
             // By touch the whole bar is the control: iOS only lets a range input's
             // own thumb be dragged. The fill starts as wide as its handle needs.
             const follow = (event) => {
@@ -3002,11 +3025,13 @@
             const set = namedTime();
             const items = LINK_TIMES.map((time) => {
                 const [secs, name, part] = time;
-                return settingItem("t-time", ringIcon(part), name, untilLabel(secs), time === set, () => {
+                const item = settingItem("t-time", ringIcon(part), name, secs > longest ? "too long for this file" : untilLabel(secs), time === set, () => {
                     ttlPicker.classList.remove("open");
                     setTtl(TTL_STOPS.indexOf(secs));
                     closeMenu(true);
                 });
+                item.disabled = secs > longest;
+                return item;
             });
             // Anything else: the bar.
             const other = settingItem("t-time", ringIcon(0), "Specify\u2026", "", !set, () => {
@@ -3025,8 +3050,9 @@
             menu.setAttribute("role", "menu");
             menu.setAttribute("aria-label", label);
             menu.append(...items);
-            const current = items.findIndex((i) => i.getAttribute("aria-checked") === "true");
-            wireMenu(menu, items, current);
+            const usable = items.filter((i) => !i.disabled);
+            const current = usable.findIndex((i) => i.getAttribute("aria-checked") === "true");
+            wireMenu(menu, usable, current);
             const composer = opener.closest(".composer");
             composer.append(menu);
             opener.setAttribute("aria-expanded", "true");
@@ -3040,7 +3066,7 @@
             menu.style.top = `${up ? opener.offsetTop - menu.offsetHeight - 7 : opener.offsetTop + opener.offsetHeight + 7}px`;
             // Opened with the mouse, only the check says what is set. Opened with a
             // key, the highlight starts there.
-            (byKey ? items[Math.max(0, current)] : menu).focus({ preventScroll: true });
+            (byKey ? usable[Math.max(0, current)] : menu).focus({ preventScroll: true });
         };
         const setupSettings = () => {
             if (!typeButton || !timeButton) return;
@@ -3880,6 +3906,8 @@
             const file = chosenFile();
             const line = attached.querySelector(".attached-line");
             if (!file || !line) return;
+            const beside = originalBox.checked ? ready?.small : ready?.jpeg;
+            limitTime(file.size + (beside?.size ?? 0));
             const as = goesAsImage() ? "Image" : staysOriginal(file) ? "File" : "Cleaned File";
             const kind = cleanable(file) ? document.createElement("button") : span("attached-kind", as);
             if (cleanable(file)) {
@@ -3916,6 +3944,7 @@
             composer.classList.toggle("has-file", !!file);
             attached.hidden = !file;
             if (!file) {
+                limitTime(0);
                 ready = preparing = null;
                 originalBox.checked = false;
                 attached.replaceChildren();
@@ -3951,6 +3980,10 @@
         };
         // Refused here rather than after minutes of sending. The server checks too.
         const fits = (file) => {
+            if (Number(fileInput.dataset.max) < 1000) {
+                showFormError("There is no room for more files right now. Try again later.");
+                return false;
+            }
             if (file.size > Number(fileInput.dataset.max)) {
                 showFormError(`${file.name} is ${humanSize(file.size)}, too large to share (the limit is ${fileInput.dataset.limit}).`);
                 return false;

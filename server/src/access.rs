@@ -15,6 +15,9 @@
 //! one in `X-Forwarded-For`, which that proxy wrote. From anyone else the header
 //! is a claim, and is ignored.
 //!
+//! **Anyone**, when `YUIOLINK_ANYONE_MB_DAYS` is set, within limits of its own. See
+//! `anyone.rs`.
+//!
 //! **An invite** (`yuiolink-server invite create`) is a link that gives one
 //! browser a pass, kept in a cookie. See `invites.rs`.
 
@@ -27,7 +30,7 @@ use axum::http::{HeaderMap, header};
 use ipnet::IpNet;
 
 use crate::web::AppState;
-use crate::{db, invites};
+use crate::{anyone, db, invites};
 
 /// The configured networks.
 #[derive(Clone, Debug, Default)]
@@ -90,12 +93,17 @@ pub enum Uploader {
         /// When the pass ends.
         until: String,
     },
+    /// Neither, where files are open to anyone (`anyone.rs`).
+    Anyone {
+        /// Tells one sender from another; never stored.
+        sender: String,
+    },
 }
 
 impl Uploader {
     pub fn invite_id(&self) -> Option<i64> {
         match self {
-            Uploader::Network => None,
+            Uploader::Network | Uploader::Anyone { .. } => None,
             Uploader::Invited { invite_id, .. } => Some(*invite_id),
         }
     }
@@ -129,7 +137,14 @@ impl FromRequestParts<AppState> for MayUpload {
             .networks
             .client(parts)
             .is_some_and(|ip| contains(&state.networks.trusted, ip));
-        Ok(Self(trusted.then_some(Uploader::Network)))
+        if trusted {
+            return Ok(Self(Some(Uploader::Network)));
+        }
+        // An address that cannot be told is nobody, as above.
+        let open = state.files.anyone().and(state.networks.client(parts));
+        Ok(Self(open.map(|ip| Uploader::Anyone {
+            sender: anyone::sender(ip),
+        })))
     }
 }
 

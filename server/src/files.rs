@@ -43,6 +43,8 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::io::ReaderStream;
 
+use crate::access::Uploader;
+use crate::anyone::Anyone;
 use crate::details::{self, Field, orientation};
 use crate::holds::Holds;
 use crate::{db, heif};
@@ -230,6 +232,18 @@ pub enum FileError {
     Internal(String),
 }
 
+impl FileError {
+    /// Over what is left for this sender: said as a limit, while it is one that a
+    /// smaller file could keep to.
+    fn over(left: u64) -> Self {
+        if left >= 1_000_000 {
+            FileError::TooLarge(left)
+        } else {
+            FileError::Full
+        }
+    }
+}
+
 impl From<std::io::Error> for FileError {
     fn from(e: std::io::Error) -> Self {
         FileError::Internal(e.to_string())
@@ -262,6 +276,8 @@ pub struct Store {
     unannounced: Arc<AtomicU64>,
     /// The files on their way to a link that is already made, by its name.
     underway: Arc<Mutex<HashMap<String, Arc<Upload>>>>,
+    /// Set where anyone may share, invited or not.
+    anyone: Option<Arc<Anyone>>,
 }
 
 /// How far a file has come that its link is waiting for.
@@ -408,6 +424,8 @@ impl Drop for Arriving {
 
 /// An upload under way: chunks go to a `.part` file as they come.
 pub struct Receiving {
+    /// The most it may be, in bytes, for whoever sends it.
+    most: u64,
     store: Store,
     /// Bytes of files already kept or announced when this one started, and how
     /// many there may be in all.
@@ -441,7 +459,62 @@ impl Store {
             arriving: Arc::default(),
             unannounced: Arc::default(),
             underway: Arc::default(),
+            anyone: None,
         })
+    }
+
+    /// Lets anyone share this many megabytes times days a file, if any.
+    pub fn for_anyone(mut self, megabyte_days: Option<u64>) -> Self {
+        self.anyone = megabyte_days.map(|n| Arc::new(Anyone::new(n)));
+        self
+    }
+
+    pub fn anyone(&self) -> Option<&Anyone> {
+        self.anyone.as_deref()
+    }
+
+    /// The largest file `who` may share now, in bytes.
+    pub async fn most(&self, pool: &SqlitePool, who: &Uploader) -> Result<u64, FileError> {
+        let held = files_held(pool).await?;
+        let others = self.unannounced.load(Ordering::Relaxed);
+        let free = self.room(held.kept)?.saturating_sub(held.all() + others);
+        Ok(free
+            .min(self.share_left(pool, who).await?)
+            .min(self.max_file))
+    }
+
+    /// What is left of the part of the room that is for `who`: all of it, but for
+    /// someone neither invited nor trusted half of it with all the others like them,
+    /// and a quarter alone.
+    async fn share_left(&self, pool: &SqlitePool, who: &Uploader) -> Result<u64, FileError> {
+        let Uploader::Anyone { sender } = who else {
+            return Ok(u64::MAX);
+        };
+        let Some(anyone) = self.anyone() else {
+            return Ok(0);
+        };
+        let held = files_held(pool).await?;
+        let room = self.room(held.kept)?;
+        let theirs = db::files_held_by(pool, &anyone.links_of(sender))
+            .await
+            .map_err(|e| FileError::Internal(e.to_string()))?;
+        Ok((room / 2)
+            .saturating_sub(held.from_anyone)
+            .min((room / 4).saturating_sub(theirs)))
+    }
+
+    /// Refuses `size` bytes that `who` has no share of the room left for. They may
+    /// have been here already when this is asked.
+    pub async fn check_share(
+        &self,
+        pool: &SqlitePool,
+        who: &Uploader,
+        size: u64,
+    ) -> Result<(), FileError> {
+        match self.share_left(pool, who).await? {
+            left if size <= left => Ok(()),
+            left => Err(FileError::over(left)),
+        }
     }
 
     /// Only ids this server made name a path; anything else has none.
@@ -540,6 +613,7 @@ impl Store {
                 mine: 0,
             },
             underway,
+            most: u64::MAX,
             sum: Sha256::new(),
             _place: place,
         })
@@ -622,6 +696,12 @@ async fn take(places: &Arc<Semaphore>) -> Result<OwnedSemaphorePermit, FileError
 }
 
 impl Receiving {
+    /// Takes no more than this many bytes in all.
+    pub fn at_most(mut self, most: u64) -> Self {
+        self.most = most;
+        self
+    }
+
     /// Waits for `next` no longer than an upload may stall.
     pub async fn patiently<T>(next: impl Future<Output = T>) -> Result<T, FileError> {
         tokio::time::timeout(STALL, next)
@@ -638,6 +718,9 @@ impl Receiving {
             }
             upload.received.store(self.arriving.mine, Ordering::Relaxed);
             return Ok(());
+        }
+        if self.arriving.mine > self.most {
+            return Err(FileError::over(self.most));
         }
         let others = self.store.unannounced.load(Ordering::Relaxed);
         if self.kept + others > self.room {

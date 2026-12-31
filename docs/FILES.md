@@ -7,7 +7,34 @@ kept, and what protects whom from what.
 ## Who may share
 
 Redirects and text are open to everyone. Files are not: with nothing set up,
-nobody can share one. There are two ways in.
+nobody can share one. There are three ways in.
+
+### Anyone, within limits
+
+```sh
+YUIOLINK_ANYONE_MB_DAYS=350
+```
+
+Off unless set. A file's size times its time is then at most this many megabytes
+times days (`server/src/anyone.rs`), so with 350:
+
+| Size | May stay up to |
+|---|---|
+| 50 MB and less | 7 days |
+| 100 MB | 3 days |
+| 250 MB | 33 hours |
+| 500 MB | 16 hours |
+| 1 GB | 8 hours |
+
+- All files shared this way take at most half of the room for files, so the other
+  half is there for the invited. What one sender shares takes at most half of that.
+- A sender is told by address: IPv4 whole, IPv6 by its `/64`. Everyone behind one
+  shares its part. Which link is whose is only in the server's memory. A restart
+  forgets it, and a file's row says only that it came this way.
+- Other sites cannot show these images by their address.
+- An invite or a trusted network lifts all of it.
+
+Have an address for reports in the terms before turning it on.
 
 ### A trusted network
 
@@ -67,7 +94,7 @@ give the pass up.
 
 | Against | How | What is left |
 |---|---|---|
-| A stranger filling the disk | The sender is checked before the file is read. A size limit per file, and one for all of them. | Someone trusted can use up the room. New files are then refused until old ones expire. |
+| A stranger filling the disk | The sender is checked before the file is read. All files have a room they keep to, and those from anyone a part of it. | Someone trusted can use up the room, and many strangers together theirs. New files are then refused until old ones expire. |
 | Another site's page sharing through a visitor on a trusted network | Refused by `Sec-Fetch-Site`, or by `Origin` where a browser does not send that. | Nothing known in a browser. A program on that network is trusted. |
 | An uploaded page or script running as this site | Only PNG, JPEG, GIF, WebP and AVIF, told by their bytes, are served as what they are. All else is `application/octet-stream` with `nosniff`, as an attachment. SVG counts as a file. | A flaw in a browser's image decoder. |
 | A harmful download | Nothing. The page says that files are not checked. | The recipient has to trust the sender. |
@@ -192,6 +219,7 @@ A browser without script and `curl` send everything in one request, as before.
 | `YUIOLINK_UPLOAD_IPS` | nobody | Trusted networks. |
 | `YUIOLINK_TRUSTED_PROXIES` | `127.0.0.0/8 ::1` | Whose `X-Forwarded-For` counts. |
 | `YUIOLINK_FILES` | `yuiolink-files` beside the database | The directory, made for the server's user alone. |
-| `YUIOLINK_MAX_FILE_MB` | 250 | Largest file. It goes straight to disk. Images are cleaned in memory, one at a time, which takes up to about 130 MB. |
+| `YUIOLINK_ANYONE_MB_DAYS` | nobody | What anyone may share: megabytes times days a file. |
+| `YUIOLINK_MAX_FILE_MB` | what there is room for | Largest file. It goes straight to disk. Images are cleaned in memory, one at a time, which takes up to about 130 MB. |
 | `YUIOLINK_FILES_PERCENT` | 50 | Room for all files, in percent of the disk's free space and what they already take. It shrinks as anything else fills the disk. |
 | `YUIOLINK_FILES_SPARE_MB` | 1000 | Free space that files never take. With less than this free, no file is accepted. |

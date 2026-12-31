@@ -52,6 +52,7 @@ export YUIOLINK_GALLERY="${here}" YUIOLINK_GALLERY_WORK="${work}"
 export YUIOLINK_BIND=127.0.0.1:8081 YUIOLINK_BASE_URL=https://localhost:8444/
 export YUIOLINK_DB="${work}/gallery.db" YUIOLINK_FILES="${work}/files"
 # The gallery says who is visiting; these are the ones who may share files.
+export YUIOLINK_ANYONE_MB_DAYS=350
 export YUIOLINK_UPLOAD_IPS=192.0.2.0/24 YUIOLINK_TRUSTED_PROXIES='127.0.0.1 ::1'
 
 pids=()
