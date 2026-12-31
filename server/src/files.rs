@@ -25,9 +25,10 @@
 //!   sender may give it another extension, and the page then says when the contents
 //!   are something else (`holds.rs`).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use axum::body::Body;
@@ -222,6 +223,8 @@ pub enum FileError {
     Empty,
     /// What was sent to be shown for it is no image a browser draws.
     NoView,
+    /// More arrived than was announced.
+    MoreThanSaid,
     /// The connection stalled or broke off.
     Interrupted,
     Internal(String),
@@ -253,8 +256,65 @@ pub struct Store {
     places: Arc<Semaphore>,
     /// Held while an image is cleaned: one at a time.
     cleaning: Arc<Semaphore>,
-    /// Bytes received for files that have no link yet.
+    /// Bytes received for files that are not kept yet, and those of them that no
+    /// link announced.
     arriving: Arc<AtomicU64>,
+    unannounced: Arc<AtomicU64>,
+    /// The files on their way to a link that is already made, by its name.
+    underway: Arc<Mutex<HashMap<String, Arc<Upload>>>>,
+}
+
+/// How far a file has come that its link is waiting for.
+#[derive(Debug)]
+struct Upload {
+    size: u64,
+    received: AtomicU64,
+    /// It stopped before all of it was here.
+    cut: AtomicBool,
+}
+
+/// Held by whoever receives such a file. Dropped before [`Underway::done`], the
+/// upload was cut off.
+#[derive(Debug)]
+pub struct Underway {
+    all: Arc<Mutex<HashMap<String, Arc<Upload>>>>,
+    name: String,
+    upload: Arc<Upload>,
+}
+
+impl Underway {
+    fn done(self) {
+        locked(&self.all).remove(&self.name);
+    }
+}
+
+impl Drop for Underway {
+    fn drop(&mut self) {
+        self.upload.cut.store(true, Ordering::Relaxed);
+    }
+}
+
+/// What is known of an upload: its state, and the bytes of it that are here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Progress {
+    pub state: Arrival,
+    pub received: u64,
+    pub size: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Arrival {
+    /// Not begun, or under way.
+    Arriving,
+    /// All of it is here and is being looked at.
+    Finishing,
+    CutOff,
+}
+
+/// The map, also after a thread died holding it: each entry stands for itself.
+fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// A file received in full, cleaned and on disk under its id, with no link yet.
@@ -290,11 +350,15 @@ pub struct Received {
     pub sha256: String,
     on_disk: Vec<OnDisk>,
     _arriving: Arriving,
+    underway: Option<Underway>,
 }
 
 impl Received {
     /// The link exists: the file stays.
     pub fn keep(mut self) {
+        if let Some(underway) = self.underway.take() {
+            underway.done();
+        }
         for path in &mut self.on_disk {
             path.0 = None;
         }
@@ -318,30 +382,38 @@ impl Drop for OnDisk {
 #[derive(Debug)]
 struct Arriving {
     all: Arc<AtomicU64>,
+    /// Only for a file no link announced.
+    unannounced: Option<Arc<AtomicU64>>,
     mine: u64,
 }
 
 impl Arriving {
-    /// Adds to it, and returns what is arriving in all.
-    fn add(&mut self, bytes: u64) -> u64 {
+    fn add(&mut self, bytes: u64) {
         self.mine += bytes;
-        self.all.fetch_add(bytes, Ordering::Relaxed) + bytes
+        self.all.fetch_add(bytes, Ordering::Relaxed);
+        if let Some(n) = &self.unannounced {
+            n.fetch_add(bytes, Ordering::Relaxed);
+        }
     }
 }
 
 impl Drop for Arriving {
     fn drop(&mut self) {
         self.all.fetch_sub(self.mine, Ordering::Relaxed);
+        if let Some(n) = &self.unannounced {
+            n.fetch_sub(self.mine, Ordering::Relaxed);
+        }
     }
 }
 
 /// An upload under way: chunks go to a `.part` file as they come.
 pub struct Receiving {
     store: Store,
-    /// Bytes of files already kept when this one started, and how many there may
-    /// be in all.
+    /// Bytes of files already kept or announced when this one started, and how
+    /// many there may be in all.
     kept: u64,
     room: u64,
+    underway: Option<Underway>,
     file: tokio::fs::File,
     part: OnDisk,
     size: u64,
@@ -367,12 +439,63 @@ impl Store {
             places: Arc::new(Semaphore::new(AT_ONCE)),
             cleaning: Arc::new(Semaphore::new(1)),
             arriving: Arc::default(),
+            unannounced: Arc::default(),
+            underway: Arc::default(),
         })
     }
 
     /// Only ids this server made name a path; anything else has none.
     fn path_of(&self, id: &str) -> Option<PathBuf> {
         is_id(id).then(|| self.dir.join(id))
+    }
+
+    /// Whether there is room for `size` more bytes, for a link that announces them.
+    pub async fn has_room(&self, pool: &SqlitePool, size: u64) -> Result<bool, FileError> {
+        let held = files_held(pool).await?;
+        let others = self.unannounced.load(Ordering::Relaxed);
+        Ok(held.all() + others + size <= self.room(held.kept)?)
+    }
+
+    /// Starts to receive the file that the link `name` waits for. `None` while it
+    /// is already on its way.
+    pub fn begin(&self, name: &str, size: u64) -> Option<Underway> {
+        let name = name.to_ascii_lowercase();
+        let mut all = locked(&self.underway);
+        if all
+            .get(&name)
+            .is_some_and(|u| !u.cut.load(Ordering::Relaxed))
+        {
+            return None;
+        }
+        let upload = Arc::new(Upload {
+            size,
+            received: AtomicU64::new(0),
+            cut: AtomicBool::new(false),
+        });
+        all.insert(name.clone(), Arc::clone(&upload));
+        drop(all);
+        Some(Underway {
+            all: Arc::clone(&self.underway),
+            name,
+            upload,
+        })
+    }
+
+    /// How far the file of the link `name` has come, of `size` announced.
+    pub fn progress(&self, name: &str, size: u64) -> Progress {
+        let all = locked(&self.underway);
+        let upload = all.get(&name.to_ascii_lowercase());
+        let received = upload.map_or(0, |u| u.received.load(Ordering::Relaxed));
+        let state = match upload {
+            Some(u) if u.cut.load(Ordering::Relaxed) => Arrival::CutOff,
+            Some(u) if received >= u.size => Arrival::Finishing,
+            _ => Arrival::Arriving,
+        };
+        Progress {
+            state,
+            received: received.min(size),
+            size,
+        }
     }
 
     /// How many bytes all files may take now, when links hold `kept`.
@@ -389,14 +512,17 @@ impl Store {
         }
     }
 
-    /// Starts an upload, once there is a place for it and room to keep it.
-    pub async fn receive(&self, pool: &SqlitePool) -> Result<Receiving, FileError> {
+    /// Starts an upload, once there is a place for it and room to keep it. The room
+    /// for one a link announced (`underway`) was found then.
+    pub async fn receive(
+        &self,
+        pool: &SqlitePool,
+        underway: Option<Underway>,
+    ) -> Result<Receiving, FileError> {
         let place = take(&self.places).await?;
-        let kept = db::files_total(pool)
-            .await
-            .map_err(|e| FileError::Internal(e.to_string()))?;
-        let room = self.room(kept)?;
-        if kept >= room {
+        let held = files_held(pool).await?;
+        let (kept, room) = (held.all(), self.room(held.kept)?);
+        if underway.is_none() && kept >= room {
             return Err(FileError::Full);
         }
         let (file, part) = self.part().await?;
@@ -410,8 +536,10 @@ impl Store {
             view: None,
             arriving: Arriving {
                 all: Arc::clone(&self.arriving),
+                unannounced: underway.is_none().then(|| Arc::clone(&self.unannounced)),
                 mine: 0,
             },
+            underway,
             sum: Sha256::new(),
             _place: place,
         })
@@ -480,6 +608,12 @@ impl Which {
     }
 }
 
+async fn files_held(pool: &SqlitePool) -> Result<db::Held, FileError> {
+    db::files_held(pool)
+        .await
+        .map_err(|e| FileError::Internal(e.to_string()))
+}
+
 async fn take(places: &Arc<Semaphore>) -> Result<OwnedSemaphorePermit, FileError> {
     Arc::clone(places)
         .acquire_owned()
@@ -497,7 +631,16 @@ impl Receiving {
 
     /// Counts bytes that arrived against the room there is.
     fn count(&mut self, bytes: u64) -> Result<(), FileError> {
-        if self.kept + self.arriving.add(bytes) > self.room {
+        self.arriving.add(bytes);
+        if let Some(Underway { upload, .. }) = &self.underway {
+            if self.arriving.mine > upload.size {
+                return Err(FileError::MoreThanSaid);
+            }
+            upload.received.store(self.arriving.mine, Ordering::Relaxed);
+            return Ok(());
+        }
+        let others = self.store.unannounced.load(Ordering::Relaxed);
+        if self.kept + others > self.room {
             return Err(FileError::Full);
         }
         Ok(())
@@ -559,6 +702,7 @@ impl Receiving {
         let path = self.store.dir.join(&id);
         let sent_name = sent_name.to_owned();
         let (part, sent_view, arriving) = (self.part, self.view, self.arriving);
+        let underway = self.underway;
         // Reading, cleaning and writing a photo is work for a thread that may
         // block.
         tokio::task::spawn_blocking(move || {
@@ -631,6 +775,7 @@ impl Receiving {
                 sha256: hex(&sum.finalize()),
                 on_disk: vec![OnDisk(Some(path.clone()))],
                 _arriving: arriving,
+                underway,
                 id,
             };
             match clean {
@@ -723,6 +868,18 @@ fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// a failure here is tried again on the next sweep. Files no link knows, left by
 /// a crash in the middle of an upload, go when they are old.
 pub async fn sweep(pool: &SqlitePool, store: &Store) -> Result<u64, sqlx::Error> {
+    // A link does not wait forever for a file that has stopped coming.
+    for name in db::overdue(pool).await? {
+        if locked(&store.underway)
+            .get(&name.to_ascii_lowercase())
+            .is_some_and(|u| !u.cut.load(Ordering::Relaxed))
+        {
+            db::wait_on(pool, &name).await?;
+        }
+    }
+    for name in db::give_up(pool).await? {
+        locked(&store.underway).remove(&name.to_ascii_lowercase());
+    }
     let mut deleted = 0;
     for id in db::files_over(pool).await? {
         match store.delete(&id) {

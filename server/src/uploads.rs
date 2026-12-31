@@ -6,6 +6,7 @@
 //! | `POST /` | the create form's own | a page |
 //! | `POST /create` | `ttl`, `uses` | the link as text |
 //! | `POST /api/v0/files` | `ttl_seconds`, `max_uses`, `secret` | JSON |
+//! | `PUT /api/v0/files/:name` | none: `POST /api/v0/uploads` took them | JSON |
 //!
 //! Whether the sender may share files (`access.rs`) is settled before the first
 //! byte of the file is read, so nobody else can fill the disk or the connection.
@@ -20,7 +21,7 @@ use axum::Json;
 use axum::extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Request, State};
 use axum::http::{HeaderMap, HeaderName, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::access::{MayUpload, Uploader, from_another_site};
 use crate::config::DEFAULT_TTL_SECS;
@@ -28,8 +29,8 @@ use crate::db;
 use crate::details;
 use crate::error::AppError;
 use crate::files::{
-    self, Fidelity, FileError, Image, Location, Naming, NotShown, Received, Receiving, Said, Which,
-    disposition, human_size,
+    self, Fidelity, FileError, Image, Location, Naming, NotShown, Received, Receiving, Said,
+    Underway, Which, disposition, human_size,
 };
 use crate::holds::{self, Holds, Warning};
 use crate::web::{self, AppState, CreateError, CreateResponse, FieldError};
@@ -100,6 +101,10 @@ impl UploadError {
                 StatusCode::BAD_REQUEST,
                 "`view` takes a picture that browsers draw, for a HEIC photo.".into(),
             ),
+            UploadError::File(FileError::MoreThanSaid) => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "More arrived than was announced for this link.".into(),
+            ),
             UploadError::File(FileError::Interrupted) => (
                 StatusCode::REQUEST_TIMEOUT,
                 "The upload stopped before all of it arrived. Try again.".into(),
@@ -128,6 +133,17 @@ pub fn is_multipart(headers: &HeaderMap) -> bool {
 pub async fn read(
     state: &AppState,
     who: Option<&Uploader>,
+    req: Request,
+) -> Result<Sent, UploadError> {
+    read_for(state, who.is_some(), None, req).await
+}
+
+/// The same, for a link that waits for this file when `underway` is given. Whether
+/// its sender may, and how often, was settled when the link was made.
+async fn read_for(
+    state: &AppState,
+    allowed: bool,
+    mut underway: Option<Underway>,
     mut req: Request,
 ) -> Result<Sent, UploadError> {
     let another_site = from_another_site(req.headers(), &state.base_url);
@@ -193,16 +209,16 @@ pub async fn read(
         if another_site {
             return Err(UploadError::AnotherSite);
         }
-        if who.is_none() {
+        if !allowed {
             return Err(UploadError::NotAllowed);
         }
         if arrived.is_some() {
             return Err(UploadError::Malformed("Share one file at a time."));
         }
-        if !state.limiter.allow(&client) {
+        if underway.is_none() && !state.limiter.allow(&client) {
             return Err(UploadError::TooFast);
         }
-        let mut receiving = state.files.receive(&state.pool).await?;
+        let mut receiving = state.files.receive(&state.pool, underway.take()).await?;
         receiving.write(&first).await?;
         while let Some(chunk) = Receiving::patiently(part.chunk()).await?.map_err(broken)? {
             receiving.write(&chunk).await?;
@@ -566,19 +582,190 @@ pub async fn api_create_file(
         Ok(link) => link,
         Err(e) => return web::ApiError::from(e).into_response(),
     };
+    let info = info.at(&link.name, max_uses);
+    created(&state, link, Some(token), Some(info))
+}
+
+/// What `POST /api/v0/uploads` takes: a link's settings, and what it waits for.
+#[derive(Deserialize)]
+pub struct Announced {
+    /// The bytes of the file and, with one, of its `view`.
+    size: u64,
+    /// What the file is called, for the link's page to say before it is here. Only
+    /// a public link's page does, so of any other link it is not kept.
+    name: Option<String>,
+    ttl_seconds: Option<i64>,
+    max_uses: Option<i64>,
+    #[serde(default)]
+    secret: bool,
+    #[serde(flatten)]
+    unknown: BTreeMap<String, serde_json::Value>,
+}
+
+/// `POST /api/v0/uploads` — a link for a file that is still to come. It works at
+/// once: its page says how far the file is. `PUT /api/v0/files/:name` then sends it.
+pub async fn api_announce(
+    State(state): State<AppState>,
+    MayUpload(who): MayUpload,
+    headers: HeaderMap,
+    Json(req): Json<Announced>,
+) -> Response {
+    if who.is_none() {
+        return api_error(&UploadError::NotAllowed);
+    }
+    if from_another_site(&headers, &state.base_url) {
+        return api_error(&UploadError::AnotherSite);
+    }
+    if !req.unknown.is_empty() {
+        let unknown = req.unknown.into_keys().map(FieldError::unknown).collect();
+        return web::ApiError::BadRequest(unknown).into_response();
+    }
+    if !state.limiter.allow(&web::client_key(&headers)) {
+        return api_error(&UploadError::TooFast);
+    }
+    let ttl = Ok(req.ttl_seconds.unwrap_or(DEFAULT_TTL_SECS));
+    let uses = Ok(req.max_uses);
+    let mut errors = Vec::new();
+    web::check_terms(&state, &ttl, &uses, &mut errors);
+    let (Ok(ttl_seconds), Ok(max_uses), true) = (ttl, uses, errors.is_empty()) else {
+        return web::ApiError::BadRequest(errors).into_response();
+    };
+    let refused = match req.size {
+        0 => Some(FileError::Empty),
+        n if n > state.files.max_file + files::IMAGE_MAX => {
+            Some(FileError::TooLarge(state.files.max_file))
+        }
+        n => match state.files.has_room(&state.pool, n).await {
+            Ok(true) => None,
+            Ok(false) => Some(FileError::Full),
+            Err(e) => Some(e),
+        },
+    };
+    if let Some(e) = refused {
+        return api_error(&UploadError::File(e));
+    }
+    let told = req.name.filter(|_| !req.secret && max_uses.is_none());
+    let name = told.as_deref().map(files::clean_name);
+    let token = yuiolink_core::generate_token();
+    let made = db::insert_link(
+        &state.pool,
+        db::NewLink {
+            kind: "file",
+            content: "",
+            content_type: None,
+            ttl_seconds,
+            max_uses,
+            secret: req.secret,
+            creator_token: Some(&token),
+            file: None,
+            awaits: Some(db::Awaited {
+                size: req.size,
+                name: name.as_deref(),
+                invite_id: who.as_ref().and_then(Uploader::invite_id),
+            }),
+        },
+        &web::occupancy_snapshot(&state.occupancy),
+    )
+    .await;
+    match made {
+        Ok(link) => created(&state, link, Some(token), None),
+        Err(e) => {
+            tracing::error!(error = %e, "failed to insert a link for a file");
+            web::ApiError::Internal.into_response()
+        }
+    }
+}
+
+/// `PUT /api/v0/files/:name` — the file a link waits for, as `POST /api/v0/files`
+/// takes one, without the link's settings. Its creator token says who may. If it is
+/// cut off, it can be sent again from the start while the link still waits.
+pub async fn api_put_file(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    req: Request,
+) -> Response {
+    let Some(token) = web::bearer_token(req.headers()).map(str::to_owned) else {
+        return web::ApiError::NotFound.into_response();
+    };
+    let (name, size) = match db::awaited(&state.pool, &name, &token).await {
+        Ok(Some(found)) => found,
+        Ok(None) => return web::ApiError::NotFound.into_response(),
+        Err(e) => return AppError::internal(e).into_response(),
+    };
+    if !is_multipart(req.headers()) {
+        return api_error(&UploadError::Malformed(
+            "Send the file as multipart/form-data, in a part named `file`.",
+        ));
+    }
+    let Some(underway) = state.files.begin(&name, size) else {
+        let error = serde_json::json!({ "error": "This file is already on its way." });
+        return (StatusCode::CONFLICT, Json(error)).into_response();
+    };
+    let sent = match read_for(&state, true, Some(underway), req).await {
+        Ok(sent) => sent,
+        Err(e) => return api_error(&e),
+    };
+    let Some(file) = sent.file else {
+        return api_error(&UploadError::Malformed("There is no `file` part."));
+    };
+    if !sent.fields.is_empty() {
+        let unknown = sent.fields.into_keys().map(FieldError::unknown).collect();
+        return web::ApiError::BadRequest(unknown).into_response();
+    }
+    let shown = file.shown.map(Image::media_type);
+    match db::arrived(&state.pool, &name, &file.id, shown, &row_of(&file, None)).await {
+        Ok(true) => {}
+        // Taken back or given up on while it was coming. It is deleted as it drops.
+        Ok(false) => return web::ApiError::NotFound.into_response(),
+        Err(e) => return AppError::internal(e).into_response(),
+    }
+    let info = FileInfo::of_received(&file);
+    file.keep();
+    let max_uses = match db::get_link_live(&state.pool, &name).await {
+        Ok(Some(d)) => d.max_uses,
+        // Gone since. The most careful answer.
+        _ => Some(1),
+    };
+    Json(serde_json::json!({ "file": info.at(&name, max_uses) })).into_response()
+}
+
+/// `GET /:name/progress` — how far the file of a link has come, for its page to
+/// follow. It says nothing the page does not.
+pub async fn progress(State(state): State<AppState>, Path(name): Path<String>) -> Response {
+    let answer = match db::get_link_live(&state.pool, &name).await {
+        Ok(Some(d)) => match d.arriving_size {
+            Some(size) => {
+                let size = u64::try_from(size).unwrap_or_default();
+                serde_json::json!(state.files.progress(&d.name, size))
+            }
+            None => serde_json::json!({ "state": "ready" }),
+        },
+        Ok(None) => return web::ApiError::NotFound.into_response(),
+        Err(e) => return AppError::internal(e).into_response(),
+    };
+    ([(header::CACHE_CONTROL, "no-store")], Json(answer)).into_response()
+}
+
+/// The answer to whoever made a link.
+fn created(
+    state: &AppState,
+    link: db::InsertedLink,
+    creator_token: Option<String>,
+    file: Option<FileInfo>,
+) -> Response {
     let location = format!("{}api/v0/links/{}", state.base_url, link.name);
     (
         StatusCode::CREATED,
         [(header::LOCATION, location)],
         Json(CreateResponse {
             url: format!("{}{}", state.base_url, link.name),
-            name: link.name.clone(),
+            name: link.name,
             expires_at: link.expires_at,
             words: link.words,
-            creator_token: Some(token),
+            creator_token,
             display: None,
             cast: None,
-            file: Some(info.at(&link.name, max_uses)),
+            file,
             terms: crate::legal::receipt(),
         }),
     )
@@ -588,6 +775,26 @@ pub async fn api_create_file(
 fn api_error(e: &UploadError) -> Response {
     let (status, message) = e.say();
     (status, Json(serde_json::json!({ "error": message }))).into_response()
+}
+
+/// What a link's row says of a file.
+fn row_of(file: &Received, invite_id: Option<i64>) -> db::NewFile<'_> {
+    db::NewFile {
+        name: &file.name,
+        size: file.size,
+        pixels: file.pixels,
+        clean_type: file.cleaned.map(Image::media_type),
+        copy: file.copy.map(|(kind, size)| (kind.media_type(), size)),
+        view: file.view.map(|(kind, size)| (kind.media_type(), size)),
+        caption: file.caption.as_deref(),
+        location: file.location.map(|l| l.to_string()),
+        keywords: file.keywords.as_deref(),
+        chosen: file.chosen,
+        holds: file.holds.map(Holds::as_str),
+        state: file.state.as_str(),
+        sha256: &file.sha256,
+        invite_id,
+    }
 }
 
 /// Gives a received file its link. The file is kept only once the link exists;
@@ -616,22 +823,8 @@ pub async fn store(
             max_uses,
             secret,
             creator_token,
-            file: Some(db::NewFile {
-                name: &file.name,
-                size: file.size,
-                pixels: file.pixels,
-                clean_type: file.cleaned.map(Image::media_type),
-                copy: file.copy.map(|(kind, size)| (kind.media_type(), size)),
-                view: file.view.map(|(kind, size)| (kind.media_type(), size)),
-                caption: file.caption.as_deref(),
-                location: file.location.map(|l| l.to_string()),
-                keywords: file.keywords.as_deref(),
-                chosen: file.chosen,
-                holds: file.holds.map(Holds::as_str),
-                state: file.state.as_str(),
-                sha256: &file.sha256,
-                invite_id: who.and_then(Uploader::invite_id),
-            }),
+            file: Some(row_of(&file, who.and_then(Uploader::invite_id))),
+            awaits: None,
         },
         &web::occupancy_snapshot(&state.occupancy),
     )
@@ -1065,7 +1258,7 @@ mod tests {
         assert!(!clean.header("content-disposition").contains("home"));
 
         // Both count, and both go.
-        let kept = db::files_total(&st.pool).await.unwrap();
+        let kept = db::files_held(&st.pool).await.unwrap().kept;
         assert_eq!(kept, (whole.body.len() + clean.body.len()) as u64);
         sqlx::query("UPDATE links SET expires_at = datetime('now', '-1 second')")
             .execute(&st.pool)
@@ -1322,6 +1515,255 @@ mod tests {
         assert!(j["file"].get("chosen").is_none());
     }
 
+    fn announce(body: serde_json::Value) -> Request<Body> {
+        Request::builder()
+            .method("POST")
+            .uri("/api/v0/uploads")
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    }
+
+    /// The second request: `file` for the link that `made` is.
+    fn put(
+        made: &serde_json::Value,
+        fields: &[(&str, &str)],
+        name: &str,
+        file: &[u8],
+    ) -> Request<Body> {
+        let uri = format!("/api/v0/files/{}", made["name"].as_str().unwrap());
+        let mut req = form(&uri, fields, &[(name, file)]);
+        *req.method_mut() = "PUT".parse().unwrap();
+        with(
+            req,
+            "authorization",
+            &format!("Bearer {}", made["creator_token"].as_str().unwrap()),
+        )
+    }
+
+    async fn said(st: &AppState, made: &serde_json::Value) -> serde_json::Value {
+        let path = format!("/{}/progress", made["name"].as_str().unwrap());
+        from(st, STRANGER, get(&path)).await.json()
+    }
+
+    #[tokio::test]
+    async fn a_link_works_before_its_file_is_here() {
+        let st = test_state().await;
+        let file = b"%PDF-1.7 and so on".as_slice();
+        let ask =
+            announce(serde_json::json!({ "size": file.len(), "name": "../plan\u{202e}.pdf" }));
+        let made = from(&st, TRUSTED, ask).await;
+        assert_eq!(made.status, StatusCode::CREATED, "{}", made.text());
+        let made = made.json();
+        assert!(made.get("file").is_none());
+
+        // Its page and its progress, for anyone; its bytes count from now on.
+        let path = format!("/{}", made["name"].as_str().unwrap());
+        let page = from(&st, STRANGER, get(&path)).await;
+        assert_eq!(page.status, StatusCode::OK);
+        let html = page.text();
+        assert!(
+            html.contains("plan.pdf") && html.contains("Still uploading, 0%"),
+            "{html}"
+        );
+        assert!(html.contains("/static/arriving.js") && html.contains("Look Again"));
+        let waiting = serde_json::json!({ "state": "arriving", "received": 0, "size": file.len() });
+        assert_eq!(said(&st, &made).await, waiting);
+        let read = from(&st, STRANGER, get(&format!("/api/v0/links{path}")))
+            .await
+            .json();
+        assert_eq!(read["arriving"], waiting);
+        assert!(read.get("file").is_none());
+        let held = db::files_held(&st.pool).await.unwrap();
+        assert_eq!((held.kept, held.announced), (0, file.len() as u64));
+
+        // Only its creator sends the file, and once.
+        let mut forged = made.clone();
+        forged["creator_token"] = "x".into();
+        let res = from(&st, TRUSTED, put(&forged, &[], "plan.pdf", file)).await;
+        assert_eq!(res.status, StatusCode::NOT_FOUND);
+        // From wherever they are by now: the token is the permission.
+        let sent = from(
+            &st,
+            STRANGER,
+            put(&made, &[("caption", "Monday")], "plan.pdf", file),
+        )
+        .await;
+        assert_eq!(sent.status, StatusCode::OK, "{}", sent.text());
+        assert_eq!(sent.json()["file"]["name"], "plan.pdf");
+        let again = from(&st, TRUSTED, put(&made, &[], "other.pdf", file)).await;
+        assert_eq!(again.status, StatusCode::NOT_FOUND);
+
+        assert_eq!(
+            said(&st, &made).await,
+            serde_json::json!({ "state": "ready" })
+        );
+        let html = from(&st, STRANGER, get(&path)).await.text();
+        assert!(html.contains("Monday") && !html.contains("uploading"));
+        let own = sent.json()["file"]["path"].as_str().unwrap().to_owned();
+        assert_eq!(from(&st, STRANGER, get(&own)).await.body, file);
+        let held = db::files_held(&st.pool).await.unwrap();
+        assert_eq!((held.kept, held.announced), (file.len() as u64, 0));
+    }
+
+    #[tokio::test]
+    async fn a_waiting_link_gives_nothing_away() {
+        let st = test_state().await;
+        for how in [
+            serde_json::json!({ "max_uses": 1 }),
+            serde_json::json!({ "secret": true }),
+        ] {
+            let mut ask = how.clone();
+            ask["size"] = 9.into();
+            ask["name"] = "surprise.pdf".into();
+            let made = from(&st, TRUSTED, announce(ask)).await.json();
+            let path = format!("/{}", made["name"].as_str().unwrap());
+            for at in [
+                path.clone(),
+                format!("{path}/progress"),
+                format!("/api/v0/links{path}"),
+            ] {
+                let text = from(&st, STRANGER, get(&at)).await.text();
+                assert!(
+                    text.contains('9') && !text.contains("surprise"),
+                    "{at}: {text}"
+                );
+            }
+            // There is nothing to reveal, and trying spends nothing.
+            let res = from(&st, STRANGER, post(&format!("{path}/reveal"))).await;
+            assert!(matches!(
+                res.status,
+                StatusCode::SEE_OTHER | StatusCode::NOT_FOUND
+            ));
+            assert!(res.header("set-cookie").is_empty());
+            let sent = from(&st, TRUSTED, put(&made, &[], "surprise.pdf", b"%PDF-1.7x")).await;
+            assert_eq!(sent.status, StatusCode::OK);
+            let one_time = how.get("max_uses").is_some();
+            assert_eq!(sent.json()["file"].get("path").is_none(), one_time);
+            let html = from(&st, STRANGER, get(&path)).await.text();
+            assert_eq!(html.contains("Reveal File"), one_time);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cut_off_upload_can_be_tried_again_until_it_is_given_up_on() {
+        let st = test_state().await;
+        let made = from(&st, TRUSTED, announce(serde_json::json!({ "size": 30 })))
+            .await
+            .json();
+        // The connection breaks after some of it.
+        let whole = put(&made, &[], "a.bin", &[7; 30]);
+        let (head, body) = whole.into_parts();
+        let body = body.collect().await.unwrap().to_bytes();
+        let cut = std::io::Cursor::new(body.slice(..body.len() - 20));
+        let broken = tokio::io::AsyncReadExt::chain(cut, Gone);
+        let body = Body::from_stream(tokio_util::io::ReaderStream::new(broken));
+        let res = from(&st, TRUSTED, Request::from_parts(head, body)).await;
+        assert_eq!(res.status, StatusCode::REQUEST_TIMEOUT, "{}", res.text());
+        assert_eq!(said(&st, &made).await["state"], "cut_off");
+        let path = format!("/{}", made["name"].as_str().unwrap());
+        assert!(
+            from(&st, STRANGER, get(&path))
+                .await
+                .text()
+                .contains("was cut off")
+        );
+        assert!(files::tests::files_in(&st.files).is_empty());
+
+        // The sweep leaves it alone while it waits.
+        files::sweep(&st.pool, &st.files).await.unwrap();
+        // More than was announced is refused.
+        let more = from(&st, TRUSTED, put(&made, &[], "a.bin", &[7; 31])).await;
+        assert_eq!(more.status, StatusCode::PAYLOAD_TOO_LARGE);
+        let res = from(&st, TRUSTED, put(&made, &[], "a.bin", &[7; 30])).await;
+        assert_eq!(res.status, StatusCode::OK, "{}", res.text());
+
+        // One that never comes is withdrawn, and its name forgotten; not while its
+        // bytes are coming.
+        let ask = announce(serde_json::json!({ "size": 30, "name": "late.pdf" }));
+        let made = from(&st, TRUSTED, ask).await.json();
+        let path = format!("/{}", made["name"].as_str().unwrap());
+        let late = "UPDATE links SET arriving_until = datetime('now', '-1 second') \
+                    WHERE arriving_until IS NOT NULL";
+        let coming = st.files.begin(&path[1..], 30).unwrap();
+        assert!(st.files.begin(&path[1..], 30).is_none());
+        sqlx::query(late).execute(&st.pool).await.unwrap();
+        files::sweep(&st.pool, &st.files).await.unwrap();
+        assert_eq!(from(&st, STRANGER, get(&path)).await.status, StatusCode::OK);
+        drop(coming);
+        sqlx::query(late).execute(&st.pool).await.unwrap();
+        files::sweep(&st.pool, &st.files).await.unwrap();
+        assert_eq!(
+            from(&st, STRANGER, get(&path)).await.status,
+            StatusCode::GONE
+        );
+        let kept: Option<String> = sqlx::query_scalar("SELECT file_name FROM links WHERE name = ?")
+            .bind(&path[1..])
+            .fetch_one(&st.pool)
+            .await
+            .unwrap();
+        assert_eq!(kept, None);
+        assert_eq!(db::files_held(&st.pool).await.unwrap().announced, 0);
+        let res = from(&st, TRUSTED, put(&made, &[], "late.pdf", &[7; 30])).await;
+        assert_eq!(res.status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn room_is_held_from_the_start() {
+        let mut st = test_state().await;
+        st.files = files::tests::test_store(1000, 1500);
+        let ask = |n: u64| announce(serde_json::json!({ "size": n }));
+        let first = from(&st, TRUSTED, ask(900)).await.json();
+        assert_eq!(
+            from(&st, TRUSTED, ask(700)).await.status,
+            StatusCode::INSUFFICIENT_STORAGE
+        );
+        // A file no link announced has what is left.
+        let res = from(&st, TRUSTED, form(API, &[], &[("a.bin", &[1; 700])])).await;
+        assert_eq!(res.status, StatusCode::INSUFFICIENT_STORAGE);
+        // And the one that was announced has its own.
+        share(&st, &[], "b.bin", &[1; 600]).await;
+        let res = from(&st, TRUSTED, put(&first, &[], "a.bin", &[1; 900])).await;
+        assert_eq!(res.status, StatusCode::OK, "{}", res.text());
+
+        for (body, status) in [
+            (serde_json::json!({ "size": 0 }), StatusCode::BAD_REQUEST),
+            (
+                serde_json::json!({ "size": u64::from(u32::MAX) }),
+                StatusCode::PAYLOAD_TOO_LARGE,
+            ),
+            (
+                serde_json::json!({ "size": 9, "max_uses": 2 }),
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                serde_json::json!({ "size": 9, "colour": 1 }),
+                StatusCode::BAD_REQUEST,
+            ),
+        ] {
+            assert_eq!(from(&st, TRUSTED, announce(body)).await.status, status);
+        }
+        let res = from(&st, STRANGER, ask(9)).await;
+        assert_eq!(res.status, StatusCode::FORBIDDEN);
+        let elsewhere = with(ask(9), "sec-fetch-site", "cross-site");
+        assert_eq!(
+            from(&st, TRUSTED, elsewhere).await.status,
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    /// What a body reads as once its connection is gone.
+    struct Gone;
+    impl tokio::io::AsyncRead for Gone {
+        fn poll_read(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            _: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Err(std::io::Error::other("gone")))
+        }
+    }
+
     /// Deleting takes everything kept for a link.
     #[tokio::test]
     async fn a_photos_picture_goes_with_it() {
@@ -1331,7 +1773,7 @@ mod tests {
         let sent = form(API, &[("original", "true")], &files);
         from(&st, TRUSTED, sent).await;
         assert_eq!(files::tests::files_in(&st.files).len(), 3);
-        let held = db::files_total(&st.pool).await.unwrap();
+        let held = db::files_held(&st.pool).await.unwrap().kept;
         assert!(held > heic.len() as u64 + fixtures::phone_jpeg(1).len() as u64 / 2);
         sqlx::query("UPDATE links SET withdrawn = 1")
             .execute(&st.pool)

@@ -166,8 +166,9 @@ mod tests {
     /// Every script the site serves. A new file under static/ that is not
     /// listed here would escape the sink check below, so the list is checked
     /// against the directory too.
-    const SCRIPTS: [(&str, &str); 4] = [
+    const SCRIPTS: [(&str, &str); 5] = [
         ("app.js", include_str!("../static/app.js")),
+        ("arriving.js", include_str!("../static/arriving.js")),
         ("photo.js", include_str!("../static/photo.js")),
         ("preview.js", include_str!("../static/preview.js")),
         ("text.js", include_str!("../static/text.js")),

@@ -43,6 +43,8 @@ pub struct LinkDetail {
     pub file_keywords: Option<String>,
     /// Whether some of what its camera wrote was let come along.
     pub file_chosen: bool,
+    /// The bytes announced for a file that is still on its way.
+    pub arriving_size: Option<i64>,
 }
 
 // The SQL fragments below are macros, not consts, so `concat!` can build each
@@ -55,7 +57,7 @@ macro_rules! link_columns {
         "name, kind, content, content_type, uses, created_at, expires_at, max_uses, \
          file_name, file_size, file_width, file_height, clean_type, copy_type, file_until, \
          file_caption, file_location, file_holds, file_state, file_sha256, \
-         view_type, file_keywords, file_chosen"
+         view_type, file_keywords, file_chosen, arriving_size"
     };
 }
 
@@ -84,6 +86,17 @@ pub struct NewLink<'a> {
     pub creator_token: Option<&'a str>,
     /// For `kind = "file"`, what the row says about it; `content` is its id.
     pub file: Option<NewFile<'a>>,
+    /// For a file link made before its file is here. `content` is then blank.
+    pub awaits: Option<Awaited<'a>>,
+}
+
+/// See [`NewLink::awaits`].
+pub struct Awaited<'a> {
+    /// How many bytes were announced.
+    pub size: u64,
+    /// What it is called, where its page may say so before it is here.
+    pub name: Option<&'a str>,
+    pub invite_id: Option<i64>,
 }
 
 /// See [`NewLink::file`].
@@ -235,7 +248,8 @@ pub async fn consume_link(
         // browser that spent the use (`token::TTL_SECS`), and then goes.
         "UPDATE links SET uses = uses + 1, \
          file_until = CASE WHEN kind = 'file' AND max_uses IS NOT NULL \
-             THEN datetime('now', '+' || ? || ' seconds') END WHERE name = ? AND ",
+             THEN datetime('now', '+' || ? || ' seconds') END WHERE name = ? AND \
+         arriving_size IS NULL AND ",
         live_predicate!(),
         " RETURNING ",
         link_columns!()
@@ -277,8 +291,8 @@ pub async fn insert_link(
             "INSERT INTO links (name, kind, content, content_type, expires_at, max_uses, creator_token_hash, words, \
                  file_name, file_size, file_width, file_height, invite_id, clean_type, copy_type, copy_size, \
                  file_caption, file_location, file_holds, file_state, file_sha256, view_type, view_size, \
-                 file_keywords, file_chosen) \
-             VALUES (?, ?, ?, ?, datetime('now', '+' || ? || ' seconds'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+                 file_keywords, file_chosen, arriving_size, arriving_until) \
+             VALUES (?, ?, ?, ?, datetime('now', '+' || ? || ' seconds'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', '+' || ? || ' minutes')) \
              RETURNING expires_at",
         )
         .bind(&name)
@@ -289,11 +303,11 @@ pub async fn insert_link(
         .bind(link.max_uses)
         .bind(link.creator_token.map(token_hash))
         .bind(words as i64)
-        .bind(link.file.as_ref().map(|f| f.name))
+        .bind(link.file.as_ref().map(|f| f.name).or(link.awaits.as_ref().and_then(|a| a.name)))
         .bind(link.file.as_ref().map(|f| f.size as i64))
         .bind(link.file.as_ref().and_then(|f| f.pixels).map(|(w, _)| w))
         .bind(link.file.as_ref().and_then(|f| f.pixels).map(|(_, h)| h))
-        .bind(link.file.as_ref().and_then(|f| f.invite_id))
+        .bind(link.file.as_ref().and_then(|f| f.invite_id).or(link.awaits.as_ref().and_then(|a| a.invite_id)))
         .bind(link.file.as_ref().and_then(|f| f.clean_type))
         .bind(link.file.as_ref().and_then(|f| f.copy).map(|(t, _)| t))
         .bind(link.file.as_ref().and_then(|f| f.copy).map(|(_, n)| n as i64))
@@ -306,6 +320,8 @@ pub async fn insert_link(
         .bind(link.file.as_ref().and_then(|f| f.view).map(|(_, n)| n as i64))
         .bind(link.file.as_ref().and_then(|f| f.keywords))
         .bind(link.file.as_ref().is_some_and(|f| f.chosen))
+        .bind(link.awaits.as_ref().map(|a| a.size as i64))
+        .bind(link.awaits.as_ref().map(|_| WAIT_MINUTES))
         .fetch_one(pool)
         .await;
 
@@ -477,15 +493,134 @@ pub async fn files_known(
     Ok(ids.into_iter().collect())
 }
 
-/// Bytes of files kept now, and of what is beside them.
-pub async fn files_total(pool: &SqlitePool) -> Result<u64, sqlx::Error> {
-    let n: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(file_size + COALESCE(copy_size, 0) + COALESCE(view_size, 0)), 0) FROM links \
-         WHERE kind = 'file' AND content != ''",
+/// The bytes links hold.
+pub struct Held {
+    /// Of files kept now, and of what is beside them.
+    pub kept: u64,
+    /// Announced for files that are still on their way.
+    pub announced: u64,
+}
+
+impl Held {
+    pub fn all(&self) -> u64 {
+        self.kept + self.announced
+    }
+}
+
+pub async fn files_held(pool: &SqlitePool) -> Result<Held, sqlx::Error> {
+    let (kept, announced): (i64, i64) = sqlx::query_as(
+        "SELECT COALESCE(SUM(CASE WHEN content != '' THEN \
+             file_size + COALESCE(copy_size, 0) + COALESCE(view_size, 0) END), 0), \
+             COALESCE(SUM(CASE WHEN withdrawn = 0 THEN arriving_size END), 0) \
+         FROM links WHERE kind = 'file'",
     )
     .fetch_one(pool)
     .await?;
-    Ok(n.max(0) as u64)
+    Ok(Held {
+        kept: kept.max(0) as u64,
+        announced: announced.max(0) as u64,
+    })
+}
+
+/// How long a link waits for a file that is not coming, in minutes. Long enough to
+/// try again after the connection broke.
+pub const WAIT_MINUTES: i64 = 3;
+
+/// The bytes announced for the link `name`, when it still waits for its file and
+/// `token` is its creator's.
+pub async fn awaited(
+    pool: &SqlitePool,
+    name: &str,
+    token: &str,
+) -> Result<Option<(String, u64)>, sqlx::Error> {
+    let found: Option<(String, i64)> = sqlx::query_as(concat!(
+        "SELECT name, arriving_size FROM links WHERE name = ? AND creator_token_hash = ? \
+         AND arriving_until IS NOT NULL AND ",
+        live_predicate!()
+    ))
+    .bind(name)
+    .bind(token_hash(token))
+    .fetch_optional(pool)
+    .await?;
+    Ok(found.map(|(name, size)| (name, size.max(0) as u64)))
+}
+
+/// Links whose wait is over, whether or not their file is still coming.
+pub async fn overdue(pool: &SqlitePool) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT name FROM links WHERE arriving_until <= datetime('now') AND withdrawn = 0",
+    )
+    .fetch_all(pool)
+    .await
+}
+
+/// Puts off the end of a link's wait.
+pub async fn wait_on(pool: &SqlitePool, name: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE links SET arriving_until = datetime('now', '+' || ? || ' minutes') \
+         WHERE name = ? AND arriving_until IS NOT NULL",
+    )
+    .bind(WAIT_MINUTES)
+    .bind(name)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Withdraws every link whose wait is over, and forgets what those and the ones
+/// their creator took back said of the file. Returns their names.
+pub async fn give_up(pool: &SqlitePool) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "UPDATE links SET withdrawn = 1, file_name = NULL, arriving_until = NULL, \
+             arriving_size = NULL \
+         WHERE arriving_until IS NOT NULL AND (withdrawn = 1 \
+             OR arriving_until <= datetime('now') OR expires_at <= datetime('now')) \
+         RETURNING name",
+    )
+    .fetch_all(pool)
+    .await
+}
+
+/// Gives a link the file it waited for, whose id is `id`. `false` when it no longer
+/// waits: taken back, given up on, or expired.
+pub async fn arrived(
+    pool: &SqlitePool,
+    name: &str,
+    id: &str,
+    shown: Option<&str>,
+    f: &NewFile<'_>,
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "UPDATE links SET content = ?, content_type = ?, file_name = ?, file_size = ?, \
+             file_width = ?, file_height = ?, clean_type = ?, copy_type = ?, copy_size = ?, \
+             file_caption = ?, file_location = ?, file_holds = ?, file_state = ?, \
+             file_sha256 = ?, view_type = ?, view_size = ?, file_keywords = ?, file_chosen = ?, \
+             arriving_until = NULL, arriving_size = NULL \
+         WHERE name = ? AND arriving_until IS NOT NULL AND withdrawn = 0 \
+             AND expires_at > datetime('now')",
+    )
+    .bind(id)
+    .bind(shown)
+    .bind(f.name)
+    .bind(f.size as i64)
+    .bind(f.pixels.map(|(w, _)| w))
+    .bind(f.pixels.map(|(_, h)| h))
+    .bind(f.clean_type)
+    .bind(f.copy.map(|(t, _)| t))
+    .bind(f.copy.map(|(_, n)| n as i64))
+    .bind(f.caption)
+    .bind(f.location.as_deref())
+    .bind(f.holds)
+    .bind(f.state)
+    .bind(f.sha256)
+    .bind(f.view.map(|(t, _)| t))
+    .bind(f.view.map(|(_, n)| n as i64))
+    .bind(f.keywords)
+    .bind(f.chosen)
+    .bind(name)
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() > 0)
 }
 
 // --------------------------------------------------------------------------
@@ -801,6 +936,7 @@ mod tests {
             secret: false,
             creator_token: Some("tok"),
             file: None,
+            awaits: None,
         }
     }
 

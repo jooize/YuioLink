@@ -5502,6 +5502,31 @@ main p:is(.file-about, .file-state, .file-said) {
 .sheet-body > p:is(.file-about, .file-state) { text-align: center; text-wrap: balance; }
 .sheet-body > p.file-state { margin-top: 8px; }
 
+/* A file still on its way: how far, and with script how long is left. */
+.arriving { margin: 18px 0 0; }
+
+.arriving progress {
+    display: block;
+    width: 100%;
+    height: 8px;
+    border: 0;
+    border-radius: 999px;
+    overflow: hidden;
+    appearance: none;
+    background: var(--soft);
+}
+
+.arriving progress::-webkit-progress-bar { background: var(--soft); }
+.arriving progress::-webkit-progress-value { background: var(--file-kind); transition: width 0.4s linear; }
+.arriving progress::-moz-progress-bar { background: var(--file-kind); }
+.arriving[data-state="cut_off"] progress { display: none; }
+
+main .arriving p { margin: 10px auto 0; font-variant-numeric: tabular-nums; }
+main .arriving p.arriving-say { font-weight: 600; color: var(--text); }
+/* Its line is kept, so nothing moves when the time is known. */
+main .arriving p.arriving-left { margin-top: 2px; min-height: 1.45em; font-size: 13px; }
+html.js .arriving-again { display: none; }
+
 /* The same in the sender's view of a made link, as a row of a list of files. */
 .file-row {
     display: flex;

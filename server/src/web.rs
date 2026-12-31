@@ -20,7 +20,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use axum::extract::{Form, FromRequest, Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
@@ -101,6 +101,7 @@ pub fn router(state: AppState) -> Router {
         .route("/static/text.js", get(text_js))
         .route("/static/preview.js", get(preview_js))
         .route("/static/photo.js", get(photo_js))
+        .route("/static/arriving.js", get(arriving_js))
         .route("/static/variations.json", get(variations_json))
         .route("/static/joining.json", get(joining_json))
         .route("/wordlist.txt", get(wordlist_txt))
@@ -128,6 +129,7 @@ pub fn router(state: AppState) -> Router {
         // on the preview page. It was a POST that 303'd, which CSP
         // `form-action 'self'` blocks at the redirect hop in Chrome and Safari.
         .route("/{name}/reveal", post(reveal))
+        .route("/{name}/progress", get(uploads::progress))
         .route("/{name}/{address}", get(uploads::serve))
         .route("/{name}/card.png", get(card_image))
         .route("/{name}/qr.svg", get(qr_image))
@@ -147,6 +149,8 @@ fn api_routes() -> Router<AppState> {
         .route("/links", post(api_create_link))
         .route("/links/{name}", get(api_get_link).delete(api_delete_link))
         .route("/files", post(uploads::api_create_file))
+        .route("/files/{name}", put(uploads::api_put_file))
+        .route("/uploads", post(uploads::api_announce))
         .route("/openapi.yaml", get(openapi_yaml))
 }
 
@@ -391,6 +395,7 @@ async fn store_link(
             secret,
             creator_token,
             file: None,
+            awaits: None,
         },
         &occupancy,
     )
@@ -747,6 +752,24 @@ pub async fn resolve(
         return tombstone_or_missing(&state, &name).await;
     };
 
+    // Its file is still coming. Before anything else: there is nothing to open or
+    // to reveal yet.
+    if let Some(progress) = arriving(&state, &d) {
+        return Html(
+            views::arriving_page(&views::ArrivingView {
+                base_host: views::host_from_base(&state.base_url),
+                name: &d.name,
+                short_url: &format!("{}{}", state.base_url, d.name),
+                expires_at: &d.expires_at,
+                one_time: d.max_uses.is_some(),
+                file_name: d.file_name.as_deref(),
+                progress,
+            })
+            .into_string(),
+        )
+        .into_response();
+    }
+
     match (d.kind.as_str(), d.max_uses.is_some()) {
         // Unlimited Text has no external destination to vet — open it straight
         // away. Nothing is spent: `uses` only gates a one-time link, and there
@@ -781,6 +804,12 @@ pub async fn resolve(
         ("redirect", _) | ("text" | "file", true) => interstitial_response(&state, &d).await,
         _ => AppError::NotFound.into_response(),
     }
+}
+
+/// How far the file of a link has come, while it is still on its way.
+fn arriving(state: &AppState, d: &LinkDetail) -> Option<files::Progress> {
+    let size = u64::try_from(d.arriving_size?).unwrap_or_default();
+    Some(state.files.progress(&d.name, size))
 }
 
 /// Render the interstitial for a live link without consuming it. The render is
@@ -844,6 +873,10 @@ async fn tombstone_or_missing(state: &AppState, name: &str) -> Response {
 /// renders it, so refresh/back after that first render reads as 410 Gone.
 pub async fn reveal(State(state): State<AppState>, Path(name): Path<String>) -> Response {
     match db::get_link_live(&state.pool, &name).await {
+        // Its page says that there is nothing to reveal yet, and spends nothing.
+        Ok(Some(d)) if d.arriving_size.is_some() => {
+            return Redirect::to(&format!("/{}", d.name)).into_response();
+        }
         Ok(Some(d)) if d.max_uses.is_some() => {}
         Ok(Some(_)) => return AppError::NotFound.into_response(),
         Ok(None) => return tombstone_or_missing(&state, &name).await,
@@ -1532,6 +1565,9 @@ pub struct ApiLink {
     /// `file.path`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<FileInfo>,
+    /// For a file link whose file is still on its way: how far it has come.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arriving: Option<files::Progress>,
     /// Uses spent. Only ever 0 or 1: it exists to gate a one-time link, not to
     /// count views -- no per-link view counter exists anywhere in YuioLink.
     pub uses: i64,
@@ -1769,7 +1805,7 @@ pub async fn api_create_link(
 }
 
 /// Pull a bearer token out of the `Authorization` header, if present.
-fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+pub fn bearer_token(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::AUTHORIZATION)?
         .to_str()
@@ -1869,6 +1905,7 @@ pub async fn api_get_link(
     };
 
     Ok(Json(ApiLink {
+        arriving: arriving(&state, &d),
         url: format!("{}{}", state.base_url, d.name),
         name: d.name,
         kind: d.kind,
@@ -1913,6 +1950,7 @@ static_asset!(app_css, "app.css", "text/css; charset=utf-8");
 static_asset!(app_js, "app.js", "text/javascript; charset=utf-8");
 static_asset!(text_js, "text.js", "text/javascript; charset=utf-8");
 static_asset!(preview_js, "preview.js", "text/javascript; charset=utf-8");
+static_asset!(arriving_js, "arriving.js", "text/javascript; charset=utf-8");
 // Built by tools/photo-reader; app.js loads it with the first photo chosen.
 static_asset!(photo_js, "photo.js", "text/javascript; charset=utf-8");
 
@@ -2125,6 +2163,7 @@ pub mod tests {
             secret: false,
             creator_token: Some("tok"),
             file: None,
+            awaits: None,
         }
     }
 
@@ -2684,6 +2723,7 @@ pub mod tests {
                 secret: false,
                 creator_token: None,
                 file: None,
+                awaits: None,
             },
             &db::EMPTY_OCCUPANCY,
         )
@@ -3318,6 +3358,7 @@ pub mod tests {
                 secret: false,
                 creator_token: Some("tok"),
                 file: None,
+                awaits: None,
             },
             &db::EMPTY_OCCUPANCY,
         )
@@ -3521,6 +3562,7 @@ pub mod tests {
                 secret: false,
                 creator_token: None,
                 file: None,
+                awaits: None,
             },
             &db::EMPTY_OCCUPANCY,
         )

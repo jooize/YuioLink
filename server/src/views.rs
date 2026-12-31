@@ -43,8 +43,8 @@ fn asset_url(path: &str) -> String {
 
 /// An FNV-1a fingerprint over every embedded static asset, computed once per
 /// process. Not cryptographic — it only has to change when the bytes do. One
-/// combined stamp for all seven files keeps every page's references in step;
-/// the files are small enough that over-busting six of them costs nothing.
+/// combined stamp for all of them keeps every page's references in step;
+/// the files are small enough that over-busting the others costs nothing.
 fn asset_stamp() -> &'static str {
     static STAMP: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     STAMP.get_or_init(|| {
@@ -55,6 +55,7 @@ fn asset_stamp() -> &'static str {
             include_str!("../static/text.js"),
             include_str!("../static/preview.js"),
             include_str!("../static/photo.js"),
+            include_str!("../static/arriving.js"),
             crate::variation::client_table(),
             crate::joining::client_table(),
         ] {
@@ -1564,6 +1565,66 @@ pub fn file_page(v: &FileView) -> Markup {
         head,
         body,
         html! {},
+    )
+}
+
+/// A file link's page while its file is on its way.
+pub struct ArrivingView<'a> {
+    pub base_host: &'a str,
+    pub name: &'a str,
+    pub short_url: &'a str,
+    pub expires_at: &'a str,
+    pub one_time: bool,
+    /// Only of a public link; the others say it once the file is here.
+    pub file_name: Option<&'a str>,
+    pub progress: files::Progress,
+}
+
+/// Says how far the file has come. With script the page follows it by itself and
+/// becomes the file's own page (arriving.js); without, a link looks again.
+pub fn arriving_page(v: &ArrivingView) -> Markup {
+    let files::Progress {
+        state,
+        received,
+        size,
+    } = v.progress;
+    let percent = received.saturating_mul(100).checked_div(size).unwrap_or(0);
+    let state_key = serde_json::to_value(state).unwrap_or_default();
+    let body = html! {
+        (link_heading(Kind::File, v.name, v.base_host, home_chip("/", "Go to YuioLink")))
+        div.file-icon { (file_sheet(v.file_name.unwrap_or_default())) }
+        @if let Some(name) = v.file_name { p.file-name dir="auto" { (name) } }
+        p.file-about { (files::human_size(size)) }
+        div.arriving #arriving data-state=[state_key.as_str()] {
+            progress max="1" value=(format!("{:.3}", received as f64 / size.max(1) as f64))
+                aria-label="Uploaded" {}
+            p.arriving-say {
+                @match state {
+                    files::Arrival::Arriving => { "Still uploading, " (percent) "%" }
+                    files::Arrival::Finishing => { "Almost there" }
+                    files::Arrival::CutOff => { "The upload was cut off" }
+                }
+            }
+            p.arriving-left {
+                @if state == files::Arrival::CutOff {
+                    "Whoever sent it can try again for a few minutes."
+                }
+            }
+        }
+        a.btn.btn-block.arriving-again href=(format!("/{}", v.name)) { "Look Again" }
+        @if v.one_time { div.pv-badge-wrap { span.pv-badge.once { "Opens Once" } } }
+        p.pv-meta { "Expires in " (humanize_expires_in(v.expires_at)) }
+    };
+    let head = html! {
+        meta name="robots" content="noindex, nofollow";
+        (file_head("File"))
+        meta property="og:url" content=(v.short_url);
+    };
+    document_link(
+        &link_title("File", v.name, None),
+        head,
+        body,
+        script_tag("/static/arriving.js"),
     )
 }
 
