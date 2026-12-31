@@ -2384,6 +2384,66 @@
             if (code) f.replaceWith(formButton(code.textContent, f.querySelector("small")?.textContent ?? "", code.classList.contains("bad")));
         }
     };
+    // An address in the parts the preview gives a color each (views.rs
+    // url_line_parts), as `[ink, from, to]`. Values have the text's own color and
+    // are left out. The host is one part: where its domain begins takes the
+    // public list of endings (co.uk), which only the server has.
+    const addressInks = (text) => {
+        const inks = [];
+        const t = text.trim();
+        let at = text.indexOf(t);
+        const ink = (name, part) => {
+            if (name && part) inks.push([name, at, at + part.length]);
+            at += part.length;
+        };
+        // Escapes are encoding noise wherever they stand.
+        const read = (name, part) => {
+            for (const s of part.split(/((?:%[0-9a-f]{2})+)/i)) ink(s.startsWith("%") && s.length > 2 ? "dim" : name, s);
+        };
+        const pair = (part) => {
+            const eq = part.indexOf("=");
+            read("key", eq < 0 ? part : part.slice(0, eq));
+            if (eq < 0) return;
+            ink("dim", "=");
+            read("", part.slice(eq + 1));
+        };
+        const pairs = (part) => {
+            for (const s of part.split(/([&;])/)) (s === "&" || s === ";" ? ink("dim", s) : pair(s));
+        };
+        const [, scheme = "", slashes = "", rest] = hasScheme(t) ? /^([^:]*)(:[/\\]*)([^]*)$/.exec(t) : [t, "", "", t];
+        const web = !scheme || /^https?$/i.test(scheme);
+        ink(/^http$/i.test(scheme) ? "bad" : "dim", scheme);
+        ink("dim", slashes);
+        const [, body, query, fragment] = /^([^?#]*)(\?[^#]*)?(#[^]*)?$/.exec(rest);
+        if (web) {
+            const [, authority, path] = /^([^/\\]*)([^]*)$/.exec(body);
+            const [, user, host, port] = /^(.*@)?(.*?)(:\d*)?$/.exec(authority);
+            ink("bad", user ?? "");
+            ink("host", host);
+            if (port) { ink("dim", ":"); ink("port", port.slice(1)); }
+            for (const s of path.split(/([/\\])/)) (/^[/\\]$/.test(s) ? ink("dim", s) : read("path", s));
+        } else {
+            const [, to, more] = /^([^;]*)(;[^]*)?$/.exec(body);
+            for (const s of to.split(/([@,])/)) (s === "@" || s === "," ? ink("dim", s) : read("frag", s));
+            if (more) pairs(more);
+        }
+        if (query) { ink("dim", "?"); pairs(query.slice(1)); }
+        if (fragment) {
+            ink("dim", "#");
+            if (fragment.includes("=")) pairs(fragment.slice(1));
+            else read("frag", fragment.slice(1));
+        }
+        return inks;
+    };
+    // Colors for ranges of plain text, with no element around any of it, so the
+    // letters stay where the field has them. Without this the field stays plain.
+    const INKS = typeof Highlight === "function" && CSS.highlights
+        ? new Map(["dim", "bad", "host", "port", "path", "key", "frag"].map((name) => {
+            const set = new Highlight();
+            CSS.highlights.set(`ink-${name}`, set);
+            return [name, set];
+        }))
+        : null;
     const setupFieldMarks = (ta, isRedirect) => {
         const field = ta.closest(".hc-field");
         if (!field || !CHARS) return { render: () => {} };
@@ -2440,6 +2500,23 @@
             place(flag, m, m?.dataset.flag);
         };
 
+        // An address in the preview's colors. The copy is what is read then, and
+        // the field's own letters are not drawn (app.css), or both would show.
+        let inked = [];
+        const paintInks = () => {
+            for (const [name, range] of inked) INKS.get(name).delete(range);
+            inked = [];
+            const on = Boolean(INKS) && ta.value.trim() !== "" && isRedirect(ta.value);
+            field.classList.toggle("inked", on);
+            if (!on) return;
+            const node = overlay.firstChild;
+            for (const [name, from, to] of addressInks(ta.value)) {
+                const range = new StaticRange({ startContainer: node, startOffset: from, endContainer: node, endOffset: to });
+                INKS.get(name).add(range);
+                inked.push([name, range]);
+            }
+        };
+
         // The field's text again, laid out as the field lays it out, with a
         // mark over each hidden character. The copy is one unbroken text
         // node, and each mark its own box beside it (placeMarks), or the
@@ -2453,6 +2530,7 @@
             const v = ta.value;
             // A zero-width space holds open the empty line a final line break makes.
             overlay.replaceChildren(`${v}\u200b`);
+            paintInks();
             overlay.style.height = `${ta.offsetHeight}px`;
             overlay.scrollTop = ta.scrollTop;
             const boxes = [];

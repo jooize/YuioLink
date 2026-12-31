@@ -1508,6 +1508,19 @@ html.js .attach input:focus-visible + label {
     unicode-bidi: normal;
 }
 
+/* An address, in the colors its preview has (app.js paintInks). Color only:
+   bold would move the letters away from the field's own. */
+.hc-field.inked .hc-overlay { color: var(--text); }
+.hc-field.inked textarea { color: transparent; caret-color: var(--text); }
+
+.hc-overlay::highlight(ink-dim) { color: var(--text-tertiary); }
+.hc-overlay::highlight(ink-bad) { color: var(--danger); }
+.hc-overlay::highlight(ink-host) { color: var(--c-host); }
+.hc-overlay::highlight(ink-port) { color: var(--c-port); }
+.hc-overlay::highlight(ink-path) { color: var(--c-path); }
+.hc-overlay::highlight(ink-key) { color: var(--c-key); }
+.hc-overlay::highlight(ink-frag) { color: var(--c-frag); }
+
 /* With the caret beside it, a run's bar pulls up into its wedge, which
    points down at the caret, so the caret is never hidden. */
 .hc-overlay .hid.flagged::after {
