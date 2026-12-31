@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<!-- Round 1: setting an exact expiry. Tokens are app.css's; every mockup works. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Expires after, round 1</title><style>
+:root{color-scheme:light;
+    --window-width: 480px;
+    --accent: #007aff;
+    --accent-hover: #2b90ff;
+    --accent-press: #0066d6;
+    --accent-text: #0062d8;
+    --name-alt: #0b2f6b;
+    --result-text: #0a7854;
+    --purple-text: #9546bd;
+    --switch-on: #34c759;
+    --switch-on-text: #289945;
+    --switch-off: rgba(120, 120, 128, 0.32);
+    --result: #10b981;
+    --warn: #8a5400;
+    --danger: #d70015;
+    --on-danger: #fff;
+    --forget: #ff9500;
+    --forget-text: #a34a00;
+    --text-kind: #ad5200;
+    --file-kind: #0c6a70;
+    --purple: #af52de;
+    --c-public: #c11574;
+    --c-secret: #14702f;
+    --c-once: #8b2fc9;
+    --c-port: #995c00;
+    --c-host: #0062cc;
+    --c-sub: #416785;
+    --c-path: #197143;
+    --c-key: #6f4fc3;
+    --c-frag: #0b6e6e;
+    --side: oklch(0.865 0.072 275);
+    --sheet: oklch(0.94 0.026 275);
+    --card-bg: oklch(0.965 0.029 275);
+    --sheet-shadow: 0 0 0 0.5px oklch(0.55 0.1 275 / 0.16), 0 0 6px oklch(0.42 0.12 275 / 0.14), 0 0 44px oklch(0.42 0.12 275 / 0.3);
+    --bg-2: #f6f7f9;
+    --text: #1d1d1f;
+    --text-secondary: rgba(60, 60, 67, 0.74);
+    --text-tertiary: rgba(60, 60, 67, 0.58);
+    --card-border: rgba(255, 255, 255, 0.7);
+    --card-highlight: rgba(255, 255, 255, 0.9);
+    --card-shadow: 0 24px 70px -22px rgba(20, 24, 40, 0.42), 0 8px 22px -14px rgba(20, 24, 40, 0.28);
+    --lift: 0 1px 2px rgba(20, 24, 40, 0.07), 0 5px 14px -8px rgba(20, 24, 40, 0.22), inset 0 1px 0 var(--card-highlight);
+    --well: #fff;
+    --stripe-1: 6%;
+    --stripe-2: 13%;
+    --menu-bg: #fff;
+    --composer: #fff;
+    --composer-line: oklch(0.62 0.11 275);
+    --soft: oklch(0.915 0.045 275);
+    --ink-end: #000;
+    --ink-keep: 82%;
+    --time-ink: oklch(0.5 0.15 275);
+    --field-bg: rgba(255, 255, 255, 0.72);
+    --field-border: rgba(0, 0, 0, 0.1);
+    --separator: rgba(0, 0, 0, 0.08);
+    --radius-window: 28px;
+    --radius-control: 12px;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", "Segoe UI", Roboto, system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Monaco, "Cascadia Code", monospace;
+    --hc-solid: #fff;
+    --hc-gray: #6e6e73;}
+html.dark{color-scheme:dark;
+        --accent: #0a84ff;
+        --accent-hover: #3d9bff;
+        --accent-press: #0a6fd6;
+        --accent-text: #48a3ff;
+        --name-alt: #a9c8ff;
+        --result-text: #34d399;
+        --purple-text: #c770f5;
+        --switch-on-text: #34c759;
+        --switch-off: rgba(120, 120, 128, 0.5);
+        --result: #34d399;
+        --warn: #ffd60a;
+        --danger: #ff5d54;
+        --on-danger: #1c0505;
+        --forget: #ff9f0a;
+        --forget-text: #ff9f0a;
+        --text-kind: #ff9f0a;
+        --file-kind: #5ccfd6;
+        --purple: #bf5af2;
+        --c-public: #ff6fb5;
+        --c-secret: #4ade74;
+        --c-once: #e6b5ff;
+        --c-port: #ff9f0a;
+        --c-host: #4da3ff;
+        --c-sub: #7fa8cc;
+        --c-path: #4fbf85;
+        --c-key: #b39ae8;
+        --c-frag: #3fb8b8;
+        --side: oklch(0.33 0.075 275);
+        --sheet: oklch(0.185 0.03 275);
+        --card-bg: oklch(0.3 0.045 275);
+        --sheet-shadow: 0 0 0 0.5px oklch(0.8 0.08 275 / 0.24), 0 0 6px rgba(0, 0, 0, 0.4), 0 0 44px rgba(0, 0, 0, 0.6);
+        --bg-2: #202024;
+        --text: #f5f5f7;
+        --text-secondary: rgba(235, 235, 245, 0.72);
+        --text-tertiary: rgba(235, 235, 245, 0.56);
+        --card-border: rgba(255, 255, 255, 0.1);
+        --card-highlight: rgba(255, 255, 255, 0.09);
+        --card-shadow: 0 28px 80px -24px rgba(0, 0, 0, 0.7), 0 10px 26px -16px rgba(0, 0, 0, 0.6);
+        --lift: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 20px -10px rgba(0, 0, 0, 0.9), inset 0 1px 0 var(--card-highlight);
+        --well: var(--card-bg);
+        --stripe-1: 10%;
+        --stripe-2: 20%;
+        --menu-bg: oklch(0.36 0.045 275);
+        --composer: oklch(0.36 0.045 275);
+        --composer-line: oklch(0.62 0.09 275);
+        --soft: oklch(0.42 0.065 275);
+        --ink-end: #fff;
+        --ink-keep: 58%;
+        --time-ink: oklch(0.8 0.09 275);
+        --field-bg: rgba(255, 255, 255, 0.06);
+        --field-border: rgba(255, 255, 255, 0.12);
+        --separator: rgba(255, 255, 255, 0.1);
+        --hc-solid: #2c2c2e;
+        --hc-gray: #8e8e93;}
+*{box-sizing:border-box}body{margin:0;padding:32px 24px 60px;background:var(--sheet);color:var(--text);font:15px/1.5 var(--font)}
+header{max-width:720px;margin:0 auto 26px}h1{font-size:26px;line-height:1.2;margin:0 0 8px}header p{margin:0 0 14px;color:var(--text-secondary)}
+.switches{display:flex;gap:8px}.switches button{min-height:38px;padding:0 16px;border:0;border-radius:19px;font:600 14px/1 var(--font);color:var(--text);background:var(--soft);cursor:pointer}
+.switches button[aria-pressed=true]{background:var(--time-ink);color:var(--sheet)}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,372px),1fr));gap:34px 26px;max-width:1240px;margin:auto}
+section{min-width:0}h2{font-size:17px;margin:0 0 4px}section>p{margin:0 0 12px;font-size:14px;color:var(--text-secondary);min-height:63px}
+.win{padding:18px;border-radius:28px;background:var(--card-bg);box-shadow:var(--lift);min-height:266px}
+.composer{position:relative;border:1px solid var(--composer-line);border-radius:26px;background:var(--composer)}
+.words{padding:15px 18px 26px;font-size:16px}.words small{color:var(--text-secondary);font-size:13px}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:0 8px 8px}
+.pill{display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:0 11px 0 13px;border:0;border-radius:18px;font:600 13.5px/1 var(--font);white-space:nowrap;color:var(--text);background:var(--soft);cursor:pointer}
+.pill.set{background:color-mix(in srgb,var(--composer-line) 38%,var(--composer))}.pill svg{opacity:.6}
+.go{margin-left:auto;min-height:40px;padding:0 16px;border:0;border-radius:20px;font:600 14.5px/1 var(--font);color:#fff;background:#0068de}
+button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.panel{margin-top:14px}.until{color:var(--text-secondary);font-variant-numeric:tabular-nums}.limit{margin:8px 4px 0;font-size:13px;color:var(--text-secondary)}.limit:empty{display:none}
+.over,.over .until{color:var(--danger)!important}
+/* A */
+.menu{position:relative;margin:-2px 0 0 68px;width:max-content;max-width:calc(100% - 68px);padding:6px;border-radius:24px;background:var(--menu-bg);box-shadow:0 0 0 .5px var(--field-border),0 14px 38px -8px rgba(0,0,0,.38),0 2px 6px rgba(0,0,0,.1)}
+.item{display:grid;grid-template-columns:20px 84px 1fr 14px;align-items:center;column-gap:10px;width:100%;min-height:38px;padding:4px 12px;border:0;border-radius:18px;background:none;text-align:left;font:14px/19px var(--font);color:var(--text);cursor:pointer}
+.item b{font-weight:600}.item .until{font-size:13px;white-space:nowrap}.item svg{color:var(--time-ink)}.item:hover,.item.on{background:color-mix(in srgb,var(--composer-line) 15%,var(--menu-bg))}
+.item:disabled{opacity:.42;cursor:default;background:none}.item input{width:84px;height:28px;margin-left:-8px;padding:0 7px;border:1px solid var(--composer-line);border-radius:9px;background:var(--composer);color:var(--text);font:600 14px/1 var(--font)}
+.item input.over{border-color:var(--danger)}.tick{visibility:hidden}.on .tick{visibility:visible}
+/* B */
+.say{display:flex;align-items:center;gap:10px;min-height:46px;padding:0 6px 0 18px;border:1px solid var(--composer-line);border-radius:23px;background:var(--composer)}
+.say label{font-size:14px;color:var(--text-secondary)}.say input{flex:1;min-width:0;height:44px;border:0;outline:0!important;background:none;color:var(--text);font:600 16px/1 var(--font)}.say .until{padding-right:12px;font-size:13.5px;white-space:nowrap}
+.hints{display:flex;flex-wrap:wrap;gap:6px;margin:9px 4px 0}.hints button{min-height:30px;padding:0 11px;border:0;border-radius:15px;font:13px/1 var(--font);color:var(--text);background:var(--soft);cursor:pointer}
+/* C */
+.fill{position:relative;height:54px;border-radius:27px;background:var(--soft);overflow:hidden;touch-action:pan-y;cursor:ew-resize;user-select:none;-webkit-user-select:none}
+.fill i{position:absolute;inset:0 auto 0 0;background:color-mix(in srgb,var(--composer-line) 46%,var(--composer));border-radius:27px 0 0 27px}.fill i::after{content:"";position:absolute;right:7px;top:15px;bottom:15px;width:3px;border-radius:2px;background:var(--text);opacity:.55}
+.fill u{position:absolute;inset:0 0 0 auto;background:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--text) 12%,transparent) 6px 8px)}
+.fill span{position:absolute;inset:0;display:flex;justify-content:space-between;align-items:center;padding:0 22px;pointer-events:none}.fill b{font-size:17px}.fill .until{font-size:13.5px;color:var(--text)}
+.ends{display:flex;justify-content:space-between;margin:6px 14px 0;font-size:12.5px;color:var(--text-secondary)}
+/* D */
+.big{display:grid;grid-template-columns:48px 1fr 48px;align-items:center;gap:8px;text-align:center}.round{width:48px;height:48px;border:0;border-radius:50%;font:400 26px/1 var(--font);color:var(--text);background:var(--soft);cursor:pointer}.round:disabled{opacity:.35;cursor:default}
+.big b{display:block;font-size:30px;line-height:1.15;letter-spacing:-.01em;font-variant-numeric:tabular-nums}.big .until{font-size:14px}
+/* E */
+.days{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}.days button{display:grid;gap:1px;justify-items:center;min-width:0;padding:8px 0;border:0;border-radius:15px;font:12px/16px var(--font);color:var(--text-secondary);background:none;cursor:pointer}.days b{font-size:16px;line-height:20px;color:var(--text)}
+.days button.on{background:var(--time-ink);color:var(--sheet)}.days .on b{color:inherit}.days button:disabled{opacity:.3;cursor:default}
+.at{display:flex;align-items:center;gap:10px;margin:10px 4px 0;font-size:14px}.at input{height:38px;padding:0 12px;border:1px solid var(--composer-line);border-radius:19px;background:var(--composer);color:var(--text);font:600 15px/1 var(--font);color-scheme:inherit}
+/* F */
+.ruler{position:relative;height:74px;overflow:hidden;border-radius:20px;background:var(--soft);touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-mask:linear-gradient(90deg,transparent,#000 16% 84%,transparent);mask:linear-gradient(90deg,transparent,#000 16% 84%,transparent)}
+.ruler:active{cursor:grabbing}.marks{position:absolute;left:50%;top:0;height:100%}.marks s{position:absolute;bottom:0;width:2px;margin-left:-1px;height:14px;border-radius:1px;background:var(--text-tertiary)}.marks s.l{height:24px;background:var(--text-secondary)}.marks em{position:absolute;top:13px;transform:translateX(-50%);font:600 13px/1.2 var(--font);white-space:nowrap}.marks .no{opacity:.3}
+.needle{position:absolute;left:50%;top:38px;bottom:0;width:4px;margin-left:-2px;border-radius:2px;background:var(--accent)}.read{text-align:center;margin-bottom:9px}.read b{font-size:22px}.read .until{font-size:14px}
+@media(max-width:420px){body{padding:26px 14px 50px}.win{padding:14px}.menu{margin-left:0;max-width:100%}.item{column-gap:8px;padding:4px 9px}.bar{gap:5px}.go{padding:0 13px}.pill{padding:0 9px 0 11px}section>p{min-height:0}}
+.days button{font-size:11.5px}
+</style></head><body>
+<header>
+ <h1>Expires after: six ways</h1>
+ <p>Every one works: type, drag, press. They all start at 3 hours, reached from the time menu's Specify. The switch shows what a visitor without an invite would see with a 40 MB file, if a bigger file may stay a shorter time.</p>
+ <div class="switches"><button type="button" id="file" aria-pressed="false">With a 40 MB file</button><button type="button" id="mode">Dark</button></div>
+</header>
+<main id="out"></main>
+<script>
+const out=document.getElementById("out");
+const M=60,H=3600,D=86400,STOPS=[M,2*M,5*M,10*M,15*M,30*M,45*M,H,2*H,3*H,6*H,12*H,D,2*D,3*D,5*D,7*D];
+let cap=7*D;const FILE_CAP=18*H;
+const n=(k,w)=>`${k} ${w}${k===1?"":"s"}`;
+const fmt=(s)=>{if(s<H)return n(Math.round(s/M),"minute");if(s<D){const h=Math.floor(s/H),m=Math.round(s%H/M);return n(h,"hour")+(m?` ${m} min`:"")}const d=Math.floor(s/D),h=Math.round(s%D/H);return n(d,"day")+(h?` ${h} h`:"")};
+const pad=(x)=>String(x).padStart(2,"0"),hm=(t)=>`${pad(t.getHours())}:${pad(t.getMinutes())}`,wd=(t)=>t.toLocaleDateString("en-US",{weekday:"short"});
+const until=(s)=>{const t=new Date(Date.now()+s*1000);return `until ${t.toDateString()===new Date().toDateString()?"":wd(t)+" "}${hm(t)}`};
+const parse=(x)=>{x=x.trim().toLowerCase().replace(/\b(an?|one)\b/g,"1").replace(/\bhalf 1 hour\b/,"30 min");const u={m:M,min:M,mins:M,minute:M,minutes:M,h:H,hour:H,hours:H,hr:H,d:D,day:D,days:D,w:7*D,week:7*D,weeks:7*D};
+ let s=0,rest=x.replace(/(\d+(?:[.,]\d+)?)\s*([a-z]+)/g,(all,k,w)=>{if(!u[w])return all;s+=parseFloat(k.replace(",","."))*u[w];return ""}).replace(/\band\b|[\s,]/g,"");
+ if(rest===""&&s)return Math.round(s);
+ const t=/^(?:(today|tomorrow|mon|tue|wed|thu|fri|sat|sun)[a-z]*)?\s*(?:at\s*)?(\d{1,2})[:.](\d{2})$/.exec(x);if(!t||t[2]>23||t[3]>59)return null;
+ const e=new Date();e.setHours(+t[2],+t[3],0,0);if(t[1]==="tomorrow")e.setDate(e.getDate()+1);else if(t[1]&&t[1]!=="today"){while(wd(e).toLowerCase()!==t[1]||e<=Date.now())e.setDate(e.getDate()+1)}else if(!t[1]&&e<=Date.now())e.setDate(e.getDate()+1);
+ const left=Math.round((e-Date.now())/1000);return left>0?left:null};
+const icon=(p,w=16)=>`<svg width="${w}" height="${w}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const ring=(p)=>icon(`<circle cx="8" cy="8" r="6.2" opacity=".25"/>${p?`<circle cx="8" cy="8" r="6.2" pathLength="1" stroke-dasharray="${p} 1" transform="rotate(-90 8 8)"/>`:""}`);
+const chev=icon('<path d="M4 6.5 8 10.500 12 6.500"/>',11),tick=icon('<path d="M3 8.500 6.500 12 13 4"/>',14);
+const all=[];
+const make=(title,why,build)=>{const s=document.createElement("section");s.innerHTML=`<h2>${title}</h2><p>${why}</p><div class="win"><div class="composer"><div class="words"></div><div class="bar"><button type="button" class="pill">Public ${chev}</button><button type="button" class="pill set"><span></span> ${chev}</button><button type="button" class="go">Create Link</button></div></div><div class="panel"></div></div>`;
+ out.append(s);const st={secs:3*H},pill=s.querySelector(".set span"),panel=s.querySelector(".panel");
+ const draw=build(panel,(x)=>{st.secs=x;paint()},st);
+ const paint=()=>{const over=st.secs==null||st.secs>cap;pill.textContent=st.secs==null?"\u2026":fmt(Math.min(st.secs,cap)).replace(/\b[a-z]/g,(c)=>c.toUpperCase());s.querySelector(".words").innerHTML=cap<7*D?`Lake house.mov<br><small>40 MB</small>`:"example.com/lake-house";draw(st.secs,over)};
+ all.push(()=>{if(st.secs>cap)st.secs=cap;paint()});paint()};
+const limitText=()=>cap<7*D?`A 40 MB file can stay up to ${fmt(cap)}.`:"";
+const log=(s)=>Math.log(s/M)/Math.log(7*D/M),exp=(p)=>{const raw=M*Math.pow(7*D/M,Math.min(1,Math.max(0,p)));return STOPS.reduce((a,b)=>Math.abs(Math.log(b/raw))<Math.abs(Math.log(a/raw))?b:a)};
+const round=(p)=>{const raw=M*Math.pow(7*D/M,Math.min(1,Math.max(0,p)));const g=raw<10*M?M:raw<H?5*M:raw<6*H?15*M:raw<D?H:raw<3*D?6*H:12*H;return Math.min(cap,Math.max(M,Math.round(raw/g)*g))};
+const keys=(el,get,set)=>{el.tabIndex=0;el.addEventListener("keydown",(e)=>{const i=STOPS.findIndex((x)=>x>=get()-1),k={ArrowRight:i+(STOPS[i]===get()?1:0),ArrowUp:i+(STOPS[i]===get()?1:0),ArrowLeft:i-1,ArrowDown:i-1,Home:0,End:STOPS.length-1}[e.key];if(k===undefined)return;e.preventDefault();set(Math.min(cap,STOPS[Math.max(0,Math.min(STOPS.length-1,k))]))})};
+
+make("A. In the menu itself","No panel at all. The time menu's last line is a field: write 90 min, 2 days or fri 18:00. The line beside it answers at once.",(p,set)=>{
+ p.innerHTML=`<div class="menu">${[[15*M,"15 Minutes",.1],[H,"An Hour",.3],[D,"One Day",.62],[7*D,"A Week",1]].map(([s,t,r])=>`<button type="button" class="item" data-s="${s}">${ring(r)}<b>${t}</b><span class="until"></span><span class="tick">${tick}</span></button>`).join("")}<label class="item own">${ring(0)}<input value="3 hours" aria-label="Another time" spellcheck="false"><span class="until"></span><span class="tick">${tick}</span></label></div><div class="limit"></div>`;
+ const own=p.querySelector(".own"),input=own.querySelector("input");
+ for(const b of p.querySelectorAll("button"))b.onclick=()=>{own.picked=false;set(+b.dataset.s)};own.picked=true;
+ input.oninput=input.onfocus=()=>{own.picked=true;set(parse(input.value))};
+ return(s,over)=>{for(const b of p.querySelectorAll("button")){b.disabled=+b.dataset.s>cap;b.classList.toggle("on",!own.picked&&+b.dataset.s===s);b.querySelector(".until").textContent=b.disabled?"40 MB is too big":until(+b.dataset.s)}
+  own.classList.toggle("on",own.picked);const v=parse(input.value);input.classList.toggle("over",v==null||v>cap);own.querySelector(".until").textContent=v==null?"like 2 h or fri 18:00":v>cap?`up to ${fmt(cap)}`:until(v);own.querySelector(".until").classList.toggle("over",v>cap);p.querySelector(".limit").textContent=limitText()}});
+
+make("B. Say it in words","One field under the composer that takes a time as you would say it, with the end beside it. The examples fill it in.",(p,set)=>{
+ p.innerHTML=`<div class="say"><label>For</label><input value="3 hours" aria-label="Expires after" spellcheck="false"><span class="until"></span></div><div class="hints">${["20 min","6 hours","2 days","tomorrow 9:00"].map((x)=>`<button type="button">${x}</button>`).join("")}</div><div class="limit"></div>`;
+ const input=p.querySelector("input");input.oninput=()=>set(parse(input.value));for(const b of p.querySelectorAll("button"))b.onclick=()=>{input.value=b.textContent;set(parse(input.value))};
+ return(s)=>{const v=parse(input.value);const u=p.querySelector(".until");u.textContent=v==null?"like 2 h or fri 18:00":v>cap?`up to ${fmt(cap)}`:until(v);u.classList.toggle("over",v>cap);p.querySelector(".limit").textContent=limitText()}});
+
+make("C. One bar you fill","The bar is the control and the readout in one. Drag it, or tap where you want it. What a file cannot have is striped off.",(p,set,st)=>{
+ p.innerHTML=`<div class="fill" role="slider" aria-label="Expires after" aria-valuemin="0" aria-valuemax="16"><u></u><i></i><span><b></b><span class="until" style="position:static;padding:0"></span></span></div><div class="ends"><span>1 minute</span><span>7 days</span></div><div class="limit"></div>`;
+ const f=p.querySelector(".fill"),go=(e)=>{const r=f.getBoundingClientRect();set(Math.min(cap,exp((e.clientX-r.left-34)/(r.width-40))))};
+ f.onpointerdown=(e)=>{f.setPointerCapture(e.pointerId);go(e)};f.onpointermove=(e)=>{if(f.hasPointerCapture(e.pointerId))go(e)};keys(f,()=>st.secs,set);
+ const at=(s)=>`calc(34px + ${log(s)} * (100% - 34px))`;
+ return(s)=>{f.querySelector("i").style.width=at(s);f.querySelector("u").style.width=cap<7*D?`calc(100% - (${at(cap).slice(5,-1)}))`:0;f.querySelector("b").textContent=fmt(s);f.querySelector(".until").textContent=until(s);f.setAttribute("aria-valuenow",STOPS.indexOf(s));f.setAttribute("aria-valuetext",fmt(s));p.querySelector(".limit").textContent=limitText()}});
+
+make("D. Less and more","A large time between two buttons that step through sensible lengths. Nothing to aim at, easy with a thumb, but exact times are out of reach.",(p,set,st)=>{
+ p.innerHTML=`<div class="big"><button type="button" class="round" aria-label="Shorter">\u2212</button><div aria-live="polite"><b></b><span class="until"></span></div><button type="button" class="round" aria-label="Longer">+</button></div><div class="limit" style="text-align:center"></div>`;
+ const [a,b]=p.querySelectorAll("button");a.onclick=()=>set([...STOPS].reverse().find((x)=>x<st.secs)??M);b.onclick=()=>set(Math.min(cap,STOPS.find((x)=>x>st.secs)??cap));
+ return(s)=>{p.querySelector("b").textContent=fmt(s);p.querySelector(".until").textContent=until(s);a.disabled=s<=M;b.disabled=s>=cap;p.querySelector(".limit").textContent=limitText()}});
+
+make("E. Pick the day it ends","For when the end matters and the length does not: \u201cup until Friday evening\u201d. Short times, such as ten minutes, are awkward here.",(p,set,st)=>{
+ p.innerHTML=`<div class="days"></div><div class="at"><label>at</label><input type="time" aria-label="Time of day"><span class="until"></span></div><div class="limit"></div>`;
+ const time=p.querySelector("input"),day=(i)=>{const d=new Date();d.setDate(d.getDate()+i);return d};const base=()=>new Date(Date.now()+st.secs*1000);
+ const pick=(i)=>{const [h,m]=time.value.split(":"),e=day(i);e.setHours(+h,+m,0,0);let s=Math.round((e-Date.now())/1000);set(Math.max(M,Math.min(cap,s)))};
+ const idx=()=>{const a=day(0),b=base();a.setHours(0,0,0,0);b.setHours(0,0,0,0);return Math.round((b-a)/864e5)};
+ const row=p.querySelector(".days");for(let i=0;i<8;i++){const b=document.createElement("button");b.type="button";b.innerHTML=`${i?wd(day(i)):"Today"}<b>${day(i).getDate()}</b>`;b.onclick=()=>pick(i);row.append(b)}
+ time.onchange=()=>pick(idx());
+ return(s)=>{time.value=hm(base());[...row.children].forEach((b,i)=>{const st0=day(i);st0.setHours(0,0,0,0);b.disabled=st0-Date.now()>cap*1000;b.classList.toggle("on",i===idx())});p.querySelector(".until").textContent=`in ${fmt(s)}`;p.querySelector(".limit").textContent=limitText()}});
+
+make("F. A ruler to drag","The scale moves under a fixed needle, like a radio dial, in steps fine enough for 40 minutes or 2 days 6 hours. The most fun, and the most to look at.",(p,set,st)=>{
+ const W=900;p.innerHTML=`<div class="read"><b></b> <span class="until"></span></div><div class="ruler" role="slider" aria-label="Expires after"><div class="marks"></div><div class="needle"></div></div><div class="limit" style="text-align:center"></div>`;
+ const m=p.querySelector(".marks"),r=p.querySelector(".ruler"),names={[M]:"1 min",[10*M]:"10 min",[H]:"1 hour",[6*H]:"6 hours",[D]:"1 day",[3*D]:"3 days",[7*D]:"7 days"};
+ for(const s of [...[1,2,3,4,5,6,7,8,9,10,15,20,30,40,50].map((x)=>x*M),...[1,2,3,4,5,6,8,10,12,18].map((x)=>x*H),...[1,2,3,4,5,6,7].map((x)=>x*D)])m.insertAdjacentHTML("beforeend",`<s data-s="${s}" class="${names[s]?"l":""}" style="left:${log(s)*W}px"></s>${names[s]?`<em data-s="${s}" style="left:${log(s)*W}px">${names[s]}</em>`:""}`);
+ let from=null;r.onpointerdown=(e)=>{r.setPointerCapture(e.pointerId);from=[e.clientX,log(st.secs)]};r.onpointermove=(e)=>{if(from)set(round(from[1]-(e.clientX-from[0])/W))};r.onpointerup=r.onpointercancel=()=>{from=null};keys(r,()=>st.secs,set);
+ r.addEventListener("wheel",(e)=>{const d=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:0;if(!d)return;e.preventDefault();r.at=(r.at??log(st.secs))+d/W;r.at=Math.max(0,Math.min(log(cap),r.at));set(round(r.at));clearTimeout(r.t);r.t=setTimeout(()=>{r.at=null},250)},{passive:false});
+ return(s)=>{m.style.transform=`translateX(${-log(s)*W}px)`;for(const x of m.children)x.classList.toggle("no",+x.dataset.s>cap);p.querySelector("b").textContent=fmt(s);p.querySelector(".until").textContent=until(s);r.setAttribute("aria-valuetext",fmt(s));p.querySelector(".limit").textContent=limitText()}});
+
+const root=document.documentElement,mode=document.getElementById("mode"),file=document.getElementById("file");
+const dark=(d)=>{root.classList.toggle("dark",d);mode.textContent=d?"Light":"Dark"};dark(matchMedia("(prefers-color-scheme: dark)").matches);mode.onclick=()=>dark(!root.classList.contains("dark"));
+const withFile=(on)=>{file.setAttribute("aria-pressed",on);cap=on?FILE_CAP:7*D;for(const f of all)f()};file.onclick=()=>withFile(cap===7*D);
+if(location.hash==="#file")withFile(true);
+</script></body></html>
