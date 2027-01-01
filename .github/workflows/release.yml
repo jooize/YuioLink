@@ -38,6 +38,22 @@ jobs:
             exit 1
           fi
 
+      # The terms have to say what the site does (docs/TERMS.md): each release has a
+      # line there, and the tests hold what the code keeps to the terms. The server
+      # installs whatever is released, so they run here too, not only in CI.
+      - name: Refuse a release whose terms were not read
+        run: |
+          if ! grep -q "^| $GITHUB_REF_NAME | " docs/TERMS.md; then
+            echo "docs/TERMS.md has no line for $GITHUB_REF_NAME -- read the terms against this release first" >&2
+            exit 1
+          fi
+
+      - name: Test
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo test --workspace --locked
+
       # Build with the newest Rust, but never an unrecorded one: resolve the
       # floating tag to a digest once, build with exactly that image, and
       # publish the digest and its rustc beside the binary. Rebuilding with

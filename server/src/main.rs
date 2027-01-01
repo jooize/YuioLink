@@ -20,6 +20,8 @@ mod phone;
 mod qr;
 mod ratelimit;
 mod security;
+#[cfg(test)]
+mod terms_check;
 mod token;
 mod uploads;
 mod urlview;
