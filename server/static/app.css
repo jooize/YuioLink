@@ -3179,7 +3179,76 @@ main .pv-idn .pv-idn-head {
     margin-top: 9px;
 }
 
+/* What a reload of a one-time link will do, under its Reveal button. */
+html:not(.js) .again-picker { display: none; }
+
+.again-picker {
+    margin: 22px 0 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+}
+
+.again-picker > legend {
+    margin: 0 auto 7px;
+    padding: 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.again-picker .seg-label { padding: 7px 4px; font-size: 13px; white-space: nowrap; }
+
+main p.again-say {
+    max-width: none;
+    margin: 9px 0 0;
+    text-align: center;
+    text-wrap: balance;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.again-say > span { display: none; }
+.again-picker:has(#again-off:checked) .for-off,
+.again-picker:has(:is(#again-short, #again-long):checked) .for-time,
+.again-picker:has(#again-pin:checked) .for-pin { display: inline; }
+
+/* Two small buttons under the note, which need script. */
+.pv-revealed-do {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+html:not(.js) .pv-revealed-do { display: none; }
+
+.pv-revealed-do button {
+    padding: 6px 13px;
+    border: 0;
+    border-radius: 999px;
+    font: inherit;
+    font-weight: 600;
+    color: var(--text);
+    background: var(--soft);
+    cursor: pointer;
+}
+
+.pv-revealed-do button[hidden] { display: none; }
+.pv-revealed-do button:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
+.pv-revealed-do button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#revealed-forget { color: var(--danger); }
+
 /* What became of a one-time link's contents, under them. */
+main .pv-revealed > p {
+    max-width: none;
+    margin: 0;
+    font-size: inherit;
+    line-height: inherit;
+    color: inherit;
+}
+
 .pv-revealed {
     margin-top: 16px;
     text-align: center;

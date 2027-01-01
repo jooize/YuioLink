@@ -56,6 +56,7 @@ fn asset_stamp() -> &'static str {
             include_str!("../static/preview.js"),
             include_str!("../static/photo.js"),
             include_str!("../static/arriving.js"),
+            include_str!("../static/again.js"),
             crate::variation::client_table(),
             crate::joining::client_table(),
             crate::details::client_table(),
@@ -197,6 +198,9 @@ pub(crate) fn document_short(title: &str, body: Markup, scripts: Markup) -> Mark
 /// A page about one link. It carries its own heading (`link_heading`) instead of
 /// the wordmark, and centers on a phone.
 fn document_link(title: &str, head_extra: Markup, body: Markup, scripts: Markup) -> Markup {
+    // First, since it copies what a later script changes. It is on all of them
+    // because a name is used again, and an older link's may have been pinned.
+    let scripts = html! { (script_tag("/static/again.js")) (scripts) };
     document_shell(title, head_extra, false, true, body, None, scripts)
 }
 
@@ -412,7 +416,7 @@ fn parse_sqlite_utc(s: &str) -> Option<i64> {
 }
 
 /// Seconds from now until `expires_at` (negative if already past).
-fn seconds_until(expires_at: &str) -> i64 {
+pub fn seconds_until(expires_at: &str) -> i64 {
     parse_sqlite_utc(expires_at)
         .map(|e| e - now_unix())
         .unwrap_or(0)
@@ -1767,11 +1771,11 @@ fn blind_reveal_block(i: &Interstitial) -> Markup {
     html! {
         @if let Some(what) = what { span.pv-host.plain { (what) } }
         span.pv-blind { (line) }
-        (consume_form(
-            &format!("/{}/reveal", i.name),
-            REVEAL_BTN,
-            button,
-        ))
+        form.pv-form method="post" action=(format!("/{}/reveal", i.name)) {
+            button class=(REVEAL_BTN) type="submit" { (button) }
+            // A file has its own ten minutes.
+            @if !matches!(i.target, Target::File) { (again_picker()) }
+        }
         div.pv-badge-wrap { span.pv-badge.once { "Opens Once" } }
         p.pv-meta { "Expires in " (humanize_expires_in(i.expires_at)) }
         span.pv-caution.single { "If this page says the link is gone (410), someone already opened it." }
@@ -3328,14 +3332,6 @@ const GO_BTN: &str = "btn btn--go btn-block pv-btn btn-link go";
 const GO_BTN_2: &str = "btn btn--go btn-block btn-2 pv-btn btn-link go";
 const REVEAL_BTN: &str = "btn btn-block pv-btn";
 
-fn consume_form(action: &str, btn_class: &str, label: &str) -> Markup {
-    html! {
-        form.pv-form method="post" action=(action) {
-            button class=(btn_class) type="submit" { (label) }
-        }
-    }
-}
-
 fn continue_label(uri: &UriView) -> String {
     // Never print the deceptive domain on the button; say "Continue Anyway".
     if uri.idn_warning().is_some() {
@@ -3932,6 +3928,69 @@ pub struct RevealedView<'a> {
     pub base_host: &'a str,
     pub name: &'a str,
     pub target: RevealedTarget<'a>,
+    pub again: Option<Again>,
+}
+
+/// That a reload shows a revealed link again (see [`crate::again`]).
+pub struct Again {
+    /// Until when, in Unix seconds.
+    pub until: i64,
+    /// The locked copy for the tab to keep; `None` when it has it already.
+    pub locked: Option<String>,
+}
+
+/// Under the Reveal button: what a reload will do. The server has no part in the
+/// last one, a readable copy in the browser. Only script can keep either copy, so
+/// without it this does not show, and sends nothing for being disabled; `again.js`
+/// enables it. The line under it follows the choice by CSS.
+fn again_picker() -> Markup {
+    let [short, long] = crate::again::TIMES;
+    let choice = |id: &str, value: &str, label: &str, checked: bool| {
+        html! {
+            input.seg-radio id=(id) type="radio" name="again" value=(value) checked[checked];
+            label.seg-label for=(id) { (label) }
+        }
+    };
+    html! {
+        fieldset.again-picker #again-picker disabled {
+            legend { "After a reload" }
+            div.segmented {
+                (choice("again-off", "off", "Gone", false))
+                (choice("again-short", &short.to_string(), "10 min", true))
+                (choice("again-long", &long.to_string(), "1 hour", false))
+                (choice("again-pin", "pin", "Pinned", false))
+            }
+            p.again-say aria-live="polite" {
+                span.for-off { "Shown once. Copy what you need before you leave the page." }
+                span.for-time { "Shown again for that long, to anyone who uses this browser tab." }
+                span.for-pin { "A readable copy stays in this browser until you unpin it." }
+            }
+        }
+    }
+}
+
+/// The page a reload of a revealed link gets. `again.js` puts the link's contents
+/// in its place, or says that another tab has them.
+pub fn again_page(base_host: &str, name: &str, kind: &str, until: i64) -> Markup {
+    let kind = if kind == "text" {
+        Kind::Text
+    } else {
+        Kind::Redirect
+    };
+    let body = html! {
+        (link_heading(kind, name, base_host, home_chip("/", "Create New Link")))
+        div.block-text #again-here { p { "Opening it again\u{2026}" } }
+        div.block-text #again-elsewhere hidden {
+            p { "You opened this link in another tab. Only that tab can show it again." }
+        }
+        (revealed_note(Some(&Again { until, locked: None })))
+    };
+    document_link(
+        &link_title(kind.label(), name, None),
+        html! { meta name="robots" content="noindex, nofollow"; },
+        body,
+        html! {},
+    )
 }
 
 /// The token-gated revealed page. This is a one-time render: the destination or
@@ -3939,6 +3998,7 @@ pub struct RevealedView<'a> {
 /// refresh or revisit won't show it again — the page says so up front.
 pub fn revealed_page(r: RevealedView) -> Markup {
     let back = home_chip("/", "Create New Link");
+    let note = revealed_note(r.again.as_ref());
     match r.target {
         RevealedTarget::Redirect { uri, href } => {
             // The same render-time allowlist check the interstitial makes. This
@@ -3953,7 +4013,7 @@ pub fn revealed_page(r: RevealedView) -> Markup {
                 // A one-time link is spent to LOOK, never to be thrown: what
                 // arrives here is the whole card, with the button waiting.
                 @if linkable { (card_body(uri, href)) } @else { (refusal_block(uri)) }
-                (revealed_note())
+                (note)
                 @if linkable {
                     span.pv-caution.single { strong { "Always check the destination." } }
                 }
@@ -3969,7 +4029,7 @@ pub fn revealed_page(r: RevealedView) -> Markup {
             let body = html! {
                 (link_heading(Kind::Text, r.name, r.base_host, back))
                 (text_body(text))
-                (revealed_note())
+                (note)
             };
             document_link(
                 &link_title("Text", r.name, None),
@@ -3981,10 +4041,34 @@ pub fn revealed_page(r: RevealedView) -> Markup {
     }
 }
 
-/// What became of a one-time link's contents, under them.
-fn revealed_note() -> Markup {
+/// What became of a one-time link's contents, under them, and whether a reload
+/// shows them again. `again.js` keeps it true as time goes; its buttons need script.
+fn revealed_note(again: Option<&Again>) -> Markup {
+    let left = again.map(|a| (a.until - now_unix()).max(0));
     html! {
-        p.pv-revealed { "Deleted from the server. Reloading won\u{2019}t bring it back." }
+        div.pv-revealed #revealed data-until=[again.map(|a| a.until)]
+            data-locked=[again.and_then(|a| a.locked.as_deref())] {
+            p #revealed-say {
+                "Deleted from the server. "
+                @if let Some(left) = left {
+                    "Reloading shows it again for " (humanize_left(left)) "."
+                } @else {
+                    "Reloading won\u{2019}t bring it back."
+                }
+            }
+            div.pv-revealed-do {
+                button #revealed-forget type="button" hidden[again.is_none()] { "Delete Now" }
+                button #revealed-pin type="button" { "Pin in This Browser" }
+            }
+        }
+    }
+}
+
+/// How much longer a reload works, as `again.js` says it too.
+fn humanize_left(secs: i64) -> String {
+    match (secs + 59) / 60 {
+        0 | 1 => "one more minute".to_owned(),
+        n => format!("{n} more minutes"),
     }
 }
 
@@ -4597,7 +4681,7 @@ pub fn gone_page(expires_at: Option<&str>) -> Markup {
         }
         a.btn.btn-block href="/" { "Create a New Link" }
     };
-    document_short("YuioLink — Link Gone", body, html! {})
+    document_short("YuioLink — Link Gone", body, script_tag("/static/again.js"))
 }
 
 /// 404 Not Found: nothing here — expired, recycled, or never existed. Framed as
@@ -4611,7 +4695,11 @@ pub fn not_found_page() -> Markup {
         }
         a.btn.btn-block href="/" { "Create a New Link" }
     };
-    document_short("YuioLink — Link Not Found", body, html! {})
+    document_short(
+        "YuioLink — Link Not Found",
+        body,
+        script_tag("/static/again.js"),
+    )
 }
 
 /// `GET /help` — the usage page: why links expire, what the three types and two
@@ -4673,7 +4761,10 @@ pub fn help_page(base_url: &str) -> Markup {
                 " — four words as well, and the content is erased the moment it is revealed. "
                 "The recipient sees a preview first and chooses to reveal, so a chat unfurler "
                 "or a prefetch cannot burn it on the way. If they find it already spent, "
-                "someone else opened it first — which is worth knowing."
+                "someone else opened it first — which is worth knowing. "
+                "Whoever reveals it chooses what a reload does. For a while, their browser tab can "
+                "show it again: the tab keeps a locked copy, and the server only the key to "
+                "it. Or they pin a readable copy in their browser."
             }
         }
 

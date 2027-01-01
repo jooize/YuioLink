@@ -292,6 +292,36 @@ The 10-minute TTL stays: a stalled radio or a sleeping phone can stretch the
 hop, and the failure mode (use spent, 410, content never seen) is the worst on
 the site.
 
+### After a reload
+
+Whoever reveals a one-time redirect or text chooses, under the button, what a reload
+does (`server/src/again.rs`, `server/static/again.js`):
+
+| Choice | What is kept, and where |
+|---|---|
+| Gone | Nothing. |
+| 10 min, 1 hour | The tab keeps a locked copy (`sessionStorage`, AES-256-GCM). The server keeps its key, in memory, for that long and never past the link's expiry. |
+| Pinned | The browser keeps the page itself, readable (`localStorage`), until it is unpinned. It can also be pinned after it is seen. |
+
+The row is redacted at the first render in every case. With a time, `POST
+/:name/reveal` (`again=600`) also makes the key and sets `yl_again=<its id>`, a random
+id and not a signed token, since it has to be something that can be forgotten. The
+render carries the locked copy for the tab. A reload gets a page that holds nothing,
+which posts the copy to `/:name/again` and is given the whole page again, drawn by the
+same code.
+
+- **What it protects.** Neither side has the contents alone. What the browser leaves on
+  its disk cannot be read once the key is gone: when its time is up, on Delete Now
+  (`POST /:name/forget`), when its creator withdraws the link, and when the server
+  restarts.
+- **What it does not.** During that time anyone at that tab can see it again. A browser
+  may also write the open page itself to disk, as it could before. A pin is readable by
+  whoever uses that browser. On a reload the server has the contents again, for as long
+  as it takes to draw the page, and writes them nowhere.
+- Without script nothing is offered, and it is gone after the first look.
+- A name is used again after its link expires. Another link's page then says that
+  something from an older one is pinned, and can show or unpin it. Nothing lists all pins.
+
 ---
 
 ## 8. Trust model: tombstone + immutability

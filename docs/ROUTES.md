@@ -19,7 +19,9 @@ off `DEFAULT_ALLOWED_SCHEMES` is printed and given no control.
 | `/` | GET | Landing page: the create form (works without JS). |
 | `/` | POST | No-JS create (form-encoded). Renders a server-side result page. Rate-limited. |
 | `/:name` | GET | The always-preview resolver. Spends **no** use. A live redirect (or one-time Text) renders the interstitial; unlimited Text renders immediately; unlimited files show their page; a visitor with a valid `yl_reveal` cookie gets the revealed view here; spent/withdrawn is **410 Gone**; expired/unknown is **404**. A trailing `+` is accepted and ignored. |
-| `/:name/reveal` | POST | Spend a **one-time** link's use (redirect or Text): `uses`+1, set the path-scoped `yl_reveal` HMAC cookie (~10 min), 303 back to `/:name`, which renders the revealed view. That render redacts the row **and** expires the cookie (`Max-Age=0`), so the capability lives exactly one request. |
+| `/:name/reveal` | POST | Spend a **one-time** link's use (redirect or Text): `uses`+1, set the path-scoped `yl_reveal` HMAC cookie (~10 min), 303 back to `/:name`, which renders the revealed view. With `again=600` or `3600` it also sets `yl_again`, for reloads that long. That render redacts the row **and** expires the cookie (`Max-Age=0`), so the capability lives exactly one request. |
+| `/:name/again` | POST | The page of a revealed one-time link once more, for the browser that revealed it and asked for a reload to work (docs/PREVIEW.md). Takes the tab's locked copy (`locked`, form-encoded) and needs the `yl_again` cookie; **410** without either. |
+| `/:name/forget` | POST | Delete Now: forgets the key `yl_again` names and expires the cookie. **204** always. |
 | `/:name/progress` | GET | How far a file link's file has come, while it is on its way: `{"state": "arriving", "received": 1200, "size": 4000}`, where `state` is `arriving`, `finishing` or `cut_off`. `{"state": "ready"}` for any other live link, **404** for none. It says nothing the link's page does not. `Cache-Control: no-store`. |
 | `/:name/:address` | GET | A file link's bytes, or its cleaned copy's (docs/FILES.md). The address is random and belongs to the file, so it shows that file or **404**, never what the name comes to mean later. Spends no use. Images (PNG, JPEG, GIF, WebP, AVIF) are served inline as what they are, and other sites may show them; anything else is `application/octet-stream`, to save. `Cache-Control: private, no-store`. A one-time link's file is served only to the browser holding its `yl_reveal` cookie, for the cookie's ten minutes; to everyone else it is **404**. |
 | `/invite` | GET | Whether this browser may share files, why, and until when (docs/FILES.md). |
@@ -35,6 +37,7 @@ off `DEFAULT_ALLOWED_SCHEMES` is printed and given no control.
 | `/stats` | GET | Public aggregate counters: live links, created (by type and kind), opened, previewed, revealed, expired, and the last 7 UTC days. Reads the `stats` table, which holds nothing but `(day, metric, count)` — no IP, user agent, referrer, link name, or destination, and no per-event row. Degrades to zeroes rather than 500ing. |
 | `/wordlist.txt` | GET | The curated 3,456-word name list as plain text (linked from the landing page's Privacy/Security disclosure — the namespace is public by design). |
 | `/static/app.css`, `/static/app.js`, `/static/text.js`, `/static/preview.js` | GET | Embedded assets; `Cache-Control: public, max-age=31536000, immutable`. Pages link them with `?v=<version>-<fingerprint>`, so changed bytes are a new URL. |
+| `/static/again.js` | GET | Shows a revealed one-time link again after a reload, or a pinned one; on every link's page, and cached like the assets above. |
 | `/static/arriving.js` | GET | Follows a file that is on its way, on its link's page; cached like the assets above. |
 | `/static/photo.js` | GET | ExifReader and an XML parser, built by `tools/photo-reader` with only what reads a photo's caption and place; cached like the assets above. app.js loads it with the first photo chosen, so only someone sharing one gets it. |
 | `/static/variations.json` | GET | The registered variation sequences outside the emoji list, as JSON (selector to bases), cached like the assets above. app.js fetches it the first time the create form holds a variation selector, so the form marks only the selectors the server marks. |
@@ -104,7 +107,8 @@ volumetric abuse is the upstream CDN's job.
 The name **is** the capability: anyone who knows it can POST `/:name/reveal`
 directly, so a cross-site auto-submitting form gives an attacker nothing they
 could not already do with the name. `SameSite=Lax` additionally protects the
-reveal cookie, and the cookie is expired on the very response that uses it.
+reveal cookie, and the cookie is expired on the very response that uses it. It also
+keeps another site from using or ending a reload (`/:name/again`, `/:name/forget`).
 
 Sharing a file and accepting an invite are different: a trusted network is let
 in by its address, which no cookie rule protects. Those requests are refused

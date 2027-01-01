@@ -36,7 +36,12 @@
     /** A single click waits this long, so a double-click can cancel it. */
     const TOGGLE_DELAY_MS = 180;
 
-    document.addEventListener("DOMContentLoaded", () => {
+    // Also when it comes after the page, for contents that again.js put there.
+    const ready = (start) => {
+        if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+        else queueMicrotask(start);
+    };
+    ready(() => {
         const card = new Card();
         card.wire();
     });

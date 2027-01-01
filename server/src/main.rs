@@ -1,4 +1,5 @@
 mod access;
+mod again;
 mod anyone;
 mod card;
 mod config;
@@ -143,6 +144,7 @@ async fn main() -> anyhow::Result<()> {
     .map_err(|e| anyhow::anyhow!("cannot use {}: {e}", config.files_dir.display()))?
     .for_anyone(config.anyone_mb_days);
 
+    let again = again::Keys::default();
     let state = AppState {
         pool: pool.clone(),
         base_url: Arc::from(config.base_url.as_str()),
@@ -152,9 +154,10 @@ async fn main() -> anyhow::Result<()> {
         limiter: Arc::new(ratelimit::RateLimiter::new()),
         networks: Arc::new(config.networks.clone()),
         files: files.clone(),
+        again: again.clone(),
     };
 
-    spawn_reaper(pool, files, config.reap_interval_secs, occupancy);
+    spawn_reaper(pool, files, config.reap_interval_secs, occupancy, again);
 
     let app = web::router(state).layer(TraceLayer::new_for_http());
 
@@ -177,11 +180,13 @@ fn spawn_reaper(
     files: files::Store,
     interval_secs: u64,
     occupancy: Arc<[AtomicU64; 4]>,
+    again: again::Keys,
 ) {
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(interval_secs));
         loop {
             ticker.tick().await;
+            again.sweep(web::now_unix());
             // Files first: an expired row waits until its file is gone.
             match files::sweep(&pool, &files).await {
                 Ok(n) if n > 0 => tracing::info!(deleted = n, "deleted files"),

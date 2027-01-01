@@ -37,6 +37,14 @@ const attach = (name, content) => async (on) => {
     await on.shown(".attached-name");
 };
 const quality = then(click(".attached-as:not(.attached-place)"), click(".setting-item", "Quality"), (on) => on.shown(".quality canvas"));
+// Reveals a one-time link, with what a reload is to do.
+const revealed = (how) => then(click(`#again-${how}`), click("form button[type=submit]"), (on) => on.shown("#revealed"));
+// As another tab finds it, which does not have the locked copy.
+const elsewhere = async (on) => {
+    sessionStorage.removeItem(`yuiolink:again:${on.path().slice(1).toLowerCase()}`);
+    on.reload();
+    await on.shown("#again-elsewhere");
+};
 const attachHeic = attach("Lake.heic", sample("photo.heic"));
 const attachPhoto = then(attach("Lake.jpeg", sample("photo.jpeg")), (on) => on.shown(".attached-place"));
 
@@ -90,13 +98,18 @@ export const GROUPS = [
         { name: "Phone", as: "stranger", open: redirect("tel:+46701740605") },
         { name: "One-Time, before", as: "stranger", open: redirect(LONG, once) },
         { name: "One-Time, revealed", as: "stranger", open: reveal(redirect(LONG, once)) },
+        { name: "One-Time, revealed: 10 minutes", as: "stranger", open: redirect(LONG, once), steps: revealed("short") },
     ]],
     ["Texts", [
         { name: "Text", as: "stranger", open: words(`${KEY}\nWater the tomatoes, please.`) },
         { name: "Long text", as: "stranger", open: words(text(60)) },
         { name: "Hidden characters", as: "stranger", open: words(HIDDEN) },
-        { name: "One-Time, before", as: "stranger", open: words(KEY, once) },
-        { name: "One-Time, revealed", as: "stranger", open: reveal(words(KEY, once)) },
+        { name: "One-Time, before: 10 minutes unless changed", as: "stranger", open: words(KEY, once) },
+        { name: "One-Time, before: gone unless changed", as: "stranger", open: words(KEY, once), steps: click("#again-off") },
+        { name: "One-Time, revealed: gone on reload", as: "stranger", open: reveal(words(KEY, once)) },
+        { name: "One-Time, revealed: 10 minutes", as: "stranger", open: words(KEY, once), steps: revealed("short") },
+        { name: "One-Time, revealed: pinned", as: "stranger", open: words(KEY, once), steps: revealed("pin") },
+        { name: "One-Time, reloaded in another tab", as: "stranger", open: words(KEY, once), steps: then(revealed("short"), elsewhere) },
     ]],
     ["Files and images", [
         { name: "Image", as: "stranger", open: () => photo() },

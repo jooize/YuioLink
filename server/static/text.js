@@ -714,7 +714,12 @@
         document.fonts?.addEventListener?.("loadingdone", place);
     };
 
-    document.addEventListener("DOMContentLoaded", () => {
+    // Also when it comes after the page, for contents that again.js put there.
+    const ready = (start) => {
+        if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+        else queueMicrotask(start);
+    };
+    ready(() => {
         const pre = document.getElementById("text-body");
         const wrap = document.getElementById("text-wrap");
         // The fold, once there is one: opened when an entry steps to a

@@ -170,10 +170,11 @@ function still(win) {
 
 /** What a page's steps can do to it. */
 function hands(f) {
-    const doc = f.contentDocument;
+    // Asked for each time: a step can lead to another page.
+    const doc = () => f.contentDocument;
     const win = f.contentWindow;
     const find = (selector, words) => {
-        const e = [...doc.querySelectorAll(selector)].find((x) => !words || x.textContent.includes(words));
+        const e = [...doc().querySelectorAll(selector)].find((x) => !words || x.textContent.includes(words));
         if (!e) throw new Error(`There is no ${selector} here`);
         return e;
     };
@@ -191,7 +192,9 @@ function hands(f) {
             e.files = all.files;
             e.dispatchEvent(new win.Event("change", { bubbles: true }));
         },
-        shown: (selector) => until(`${selector} on the page`, () => doc.querySelector(selector)?.getClientRects().length > 0),
+        path: () => win.location.pathname,
+        reload: () => win.location.reload(),
+        shown: (selector) => until(`${selector} on the page`, () => doc().querySelector(selector)?.getClientRects().length > 0),
     };
 }
 
