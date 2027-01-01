@@ -395,18 +395,23 @@ pub async fn live_counts_by_words(pool: &SqlitePool) -> Result<Occupancy, sqlx::
 /// tombstone until expiry — so a withdrawn name can never be re-registered and
 /// silently repurposed within its stated life. Returns whether a row matched.
 ///
+/// What the link held goes at once. A file's `content` is the id its bytes are found
+/// by, so that stays for `files::sweep`, which deletes them and then it.
+///
 /// A NULL stored hash never matches (`NULL = ?` is never true), so a tokenless
 /// link cannot be withdrawn — fail closed. `name` matches case-insensitively
 /// (the column is NOCASE); the hash compares byte for byte. The comparison
 /// need not be constant-time: at most it leaks the stored hash, and a hash
 /// does not help find a token that produces it.
 pub async fn delete_link(pool: &SqlitePool, name: &str, token: &str) -> Result<bool, sqlx::Error> {
-    let result =
-        sqlx::query("UPDATE links SET withdrawn = 1 WHERE name = ? AND creator_token_hash = ?")
-            .bind(name)
-            .bind(token_hash(token))
-            .execute(pool)
-            .await?;
+    let result = sqlx::query(
+        "UPDATE links SET withdrawn = 1, content = CASE kind WHEN 'file' THEN content ELSE '' END \
+             WHERE name = ? AND creator_token_hash = ?",
+    )
+    .bind(name)
+    .bind(token_hash(token))
+    .execute(pool)
+    .await?;
     Ok(result.rows_affected() > 0)
 }
 
@@ -1067,6 +1072,9 @@ mod tests {
 
         // Correct token withdraws: stops resolving but keeps the row (tombstone).
         assert!(delete_link(&pool, &l.name, "tok").await.unwrap());
+        // What it held goes with it, and only its name stays.
+        let left = get_link_any(&pool, &l.name).await.unwrap().unwrap();
+        assert_eq!(left.content, "");
         assert!(get_link_live(&pool, &l.name).await.unwrap().is_none());
         assert!(get_link_any(&pool, &l.name).await.unwrap().is_some());
         // A withdrawn link cannot be consumed.
