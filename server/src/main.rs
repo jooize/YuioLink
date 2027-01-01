@@ -13,6 +13,7 @@ mod invites;
 mod joining;
 mod legal;
 mod licenses;
+mod notes;
 mod paint;
 mod phone;
 mod qr;

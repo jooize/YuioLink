@@ -165,6 +165,23 @@ pub fn without_details(sent: &[u8]) -> Option<Vec<u8>> {
 /// What a camera wrote into the picture: its Exif block. `None` when there is
 /// none, or it is not where this looks.
 pub fn exif(sent: &[u8]) -> Option<Vec<u8>> {
+    let out = item(sent, |kind, _| kind == b"Exif")?;
+    // It opens with how far in the block begins.
+    let skip = usize::try_from(number(&out, &mut 0, 4)?).ok()?;
+    out.get(skip.checked_add(4)?..).map(<[u8]>::to_vec)
+}
+
+/// What programs wrote into it: its XMP packet.
+pub fn xmp(sent: &[u8]) -> Option<Vec<u8>> {
+    const TYPE: &[u8] = b"application/rdf+xml";
+    item(sent, |kind, names| {
+        kind == b"mime" && names.windows(TYPE.len()).any(|w| w == TYPE)
+    })
+}
+
+/// The bytes of the first item that is the one, told by its kind and by the names
+/// that follow it.
+fn item(sent: &[u8], is: impl Fn(&[u8], &[u8]) -> bool) -> Option<Vec<u8>> {
     let top = parts(sent, 0..sent.len())?;
     let meta = only(&top, b"meta")?.body.clone();
     let tables = parts(sent, meta.start.checked_add(4)?..meta.end)?;
@@ -176,7 +193,7 @@ pub fn exif(sent: &[u8]) -> Option<Vec<u8>> {
         let mut at = item.body.start;
         let version = number(sent, &mut at, 4)? >> 24;
         let id = number(sent, &mut at, if version == 2 { 2 } else { 4 })?;
-        (sent.get(at + 2..at + 6)? == b"Exif").then_some(id)
+        is(sent.get(at + 2..at + 6)?, sent.get(at + 6..item.body.end)?).then_some(id)
     })?;
     let idat = only(&tables, b"idat").map(|p| p.body.clone());
     let places = places(
@@ -189,9 +206,7 @@ pub fn exif(sent: &[u8]) -> Option<Vec<u8>> {
     for place in places {
         out.extend(sent.get(place)?);
     }
-    // It opens with how far in the block begins.
-    let skip = usize::try_from(number(&out, &mut 0, 4)?).ok()?;
-    out.get(skip.checked_add(4)?..).map(<[u8]>::to_vec)
+    Some(out)
 }
 
 /// Reads the table of items (`iinf`), blanking the names in it, and returns the

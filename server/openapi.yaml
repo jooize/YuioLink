@@ -137,12 +137,14 @@ paths:
                     page. Up to 50, of up to 64 characters.
                 keep:
                   type: string
-                  example: "Make,Model,DateTimeOriginal"
+                  example: "Make,Model,iptc:City,xmp:Rating"
                   description: >-
-                    Which hidden details of a photo to let stay, by their Exif
-                    names, separated by commas. They are copied from the photo
-                    into its cleaned JPEG, PNG or WebP. Those that can are listed
-                    in `server/src/details.rs`; another is refused.
+                    Which hidden details of a photo to let stay, separated by
+                    commas: Exif by name, IPTC and XMP by name after `iptc:` or
+                    `xmp:`. They are copied from the photo into its cleaned JPEG,
+                    PNG or WebP (IPTC only into a JPEG). `/static/details.json`
+                    lists those of Exif and IPTC; another name is refused. One
+                    that could not be copied is named in `file.not_kept`.
                 view:
                   type: string
                   format: binary
@@ -711,6 +713,13 @@ components:
           description: >-
             True when its sender let some of its hidden details stay (`keep`).
             Absent otherwise.
+        not_kept:
+          type: array
+          items:
+            type: string
+          description: >-
+            Only on creation: names in `keep` that the photo does not hold or that
+            could not be copied, so they are not in it. Absent when there are none.
         state:
           type: string
           enum: [original, cleaned, converted]

@@ -353,6 +353,10 @@ pub struct FileInfo {
     /// choice.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub chosen: bool,
+    /// Only on creation: the names in `keep` that could not be copied, and so were
+    /// removed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_kept: Vec<String>,
     /// What its page warns of: that it is a `program`, or `misnamed`, holding
     /// something its name does not say.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -408,6 +412,7 @@ impl FileInfo {
             location: f.location.map(|l| l.to_string()),
             keywords: lines(f.keywords.as_deref()),
             chosen: f.chosen,
+            not_kept: f.not_kept.clone(),
             warning: holds::warning(&f.name, holds),
             holds,
             state: f.state,
@@ -499,6 +504,7 @@ impl FileInfo {
                 location: d.file_location.clone(),
                 keywords: lines(d.file_keywords.as_deref()),
                 chosen: d.file_chosen,
+                not_kept: Vec::new(),
                 warning: holds::warning(&name, holds),
                 holds,
                 path: Some(format!("/{}/{segment}", d.name)),
@@ -1576,6 +1582,41 @@ mod tests {
         .await
         .json();
         assert!(j["file"].get("chosen").is_none());
+    }
+
+    /// The sample photos have Exif, IPTC and XMP as real programs write them.
+    #[tokio::test]
+    async fn what_programs_wrote_comes_along_too() {
+        let st = test_state().await;
+        let jpeg = include_bytes!("../../tools/gallery/samples/photo.jpeg");
+        let packet = ["XML:com.adobe.xmp\0\0\0\0\0", crate::notes::tests::PACKET].concat();
+        let png = fixtures::png(&[(b"iTXt", packet.as_bytes())]);
+        let heic = include_bytes!("../../tools/gallery/samples/photo.heic");
+        let has = |b: &[u8], what: &str| b.windows(what.len()).any(|w| w == what.as_bytes());
+        let keep = ("keep", "GPSAltitude,iptc:City,xmp:Rating,xmp:Nothing");
+        let j = share(&st, &[keep], "a.jpeg", jpeg).await.json();
+        assert_eq!(j["file"]["not_kept"], serde_json::json!(["xmp:Nothing"]));
+        let path = |j: &serde_json::Value, of: &str| j["file"][of].as_str().unwrap().to_owned();
+        let kept = from(&st, STRANGER, get(&path(&j, "path"))).await.body;
+        assert!(has(&kept, "Stockholm") && has(&kept, "<xmp:Rating>5</xmp:Rating>"));
+        assert!(!has(&kept, "Apple") && !has(&kept, "lake") && !has(&kept, "Anna"));
+        // All of it again from what was kept.
+        let j = share(&st, &[keep], "a.jpeg", &kept).await.json();
+        assert_eq!(j["file"]["not_kept"], serde_json::json!(["xmp:Nothing"]));
+        assert_eq!(from(&st, STRANGER, get(&path(&j, "path"))).await.body, kept);
+
+        let keep = ("keep", "xmp:Rating");
+        let j = share(&st, &[keep], "a.png", &png).await.json();
+        let kept = from(&st, STRANGER, get(&path(&j, "path"))).await.body;
+        assert!(has(&kept, "<xmp:Rating>5</xmp:Rating>"), "{j}");
+        let j = share(&st, &[keep], "b.png", &kept).await.json();
+        assert!(j["file"].get("not_kept").is_none(), "{j}");
+
+        let files: [(&str, &[u8]); 2] = [("a.heic", heic), (VIEW, &fixtures::phone_jpeg(1))];
+        let j = from(&st, TRUSTED, form(API, &[keep], &files)).await.json();
+        assert!(j["file"].get("not_kept").is_none(), "{j}");
+        let view = from(&st, STRANGER, get(&path(&j, "view_path"))).await.body;
+        assert!(has(&view, "<xmp:Rating>5</xmp:Rating>"));
     }
 
     fn announce(body: serde_json::Value) -> Request<Body> {

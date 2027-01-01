@@ -89,6 +89,9 @@ ipnet = "2"
 # (place, time, device) without re-encoding the picture.
 imagesize = "0.13"
 img-parts = "0.4"
+# The XMP in an image, to copy the details its sender chose. Already in the lock
+# through usvg. It refuses a document type, so no entity can grow.
+roxmltree = "0.21"
 # What an uploaded file holds, by its first bytes, to say when its name claims
 # something else. No dependencies of its own.
 infer = { version = "0.22", default-features = false }

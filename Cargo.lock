@@ -2835,6 +2835,7 @@ dependencies = [
  "qrcode",
  "rand 0.8.6",
  "resvg",
+ "roxmltree",
  "rustix",
  "serde",
  "serde_json",

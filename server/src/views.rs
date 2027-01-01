@@ -58,6 +58,7 @@ fn asset_stamp() -> &'static str {
             include_str!("../static/arriving.js"),
             crate::variation::client_table(),
             crate::joining::client_table(),
+            crate::details::client_table(),
         ] {
             for byte in file.bytes() {
                 hash ^= u64::from(byte);
@@ -750,7 +751,7 @@ fn file_control(share: &MayShare) -> Markup {
                 data-amount=[share.amount]
                 data-image-max=(files::IMAGE_MAX)
                 data-reader=(asset_url("/static/photo.js"))
-                data-can-keep=(crate::details::names())
+                data-can-keep=(asset_url("/static/details.json"))
                 data-image-limit=(files::human_size(files::IMAGE_MAX))
                 aria-label={ "File or image to share, up to " (limit) };
             label for="file" title={ "Add a file or image, up to " (limit) } {

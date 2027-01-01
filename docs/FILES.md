@@ -171,14 +171,20 @@ of everything ExifReader found. Every row is off, which means removed. The ones 
 can come along have a switch:
 
 - The place, and **keywords** (`keywords`), which the page then shows.
-- What `server/src/details.rs` lists (`keep`): camera, lens, exposure, times, artist,
-  copyright, serial numbers. The request only names them. The server copies their
-  values from the photo itself, text up to where it ends and numbers as numbers, into
-  a new Exif block in the JPEG, PNG or WebP. So a request writes nothing of its own
-  into a file. A HEIC takes none, but the JPEG beside it does.
+- Everything else that is plain text or numbers (`keep`): Exif by its name (`Make`),
+  IPTC and XMP by theirs after a prefix (`iptc:City`, `xmp:Rating`). The request only
+  names them. The server copies their values from the photo itself into blocks made
+  anew (`server/src/details.rs`, `server/src/notes.rs`), so a request writes nothing of
+  its own into a file. They go into the JPEG, PNG or WebP, IPTC only into a JPEG. A
+  HEIC takes none, but the JPEG beside it does.
 
-All else, a camera maker's own notes among it, always goes. Without script none of
-this is read, and only the caption can be given.
+The list is by name, with what few would look for drawn smaller. A row has no switch
+when its value cannot be shown for what it is: a camera maker's own notes, an XMP
+property with parts of its own inside. Only File keeps those. A detail that was named
+and could not be copied after all (hidden characters, over 1000 bytes, an XMP namespace
+`notes.rs` does not list) is removed, and the answer names it (`file.not_kept`).
+
+Without script none of this is read, and only the caption can be given.
 
 The bytes are at `/NAME/ADDRESS`, where the address is twelve random characters
 made for the file, and in the page and the API's `file.path`. The characters are

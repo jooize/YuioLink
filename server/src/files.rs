@@ -33,7 +33,8 @@ use std::time::{Duration, SystemTime};
 
 use axum::body::Body;
 use img_parts::jpeg::{Jpeg, JpegSegment, markers};
-use img_parts::png::Png;
+use img_parts::png::{Png, PngChunk};
+use img_parts::riff::{RiffChunk, RiffContent};
 use img_parts::webp::{CHUNK_XMP, WebP};
 use img_parts::{Bytes, ImageEXIF};
 use rand::RngCore;
@@ -45,8 +46,9 @@ use tokio_util::io::ReaderStream;
 
 use crate::access::Uploader;
 use crate::anyone::Anyone;
-use crate::details::{self, Field, orientation};
+use crate::details::{self, Blocks, Chosen, Field, Notes, orientation};
 use crate::holds::Holds;
+use crate::notes;
 use crate::{db, heif};
 
 /// Uploads received at once. More wait their turn.
@@ -359,6 +361,8 @@ pub struct Received {
     pub keywords: Option<String>,
     /// Whether some of what a camera wrote was chosen to come along, and did.
     pub chosen: bool,
+    /// The names of those that were chosen and could not.
+    pub not_kept: Vec<String>,
     /// For a file kept as it was sent: what is in it, where that is known.
     pub holds: Option<Holds>,
     pub state: Fidelity,
@@ -795,13 +799,12 @@ impl Receiving {
             let sniffed = Image::sniff(&head);
             let image = sniffed.filter(|_| size <= IMAGE_MAX);
             // What comes along, by its sender's choice.
-            let mut chosen = Vec::new();
+            let (mut chosen, mut not_kept) = (Notes::default(), Vec::new());
             let clean = match image {
                 Some(kind) => {
                     let sent = Bytes::from(std::fs::read(from)?);
                     if !original && !keep.is_empty() {
-                        let noted = exif_of(kind, &sent);
-                        chosen = noted.map_or_else(Vec::new, |e| details::pick(&e, &keep));
+                        (chosen, not_kept) = Notes::pick(&blocks_of(kind, &sent), &keep);
                     }
                     without_details(kind, &sent).map(|clean| (kind, clean != sent, clean))
                 }
@@ -829,7 +832,7 @@ impl Receiving {
                 (clean, view) => (clean, view, false),
             };
             let some_chosen = !chosen.is_empty();
-            chosen.extend(
+            chosen.exif.extend(
                 location
                     .filter(|_| !original)
                     .iter()
@@ -853,6 +856,7 @@ impl Receiving {
                 location,
                 keywords,
                 chosen: false,
+                not_kept,
                 holds: None,
                 state: Fidelity::Original,
                 sha256: hex(&sum.finalize()),
@@ -1221,38 +1225,104 @@ fn clean_gif(bytes: &Bytes) -> Option<Bytes> {
     }
 }
 
-/// What a camera wrote into an image, where it is an Exif block.
-fn exif_of(kind: Image, sent: &Bytes) -> Option<Bytes> {
+/// How XMP begins in a JPEG's segment, and in a PNG's chunk: there with no
+/// compression, language or translated name.
+const XMP_JPEG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+const XMP_PNG: &[u8] = b"XML:com.adobe.xmp\0\0\0\0\0";
+
+/// What an image says of itself.
+fn blocks_of(kind: Image, sent: &Bytes) -> Blocks {
+    let mut found = Blocks::default();
     match kind {
-        Image::Jpeg => Jpeg::from_bytes(sent.clone()).ok()?.exif(),
-        Image::Png => Png::from_bytes(sent.clone()).ok()?.exif(),
-        Image::WebP => WebP::from_bytes(sent.clone()).ok()?.exif(),
-        Image::Heic | Image::Avif => heif::exif(sent).map(Bytes::from),
-        Image::Gif => None,
+        Image::Jpeg => {
+            let Ok(jpeg) = Jpeg::from_bytes(sent.clone()) else {
+                return found;
+            };
+            let after = |marker, start: &'static [u8]| {
+                let mut all = jpeg.segments_by_marker(marker).map(JpegSegment::contents);
+                all.find(|c| c.starts_with(start)).cloned()
+            };
+            found.exif = jpeg.exif();
+            found.xmp = after(markers::APP1, XMP_JPEG).map(|c| c.slice(XMP_JPEG.len()..));
+            found.iptc = after(markers::APP13, notes::PHOTOSHOP)
+                .and_then(|c| notes::list(&c).map(|list| c.slice_ref(list)));
+        }
+        Image::Png => {
+            let Ok(png) = Png::from_bytes(sent.clone()) else {
+                return found;
+            };
+            found.exif = png.exif();
+            let mut texts = png.chunks_by_type(*b"iTXt").map(PngChunk::contents);
+            let xmp = texts.find(|c| c.starts_with(XMP_PNG));
+            found.xmp = xmp.map(|c| c.slice(XMP_PNG.len()..));
+        }
+        Image::WebP => {
+            let Ok(webp) = WebP::from_bytes(sent.clone()) else {
+                return found;
+            };
+            found.exif = webp.exif();
+            let xmp = webp.chunk_by_id(CHUNK_XMP);
+            found.xmp = xmp.and_then(|c| c.content().data()).cloned();
+        }
+        Image::Heic | Image::Avif => {
+            found.exif = heif::exif(sent).map(Bytes::from);
+            found.xmp = heif::xmp(sent).map(Bytes::from);
+        }
+        Image::Gif => {}
     }
+    found
 }
 
 /// A cleaned image with the details its sender chose to share written back,
 /// alone, so that they are still there once the image is saved. `None` when there
 /// are none, or for a format this does not write.
-fn with_details(kind: Image, clean: &Bytes, fields: &[Field]) -> Option<Bytes> {
-    if fields.is_empty() {
+fn with_details(kind: Image, clean: &Bytes, notes: &Notes) -> Option<Bytes> {
+    if notes.is_empty() {
         return None;
     }
-    let exif = |old: Option<Bytes>| Some(details::write(old.and_then(|e| orientation(&e)), fields));
+    // Also with none of its own, since it says which way up the picture is.
+    let exif = |old: Option<Bytes>| {
+        let turn = old.and_then(|e| orientation(&e));
+        (turn.is_some() || !notes.exif.is_empty()).then(|| details::write(turn, &notes.exif))
+    };
+    let xmp = (!notes.xmp.is_empty()).then(|| notes::packet(&notes.xmp));
     match kind {
         Image::Jpeg => {
             let mut jpeg = Jpeg::from_bytes(clean.clone()).ok()?;
             jpeg.set_exif(exif(jpeg.exif()));
+            // After JFIF's own header and Exif, which some readers want first.
+            let all = jpeg.segments_mut();
+            let at = all
+                .iter()
+                .position(|s| !matches!(s.marker(), markers::APP0 | markers::APP1))
+                .unwrap_or(all.len());
+            if !notes.iptc.is_empty() {
+                let list = notes::segment(&notes.iptc).into();
+                all.insert(at, JpegSegment::new_with_contents(markers::APP13, list));
+            }
+            if let Some(xmp) = xmp {
+                let xmp = [XMP_JPEG, &xmp].concat().into();
+                all.insert(at, JpegSegment::new_with_contents(markers::APP1, xmp));
+            }
             Some(jpeg.encoder().bytes())
         }
         Image::Png => {
             let mut png = Png::from_bytes(clean.clone()).ok()?;
             png.set_exif(exif(png.exif()));
+            if let Some(xmp) = xmp {
+                // After the header, which is always first.
+                let xmp = [XMP_PNG, &xmp].concat().into();
+                png.chunks_mut().insert(1, PngChunk::new(*b"iTXt", xmp));
+            }
             Some(png.encoder().bytes())
         }
         Image::WebP => {
             let mut webp = WebP::from_bytes(clean.clone()).ok()?;
+            if let Some(xmp) = xmp {
+                let xmp = RiffChunk::new(CHUNK_XMP, RiffContent::Data(xmp.into()));
+                webp.chunks_mut().push(xmp);
+            }
+            // Brings the header's list of what the file holds up to date, too.
             webp.set_exif(exif(webp.exif()));
             Some(webp.encoder().bytes())
         }
@@ -1297,8 +1367,8 @@ pub struct Said {
     pub location: Option<Location>,
     /// Words a photo is filed under, one to a line, for its page.
     pub keywords: Option<String>,
-    /// What a camera wrote that may come along ([`details::parse`]).
-    pub keep: Vec<usize>,
+    /// What a camera or a program wrote that may come along ([`details::parse`]).
+    pub keep: Vec<Chosen>,
 }
 
 /// A place on Earth in degrees, north and east positive.
@@ -1658,9 +1728,13 @@ pub mod tests {
             .iter()
             .flat_map(|n| n.to_be_bytes())
             .collect();
+        let placed = Notes {
+            exif: place.fields(),
+            ..Notes::default()
+        };
         for turn in [1, 6] {
             let clean = without_details(Image::Jpeg, &phone_jpeg(turn).into()).unwrap();
-            let sent = with_details(Image::Jpeg, &clean, &place.fields()).unwrap();
+            let sent = with_details(Image::Jpeg, &clean, &placed).unwrap();
             let exif = Jpeg::from_bytes(sent.clone()).unwrap().exif().unwrap();
             assert!(exif.ends_with(&angles));
             assert_eq!(orientation(&exif), (turn > 1).then_some(turn));
@@ -1668,7 +1742,7 @@ pub mod tests {
             assert!(!has(&sent, b"GPS"));
             assert_eq!(without_details(Image::Jpeg, &sent).unwrap(), clean);
         }
-        let sent = with_details(Image::Png, &Bytes::from(png(&[])), &place.fields()).unwrap();
+        let sent = with_details(Image::Png, &Bytes::from(png(&[])), &placed).unwrap();
         assert!(
             Png::from_bytes(sent)
                 .unwrap()
@@ -1676,7 +1750,7 @@ pub mod tests {
                 .unwrap()
                 .ends_with(&angles)
         );
-        assert!(with_details(Image::Gif, &gif().into(), &place.fields()).is_none());
+        assert!(with_details(Image::Gif, &gif().into(), &placed).is_none());
     }
 
     #[test]

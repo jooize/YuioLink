@@ -9,17 +9,27 @@
 //!
 //! What is written is an Exif block made anew (CIPA DC-008, on TIFF 6.0): which
 //! way up the picture is, the chosen details, and the place if that was chosen.
+//! What programs add beside it is in [`crate::notes`].
+//!
+//! Left out of the list is what nobody can be shown, such as a camera maker's own
+//! notes, and what says where the parts of a file are.
+
+use std::sync::LazyLock;
 
 use img_parts::Bytes;
 
+use crate::notes::{self, Property};
 use crate::views;
 
+const BYTE: u16 = 1;
 const ASCII: u16 = 2;
 const SHORT: u16 = 3;
 const LONG: u16 = 4;
 const RATIONAL: u16 = 5;
 const UNDEFINED: u16 = 7;
 const SRATIONAL: u16 = 10;
+/// Text again, since Exif 3.0.
+const UTF8: u16 = 129;
 
 const ORIENTATION: u16 = 0x0112;
 const EXIF_AT: u16 = 0x8769;
@@ -36,24 +46,74 @@ enum In {
     Gps,
 }
 
-/// The details that can come along, by the names the Exif standard and
-/// ExifReader (in the form) give them.
-const KNOWN: [(&str, In, u16); 40] = [
+/// The details of an Exif block that can come along, by ExifReader's names for
+/// them, which are mostly the standard's.
+const KNOWN: [(&str, In, u16); 154] = [
+    ("DocumentName", In::Main, 0x010D),
+    ("ImageDescription", In::Main, 0x010E),
     ("Make", In::Main, 0x010F),
     ("Model", In::Main, 0x0110),
+    ("ImageWidth", In::Main, 0x0100),
+    ("ImageLength", In::Main, 0x0101),
+    ("BitsPerSample", In::Main, 0x0102),
+    ("Compression", In::Main, 0x0103),
+    ("PhotometricInterpretation", In::Main, 0x0106),
+    ("SamplesPerPixel", In::Main, 0x0115),
+    ("XResolution", In::Main, 0x011A),
+    ("YResolution", In::Main, 0x011B),
+    ("PlanarConfiguration", In::Main, 0x011C),
+    ("PageName", In::Main, 0x011D),
+    ("XPosition", In::Main, 0x011E),
+    ("YPosition", In::Main, 0x011F),
+    ("ResolutionUnit", In::Main, 0x0128),
+    ("PageNumber", In::Main, 0x0129),
     ("Software", In::Main, 0x0131),
     ("DateTime", In::Main, 0x0132),
     ("Artist", In::Main, 0x013B),
+    ("HostComputer", In::Main, 0x013C),
+    ("WhitePoint", In::Main, 0x013E),
+    ("PrimaryChromaticities", In::Main, 0x013F),
+    ("TargetPrinter", In::Main, 0x0151),
+    ("YCbCrCoefficients", In::Main, 0x0211),
+    ("YCbCrSubSampling", In::Main, 0x0212),
+    ("YCbCrPositioning", In::Main, 0x0213),
+    ("ReferenceBlackWhite", In::Main, 0x0214),
+    ("ProcessingSoftware", In::Main, 0x000B),
+    ("SubfileType", In::Main, 0x00FE),
+    ("Rating", In::Main, 0x4746),
+    ("RatingPercent", In::Main, 0x4749),
     ("Copyright", In::Main, 0x8298),
+    ("XPTitle", In::Main, 0x9C9B),
+    ("XPComment", In::Main, 0x9C9C),
+    ("XPAuthor", In::Main, 0x9C9D),
+    ("XPKeywords", In::Main, 0x9C9E),
+    ("XPSubject", In::Main, 0x9C9F),
+    ("UniqueCameraModel", In::Main, 0xC614),
+    ("CameraSerialNumber", In::Main, 0xC62F),
+    ("PanasonicTitle", In::Main, 0xC6D2),
+    ("PanasonicTitle2", In::Main, 0xC6D3),
     ("ExposureTime", In::Exif, 0x829A),
     ("FNumber", In::Exif, 0x829D),
     ("ExposureProgram", In::Exif, 0x8822),
+    ("SpectralSensitivity", In::Exif, 0x8824),
     ("ISOSpeedRatings", In::Exif, 0x8827),
+    ("TimeZoneOffset", In::Exif, 0x882A),
+    ("SelfTimerMode", In::Exif, 0x882B),
+    ("SensitivityType", In::Exif, 0x8830),
+    ("StandardOutputSensitivity", In::Exif, 0x8831),
+    ("RecommendedExposureIndex", In::Exif, 0x8832),
+    ("ISOSpeed", In::Exif, 0x8833),
+    ("ISOSpeedLatitudeyyy", In::Exif, 0x8834),
+    ("ISOSpeedLatitudezzz", In::Exif, 0x8835),
+    ("ExifVersion", In::Exif, 0x9000),
     ("DateTimeOriginal", In::Exif, 0x9003),
     ("DateTimeDigitized", In::Exif, 0x9004),
+    ("GooglePlusUploadCode", In::Exif, 0x9009),
     ("OffsetTime", In::Exif, 0x9010),
     ("OffsetTimeOriginal", In::Exif, 0x9011),
     ("OffsetTimeDigitized", In::Exif, 0x9012),
+    ("ComponentsConfiguration", In::Exif, 0x9101),
+    ("CompressedBitsPerPixel", In::Exif, 0x9102),
     ("ShutterSpeedValue", In::Exif, 0x9201),
     ("ApertureValue", In::Exif, 0x9202),
     ("BrightnessValue", In::Exif, 0x9203),
@@ -64,36 +124,253 @@ const KNOWN: [(&str, In, u16); 40] = [
     ("LightSource", In::Exif, 0x9208),
     ("Flash", In::Exif, 0x9209),
     ("FocalLength", In::Exif, 0x920A),
+    ("ImageNumber", In::Exif, 0x9211),
+    ("SecurityClassification", In::Exif, 0x9212),
+    ("ImageHistory", In::Exif, 0x9213),
+    ("SubjectArea", In::Exif, 0x9214),
+    ("UserComment", In::Exif, 0x9286),
     ("SubSecTime", In::Exif, 0x9290),
     ("SubSecTimeOriginal", In::Exif, 0x9291),
     ("SubSecTimeDigitized", In::Exif, 0x9292),
+    ("AmbientTemperature", In::Exif, 0x9400),
+    ("Humidity", In::Exif, 0x9401),
+    ("Pressure", In::Exif, 0x9402),
+    ("WaterDepth", In::Exif, 0x9403),
+    ("Acceleration", In::Exif, 0x9404),
+    ("CameraElevationAngle", In::Exif, 0x9405),
+    ("FlashpixVersion", In::Exif, 0xA000),
+    ("ColorSpace", In::Exif, 0xA001),
+    ("PixelXDimension", In::Exif, 0xA002),
+    ("PixelYDimension", In::Exif, 0xA003),
+    ("RelatedSoundFile", In::Exif, 0xA004),
+    ("FlashEnergy", In::Exif, 0xA20B),
+    ("FocalPlaneXResolution", In::Exif, 0xA20E),
+    ("FocalPlaneYResolution", In::Exif, 0xA20F),
+    ("FocalPlaneResolutionUnit", In::Exif, 0xA210),
+    ("SubjectLocation", In::Exif, 0xA214),
+    ("ExposureIndex", In::Exif, 0xA215),
+    ("SensingMethod", In::Exif, 0xA217),
+    ("FileSource", In::Exif, 0xA300),
+    ("SceneType", In::Exif, 0xA301),
+    ("CustomRendered", In::Exif, 0xA401),
     ("ExposureMode", In::Exif, 0xA402),
     ("WhiteBalance", In::Exif, 0xA403),
     ("DigitalZoomRatio", In::Exif, 0xA404),
     ("FocalLengthIn35mmFilm", In::Exif, 0xA405),
     ("SceneCaptureType", In::Exif, 0xA406),
+    ("GainControl", In::Exif, 0xA407),
+    ("Contrast", In::Exif, 0xA408),
+    ("Saturation", In::Exif, 0xA409),
+    ("Sharpness", In::Exif, 0xA40A),
+    ("SubjectDistanceRange", In::Exif, 0xA40C),
+    ("ImageUniqueID", In::Exif, 0xA420),
     ("CameraOwnerName", In::Exif, 0xA430),
     ("BodySerialNumber", In::Exif, 0xA431),
     ("LensSpecification", In::Exif, 0xA432),
     ("LensMake", In::Exif, 0xA433),
     ("LensModel", In::Exif, 0xA434),
     ("LensSerialNumber", In::Exif, 0xA435),
-    ("Contrast", In::Exif, 0xA408),
+    ("ImageTitle", In::Exif, 0xA436),
+    ("Photographer", In::Exif, 0xA437),
+    ("ImageEditor", In::Exif, 0xA438),
+    ("CameraFirmware", In::Exif, 0xA439),
+    ("RAWDevelopingSoftware", In::Exif, 0xA43A),
+    ("ImageEditingSoftware", In::Exif, 0xA43B),
+    ("MetadataEditingSoftware", In::Exif, 0xA43C),
+    ("CompositeImage", In::Exif, 0xA460),
+    ("SourceImageNumberOfCompositeImage", In::Exif, 0xA461),
+    ("Gamma", In::Exif, 0xA500),
+    ("OwnerName", In::Exif, 0xFDE8),
+    ("SerialNumber", In::Exif, 0xFDE9),
+    ("Lens", In::Exif, 0xFDEA),
+    ("GPSVersionID", In::Gps, 0x0000),
+    ("GPSAltitude", In::Gps, 0x0006),
+    ("GPSTimeStamp", In::Gps, 0x0007),
+    ("GPSSatellites", In::Gps, 0x0008),
+    ("GPSStatus", In::Gps, 0x0009),
+    ("GPSMeasureMode", In::Gps, 0x000A),
+    ("GPSDOP", In::Gps, 0x000B),
+    ("GPSSpeed", In::Gps, 0x000D),
+    ("GPSTrack", In::Gps, 0x000F),
+    ("GPSImgDirection", In::Gps, 0x0011),
+    ("GPSMapDatum", In::Gps, 0x0012),
+    ("GPSDestLatitude", In::Gps, 0x0014),
+    ("GPSDestLongitude", In::Gps, 0x0016),
+    ("GPSDestBearing", In::Gps, 0x0018),
+    ("GPSDestDistance", In::Gps, 0x001A),
+    ("GPSProcessingMethod", In::Gps, 0x001B),
+    ("GPSAreaInformation", In::Gps, 0x001C),
+    ("GPSDateStamp", In::Gps, 0x001D),
+    ("GPSDifferential", In::Gps, 0x001E),
+    ("GPSHPositioningError", In::Gps, 0x001F),
 ];
 
-/// Their names, for the form to know which rows get a switch.
-pub fn names() -> String {
-    KNOWN.map(|(name, ..)| name).join(" ")
+/// GPS numbers that mean nothing without another: which side of the sea, the
+/// equator or north they are on, or their unit. That one goes with them.
+const WITH: [(u16, u16); 8] = [
+    (0x06, 0x05),
+    (0x0D, 0x0C),
+    (0x0F, 0x0E),
+    (0x11, 0x10),
+    (0x14, 0x13),
+    (0x16, 0x15),
+    (0x18, 0x17),
+    (0x1A, 0x19),
+];
+
+/// A detail to let come along, as a request names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chosen {
+    /// `Make`, `iptc:City` or `xmp:Rating`.
+    pub name: String,
+    of: Of,
 }
 
-/// Which details to let come along, as a request names them: `Make,Model`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Of {
+    /// Which of [`KNOWN`].
+    Exif(usize),
+    /// Which of the texts in [`notes`].
+    Iptc(usize),
+    /// A property of this name.
+    Xmp(String),
+}
+
+/// The names the form gives a switch, as a JSON list (`/static/details.json`). XMP
+/// has no list: what can be shown whole can come along.
+pub fn client_table() -> &'static str {
+    static TABLE: LazyLock<String> = LazyLock::new(|| {
+        let names = names();
+        serde_json::to_string(&names.split(',').collect::<Vec<_>>()).expect("names are text")
+    });
+    &TABLE
+}
+
+fn names() -> String {
+    let iptc = notes::text_names().map(|name| format!("iptc:{name}"));
+    let all: Vec<String> = KNOWN
+        .iter()
+        .map(|(name, ..)| (*name).to_owned())
+        .chain(iptc)
+        .collect();
+    all.join(",")
+}
+
+/// Most details a request can name: more than a photo has.
+const NAMED_MAX: usize = 500;
+
+/// Which details to let come along, as a request names them: `Make,iptc:City`.
 /// `None` when one is not known.
-pub fn parse(list: &str) -> Option<Vec<usize>> {
-    list.split(',')
+pub fn parse(list: &str) -> Option<Vec<Chosen>> {
+    let names: Vec<&str> = list
+        .split(',')
         .map(str::trim)
         .filter(|name| !name.is_empty())
-        .map(|name| KNOWN.iter().position(|(known, ..)| *known == name))
-        .collect()
+        .collect();
+    if names.len() > NAMED_MAX {
+        return None;
+    }
+    let one = |name: &str| {
+        let of = if let Some(name) = name.strip_prefix("iptc:") {
+            Of::Iptc(notes::text_named(name)?)
+        } else if let Some(name) = name.strip_prefix("xmp:") {
+            let plain = |b: u8| b.is_ascii_alphanumeric() || b"_-.".contains(&b);
+            ((1..=64).contains(&name.len()) && name.bytes().all(plain))
+                .then(|| Of::Xmp(name.to_owned()))?
+        } else {
+            Of::Exif(KNOWN.iter().position(|(known, ..)| *known == name)?)
+        };
+        Some(Chosen {
+            name: name.to_owned(),
+            of,
+        })
+    };
+    names.into_iter().map(one).collect()
+}
+
+/// Text that reads as what it is, without the space around it: not too long, and
+/// with nothing in it that does not show.
+pub fn readable(text: &str) -> Option<&str> {
+    let text = text.trim();
+    let hides = text
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        || views::hidden_counts(text, false).0 > 0;
+    (!text.is_empty() && text.len() <= TEXT_MAX && !hides).then_some(text)
+}
+
+/// What a photo says of itself, as it was sent: each block whole.
+#[derive(Debug, Default)]
+pub struct Blocks {
+    pub exif: Option<Bytes>,
+    /// Without the name of its segment's maker ([`notes::list`]).
+    pub iptc: Option<Bytes>,
+    pub xmp: Option<Bytes>,
+}
+
+/// The details to write into a cleaned image.
+#[derive(Debug, Default)]
+pub struct Notes {
+    pub exif: Vec<Field>,
+    pub iptc: Vec<(u8, String)>,
+    pub xmp: Vec<Property>,
+}
+
+/// The most a JPEG holds in one segment, with room for how each one begins.
+const BLOCK_MAX: usize = 65_000;
+
+impl Notes {
+    pub fn is_empty(&self) -> bool {
+        self.exif.is_empty() && self.iptc.is_empty() && self.xmp.is_empty()
+    }
+
+    /// The chosen details of a photo, and the names of those that cannot come along:
+    /// not there, or not something the form could show as it is.
+    pub fn pick(from: &Blocks, chosen: &[Chosen]) -> (Self, Vec<String>) {
+        let mut notes = Self::default();
+        let mut missing = Vec::new();
+        for one in chosen {
+            let found = match &one.of {
+                Of::Exif(n) => {
+                    let found = from.exif.as_ref().map(|e| pick(e, *n)).unwrap_or_default();
+                    notes.take(found, |n| &mut n.exif, |n| write(None, &n.exif).len())
+                }
+                Of::Iptc(n) => {
+                    let found = from.iptc.as_ref().and_then(|l| notes::texts(l, *n));
+                    let found = found.unwrap_or_default();
+                    notes.take(found, |n| &mut n.iptc, |n| notes::segment(&n.iptc).len())
+                }
+                Of::Xmp(name) => {
+                    let found = from.xmp.as_ref().and_then(|p| notes::property(p, name));
+                    let found = found.into_iter().collect();
+                    notes.take(found, |n| &mut n.xmp, |n| notes::packet(&n.xmp).len())
+                }
+            };
+            if !found {
+                missing.push(one.name.clone());
+            }
+        }
+        (notes, missing)
+    }
+
+    /// Adds what was found, unless that is nothing or too much for its block.
+    fn take<T>(
+        &mut self,
+        found: Vec<T>,
+        to: impl Fn(&mut Self) -> &mut Vec<T>,
+        size: impl Fn(&Self) -> usize,
+    ) -> bool {
+        if found.is_empty() {
+            return false;
+        }
+        let before = to(self).len();
+        to(self).extend(found);
+        let fits = size(self) <= BLOCK_MAX;
+        if !fits {
+            to(self).truncate(before);
+        }
+        fits
+    }
 }
 
 /// One detail, its value as it stands in a big-endian block.
@@ -113,7 +390,6 @@ impl Field {
     }
 
     pub fn gps_bytes(tag: u16, value: &[u8]) -> Self {
-        const BYTE: u16 = 1;
         Self {
             place: In::Gps,
             tag,
@@ -207,8 +483,9 @@ impl<'a> Tiff<'a> {
             .map_or_else(Vec::new, |at| self.directory(at as usize))
     }
 
-    fn exif(&self) -> Vec<Entry<'a>> {
-        let at = self.main().into_iter().find(|e| e.0 == EXIF_AT);
+    /// The directory that the first one says is elsewhere.
+    fn below(&self, pointer: u16) -> Vec<Entry<'a>> {
+        let at = self.main().into_iter().find(|e| e.0 == pointer);
         at.and_then(|(_, _, _, value)| self.number(value))
             .map_or_else(Vec::new, |at| self.directory(at as usize))
     }
@@ -225,20 +502,61 @@ impl<'a> Tiff<'a> {
     /// A value as it is written anew; `None` for one that is not what a detail
     /// here can be.
     fn copy(&self, place: In, (tag, kind, count, value): Entry) -> Option<Field> {
-        if kind == ASCII {
-            // Up to its end, which is as far as anyone was shown it.
-            let end = value.iter().position(|&b| b == 0).unwrap_or(value.len());
-            let text = std::str::from_utf8(&value[..end]).ok()?.trim();
-            let hides =
-                text.chars().any(char::is_control) || views::hidden_counts(text, false).0 > 0;
-            return (!text.is_empty() && text.len() <= TEXT_MAX && !hides)
-                .then(|| Field::text(place, tag, text));
+        // Up to its end, which is as far as anyone was shown it.
+        let shown = |bytes: &[u8]| -> Option<String> {
+            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+            readable(std::str::from_utf8(&bytes[..end]).ok()?).map(str::to_owned)
+        };
+        if matches!(kind, ASCII | UTF8) {
+            return Some(Field::text(place, tag, &shown(value)?));
         }
-        // Numbers: one, or the four of a lens.
-        if !(1..=4).contains(&count) {
+        // Text that says what it is written in, and text as Windows has it.
+        if matches!(
+            (place, tag),
+            (In::Exif, 0x9286) | (In::Gps, 0x1B) | (In::Gps, 0x1C)
+        ) {
+            let (code, text) = value.split_at_checked(8)?;
+            let text = match code {
+                b"ASCII\0\0\0" => shown(text)?,
+                b"UNICODE\0" => wide(text, self.little)?,
+                _ => return None,
+            };
+            let value = match text.is_ascii() {
+                true => [b"ASCII\0\0\0", text.as_bytes()].concat(),
+                false => {
+                    let wide: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+                    [&b"UNICODE\0"[..], &wide].concat()
+                }
+            };
+            return Some(Field {
+                place,
+                tag,
+                kind: UNDEFINED,
+                count: value.len() as u32,
+                value,
+            });
+        }
+        if place == In::Main && (0x9C9B..=0x9C9F).contains(&tag) {
+            let text = wide(value, true)?;
+            let value: Vec<u8> = text
+                .encode_utf16()
+                .chain([0])
+                .flat_map(u16::to_le_bytes)
+                .collect();
+            return Some(Field {
+                place,
+                tag,
+                kind: BYTE,
+                count: value.len() as u32,
+                value,
+            });
+        }
+        // Numbers, as many as a detail has, and a few bytes that stand for a word.
+        let most = if kind == UNDEFINED { 4 } else { 16 };
+        if !(1..=most).contains(&count) {
             return None;
         }
-        let (_, word) = unit(kind).filter(|_| kind != UNDEFINED)?;
+        let (_, word) = unit(kind)?;
         let value = value
             .chunks(word)
             .flat_map(|w| match self.little {
@@ -259,12 +577,23 @@ impl<'a> Tiff<'a> {
 /// The size of one of a type's values, and of the numbers in it.
 fn unit(kind: u16) -> Option<(usize, usize)> {
     Some(match kind {
-        1 | ASCII | UNDEFINED => (1, 1),
-        SHORT => (2, 2),
-        LONG | 9 => (4, 4),
+        BYTE | ASCII | 6 | UNDEFINED | UTF8 => (1, 1),
+        SHORT | 8 => (2, 2),
+        LONG | 9 | 11 => (4, 4),
         RATIONAL | SRATIONAL => (8, 4),
+        12 => (8, 8),
         _ => return None,
     })
+}
+
+/// Text of two bytes a letter, up to its end.
+fn wide(bytes: &[u8], little: bool) -> Option<String> {
+    let units = bytes.chunks_exact(2).map(|b| match little {
+        true => u16::from_le_bytes([b[0], b[1]]),
+        false => u16::from_be_bytes([b[0], b[1]]),
+    });
+    let units: Vec<u16> = units.take_while(|&u| u != 0).collect();
+    readable(&String::from_utf16(&units).ok()?).map(str::to_owned)
 }
 
 /// Which way up the picture is, 2 to 8. `None` for upright, which needs no
@@ -283,20 +612,25 @@ pub fn orientation(exif: &[u8]) -> Option<u16> {
     (2..=8).contains(&turn).then_some(turn)
 }
 
-/// The chosen details that `exif` holds.
-pub fn pick(exif: &[u8], chosen: &[usize]) -> Vec<Field> {
-    let Some(tiff) = Tiff::open(exif) else {
+/// A detail that `exif` holds, by its place in [`KNOWN`], and what it needs beside
+/// it. Empty when it is not there, or cannot be copied.
+fn pick(exif: &[u8], which: usize) -> Vec<Field> {
+    let (Some(tiff), Some(&(_, place, tag))) = (Tiff::open(exif), KNOWN.get(which)) else {
         return Vec::new();
     };
-    let (main, sub) = (tiff.main(), tiff.exif());
-    chosen
-        .iter()
-        .filter_map(|&n| KNOWN.get(n))
-        .filter_map(|&(_, place, tag)| {
-            let from = if place == In::Main { &main } else { &sub };
-            tiff.copy(place, *from.iter().find(|e| e.0 == tag)?)
-        })
-        .collect()
+    let entries = match place {
+        In::Main => tiff.main(),
+        In::Exif => tiff.below(EXIF_AT),
+        In::Gps => tiff.below(GPS_AT),
+    };
+    let copy = |tag: u16| tiff.copy(place, *entries.iter().find(|e| e.0 == tag)?);
+    let Some(field) = copy(tag) else {
+        return Vec::new();
+    };
+    let with = WITH.iter().filter(|_| place == In::Gps);
+    let with = with.filter(|(of, _)| *of == tag);
+    let with = with.filter_map(|(_, with)| copy(*with));
+    std::iter::once(field).chain(with).collect()
 }
 
 /// An Exif block with which way up the picture is and `fields`, and nothing else.
@@ -324,16 +658,15 @@ pub fn write(turn: Option<u16>, fields: &[Field]) -> Bytes {
     }
     if !exif.is_empty() {
         // The version of the standard, without which the directory is not one.
-        exif.insert(
-            0,
-            Field {
+        if !exif.iter().any(|f| f.tag == 0x9000) {
+            exif.push(Field {
                 place: In::Exif,
                 tag: 0x9000,
                 kind: UNDEFINED,
                 count: 4,
                 value: b"0232".to_vec(),
-            },
-        );
+            });
+        }
         exif.sort_by_key(|f| f.tag);
         main.push(number(EXIF_AT, LONG, vec![0; 4]));
     }
@@ -427,8 +760,16 @@ pub mod tests {
         .concat()
     }
 
+    fn picked(exif: &[u8], list: &str) -> Vec<Field> {
+        let blocks = Blocks {
+            exif: Some(exif.to_vec().into()),
+            ..Blocks::default()
+        };
+        Notes::pick(&blocks, &parse(list).unwrap()).0.exif
+    }
+
     fn chosen(list: &str) -> Vec<Field> {
-        pick(&phone_exif(), &parse(list).unwrap())
+        picked(&phone_exif(), list)
     }
 
     #[test]
@@ -439,7 +780,7 @@ pub mod tests {
             assert!(!some.windows(gone.len()).any(|w| w == gone));
         }
         // It reads back as the same.
-        let again = pick(&some, &parse("Make,Model,ExposureTime").unwrap());
+        let again = picked(&some, "Make,Model,ExposureTime");
         assert_eq!(again, chosen("Make,ExposureTime"));
         assert_eq!(again[1].value, [0, 0, 0, 1, 0, 0, 0, 250]);
         assert_eq!(orientation(&some), None);
@@ -454,12 +795,10 @@ pub mod tests {
 
     #[test]
     fn it_can_be_written_with_all_of_it() {
-        let all = write(
-            orientation(&phone_exif()),
-            &chosen(&names().replace(' ', ",")),
-        );
+        let all = write(orientation(&phone_exif()), &chosen(&names()));
         assert_eq!(orientation(&all), Some(6));
-        assert_eq!(pick(&all, &(0..KNOWN.len()).collect::<Vec<_>>()).len(), 5);
+        // Its five, the caption, and the version of the standard.
+        assert_eq!(picked(&all, &names()).len(), 7);
         assert_eq!(write(None, &[]).len(), 14);
     }
 
@@ -467,7 +806,16 @@ pub mod tests {
     fn only_known_details_can_be_named() {
         assert_eq!(parse(""), Some(vec![]));
         assert!(parse("Make, Model").is_some());
-        for no in ["MakerNote", "GPSLatitude", "ImageDescription", "Make,<x>"] {
+        assert!(parse("iptc:City,xmp:CreatorTool").is_some());
+        for no in [
+            "MakerNote",
+            "GPSLatitude",
+            "StripOffsets",
+            "Make,<x>",
+            "iptc:Nothing",
+            "xmp:",
+            "xmp:a b",
+        ] {
             assert_eq!(parse(no), None, "{no}");
         }
     }
@@ -475,15 +823,49 @@ pub mod tests {
     #[test]
     fn a_broken_block_gives_nothing_and_no_panic() {
         let whole = phone_exif();
-        let all: Vec<usize> = (0..KNOWN.len()).collect();
         for end in 0..whole.len() {
-            pick(&whole[..end], &all);
+            picked(&whole[..end], &names());
             orientation(&whole[..end]);
         }
         for at in 0..whole.len() {
             let mut odd = whole.clone();
             odd[at] = 0xFF;
-            write(orientation(&odd), &pick(&odd, &all));
+            write(orientation(&odd), &picked(&odd, &names()));
         }
+    }
+
+    /// Text in its odder forms, and a height that needs its side of the sea.
+    #[test]
+    fn every_kind_of_value_is_copied() {
+        let field = |place, tag, kind, value: &[u8], count| Field {
+            place,
+            tag,
+            kind,
+            count,
+            value: value.to_vec(),
+        };
+        let all = [
+            field(In::Main, 0x9C9B, BYTE, b"S\0j\0\xF6\0\0\0", 8),
+            field(In::Exif, 0x9214, SHORT, &[0, 1, 0, 2, 0, 3, 0, 4], 4),
+            field(In::Exif, 0x9286, UNDEFINED, b"UNICODE\0\0S\0j\0\xF6", 14),
+            field(In::Gps, 5, BYTE, &[1], 1),
+            field(In::Gps, 6, RATIONAL, &[0, 0, 0, 12, 0, 0, 0, 1], 1),
+        ];
+        let block = write(None, &all);
+        let list = "XPTitle,SubjectArea,UserComment,GPSAltitude";
+        let mut got = picked(&block, list);
+        got.sort_by_key(|f| (f.place != In::Main, f.place == In::Gps, f.tag));
+        assert_eq!(got, all);
+
+        // What is not there is named, and so is a comment that hides something.
+        let hides = field(In::Exif, 0x9286, UNDEFINED, b"ASCII\0\0\0a\x01b", 11);
+        let blocks = Blocks {
+            exif: Some(write(None, &[hides])),
+            ..Blocks::default()
+        };
+        let asked = parse("UserComment,Make,iptc:City,xmp:Rating").unwrap();
+        let (notes, missing) = Notes::pick(&blocks, &asked);
+        assert!(notes.is_empty());
+        assert_eq!(missing, ["UserComment", "Make", "iptc:City", "xmp:Rating"]);
     }
 }

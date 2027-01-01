@@ -18,6 +18,7 @@ tokio-util.workspace = true
 ipnet.workspace = true
 imagesize.workspace = true
 img-parts.workspace = true
+roxmltree.workspace = true
 infer.workspace = true
 rustix.workspace = true
 tower-http.workspace = true

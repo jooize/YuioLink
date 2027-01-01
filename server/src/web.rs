@@ -104,6 +104,7 @@ pub fn router(state: AppState) -> Router {
         .route("/static/arriving.js", get(arriving_js))
         .route("/static/variations.json", get(variations_json))
         .route("/static/joining.json", get(joining_json))
+        .route("/static/details.json", get(details_json))
         .route("/wordlist.txt", get(wordlist_txt))
         .route("/robots.txt", get(robots_txt))
         // Any bare segment added here shadows `/{name}` and must also go in
@@ -1974,6 +1975,19 @@ pub async fn joining_json() -> impl IntoResponse {
     )
 }
 
+/// `GET /static/details.json`: the hidden details of a photo that can come along
+/// (`details::client_table`), which app.js fetches with the first photo chosen.
+/// Cached like the two above.
+pub async fn details_json() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        crate::details::client_table(),
+    )
+}
+
 /// `GET /api/v0/openapi.yaml` — the API description, embedded from
 /// `server/openapi.yaml` (inside the crate, so the container build context has
 /// it) so the served spec always matches the built binary.
@@ -3652,6 +3666,18 @@ pub mod tests {
         assert_eq!(headers.get("content-type").unwrap(), "application/json");
         let table: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert!(table["virama"].as_array().is_some_and(|v| !v.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn the_details_a_photo_can_keep_are_served() {
+        let st = test_state().await;
+        let (status, headers, body) = send(&st, get("/static/details.json")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers.get("content-type").unwrap(), "application/json");
+        let names: Vec<String> = serde_json::from_str(&body).unwrap();
+        for name in ["Make", "GPSAltitude", "iptc:City"] {
+            assert!(names.iter().any(|n| n == name), "{name}");
+        }
     }
 
     /// Every response leaves through the same middleware, including the ones no

@@ -3372,9 +3372,14 @@
         // out unseen, so they are read here and sent again beside the file, once
         // they have been shown. ExifReader finds them; it comes with the first photo.
         let photoReader = null;
+        const DETAIL_MAX = 1000; // the longest the server copies (details.rs)
+        let canKeep = null; // the names that can come along; without them, no switches
         const readDetails = async (file) => {
             photoReader ??= import(fileInput.dataset.reader).catch((e) => { photoReader = null; throw e; });
+            const names = canKeep ? null : fetch(fileInput.dataset.canKeep)
+                .then((r) => (r.ok ? r.json() : null)).then((list) => { canKeep = list && new Set(list); }).catch(() => {});
             const tags = await (await photoReader).read(file);
+            await names;
             const found = { caption: "", location: "", keywords: [], says: [] };
 
             // XMP, where a caption is in full and may be in several languages,
@@ -3406,7 +3411,9 @@
             // a field or a row of its own.
             const own = new Set([
                 "Exif IFD Pointer", "GPS Info IFD Pointer", "Interoperability IFD Pointer", "Orientation",
-                "GPSLatitudeRef", "GPSLongitudeRef", "GPSAltitudeRef", "_raw", "about", "xmlns",
+                // Which side or unit a number is of: it goes with the number (details.rs).
+                ...["Latitude", "Longitude", "Altitude", "Speed", "Track", "ImgDirection", "DestLatitude", "DestLongitude", "DestBearing", "DestDistance"].map((of) => `GPS${of}Ref`),
+                "Record Version", "Coded Character Set", "_raw", "about", "xmlns",
                 ...(found.location ? ["GPSLatitude", "GPSLongitude"] : []),
                 ...(found.keywords.length ? ["subject", "Keywords"] : []),
                 ...(found.caption ? ["description", "Caption/Abstract"] : []),
@@ -3416,7 +3423,10 @@
                 for (const [name, tag] of Object.entries(tags[from] ?? {})) {
                     if (own.has(name)) continue;
                     const value = [tag].flat().map((one) => one?.description ?? "").join(", ").trim();
-                    found.says.push({ name, from, value: value.slice(0, 200) });
+                    // Of XMP, text and lists of it can be copied. Something with parts
+                    // of its own inside cannot.
+                    const plain = [tag.value].flat().every((one) => typeof (one?.value ?? one) === "string");
+                    found.says.push({ name, from, plain, value: value.slice(0, DETAIL_MAX) });
                 }
             }
             return found;
@@ -3520,30 +3530,47 @@
         // until its switch is turned on. The server copies what is named from the
         // photo, and knows which details can come along (details.rs).
         const detailsBox = document.getElementById("details");
-        const canKeep = new Set((fileInput?.dataset.canKeep ?? "").split(" "));
-        let along = new Set(); // names of details to let come along
+        let along = new Set(); // names of details to let come along, as the request has them
+        // What someone might look for. The rest, such as how the colors are stored, is
+        // drawn smaller and paler, in its place among them.
+        const TELLING = new Set(`Make Model Software DateTime Artist Copyright ImageDescription HostComputer Rating
+            ExposureTime FNumber ISOSpeedRatings DateTimeOriginal Flash FocalLength FocalLengthIn35mmFilm UserComment
+            CameraOwnerName BodySerialNumber CameraSerialNumber SerialNumber OwnerName LensMake LensModel Lens LensSerialNumber
+            ImageTitle Photographer ImageEditor XPTitle XPComment XPAuthor XPKeywords XPSubject SubjectDistance
+            GPSAltitude GPSSpeed GPSImgDirection GPSTimeStamp GPSDateStamp GPSDestLatitude GPSDestLongitude GPSAreaInformation
+            Object\u00a0Name City Sub-location Province/State Country/Primary\u00a0Location\u00a0Name Content\u00a0Location\u00a0Name
+            Headline Credit Source Contact By-line By-line\u00a0Title Writer/Editor Copyright\u00a0Notice Caption/Abstract
+            Special\u00a0Instructions Date\u00a0Created Category Supplemental\u00a0Category Originating\u00a0Program
+            title creator rights description subject State Country Location CreatorTool CreateDate ModifyDate DateCreated
+            Label AuthorsPosition CaptionWriter Instructions Event PersonInImage UsageTerms WebStatement Owner hierarchicalSubject
+            Creator Caption`.split(/[ \n]+/).map((name) => name.replaceAll("\u00a0", " ")));
         let keyworded = false;
         let detailsOpen = false;
         const detailsWhole = new Set(); // the long groups shown to their end
         // As words: DateTimeOriginal is Date Time Original.
-        const inWords = (name) => name.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").replace(/^[a-z]/, (c) => c.toUpperCase());
+        const inWords = (name) => name.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").replace(/\bIn(?=\d)/, "In ").replace(/^[a-z]/, (c) => c.toUpperCase());
         // Where an image goes that has room for them. A HEIC has none, but its JPEG does.
         const takesDetails = () => goesAsImage() && (!!ready.jpeg || /^image\/(jpeg|png|webp)$/.test(ready.file.type));
         const detailRows = () => {
             const [north, east] = (ready.location || "0,0").split(",");
             const side = (n, plus, minus) => `${Math.abs(n)}\u00b0 ${n < 0 ? minus : plus}`;
             const rows = [];
-            if (ready.location) rows.push({ label: "Location", value: `${side(north, "N", "S")}, ${side(east, "E", "W")}`, on: () => located, flip: () => { located = !located; } });
-            if (ready.keywords.length) rows.push({ label: "Keywords", value: ready.keywords.join(", "), on: () => keyworded, flip: () => { keyworded = !keyworded; } });
-            for (const { name, from, value } of ready.says) {
-                const row = { label: inWords(name), value };
-                if (from === "exif" && canKeep.has(name) && takesDetails()) {
-                    row.on = () => along.has(name);
-                    row.flip = () => { if (!along.delete(name)) along.add(name); };
+            if (ready.location) rows.push({ label: "Location", telling: true, value: `${side(north, "N", "S")}, ${side(east, "E", "W")}`, on: () => located, flip: () => { located = !located; } });
+            if (ready.keywords.length) rows.push({ label: "Keywords", telling: true, value: ready.keywords.join(", "), on: () => keyworded, flip: () => { keyworded = !keyworded; } });
+            for (const { name, from, plain, value } of ready.says) {
+                const row = { label: inWords(name), from, value, telling: TELLING.has(name) };
+                const as = from === "exif" ? name : `${from}:${name}`;
+                if (takesDetails() && canKeep && value && (from === "xmp" ? plain : canKeep.has(as))) {
+                    row.on = () => along.has(as);
+                    row.flip = () => { if (!along.delete(as)) along.add(as); };
                 }
                 rows.push(row);
             }
-            return rows;
+            // By name, and where two have the same one, who says it.
+            const times = new Map();
+            for (const { label } of rows) times.set(label, (times.get(label) ?? 0) + 1);
+            for (const row of rows) if (times.get(row.label) > 1) row.source = { exif: "Exif", iptc: "IPTC", xmp: "XMP" }[row.from];
+            return rows.sort((a, b) => a.label.localeCompare(b.label, "en", { sensitivity: "base", numeric: true }));
         };
         const paintDetails = () => {
             if (!detailsBox) return;
@@ -3586,28 +3613,24 @@
             // The first of a long group, and a line that shows the rest: a box that
             // scrolls inside the page does not say that it does.
             const FIRST = 6;
-            const group = (title, all, note = "") => {
+            const group = (title, all) => {
                 const body = document.createElement("tbody");
                 const head = document.createElement("tr");
                 head.append(cell("th", title, "rowgroup"));
                 head.firstChild.colSpan = 3;
-                if (note) {
-                    const small = document.createElement("small");
-                    small.textContent = note;
-                    head.firstChild.append(small);
-                }
                 body.append(head);
                 for (const row of all) {
                     const tr = document.createElement("tr");
+                    tr.classList.toggle("details-quiet", !row.telling);
                     const value = cell("td", row.value || "\u2013");
                     value.dir = "auto";
-                    tr.append(cell("th", row.label, "row"), value);
+                    tr.append(cell("th", row.source ? `${row.label} (${row.source})` : row.label, "row"), value);
                     if (row.on && !asSent) {
                         const button = document.createElement("button");
                         button.type = "button";
                         button.className = "details-switch";
                         button.setAttribute("role", "switch");
-                        button.setAttribute("aria-label", `Share ${row.label}`);
+                        button.setAttribute("aria-label", `Share ${row.label}${row.source ? ` (${row.source})` : ""}`);
                         button.setAttribute("aria-checked", String(row.on()));
                         button.append(span("storage-switch", ""));
                         button.addEventListener("click", () => {
@@ -3653,14 +3676,18 @@
             all.append(widths);
             // The ones that are on first, as of when the table was drawn: a row that
             // moved as it was switched would be gone from under the pointer.
-            const may = rows.filter((row) => row.on).sort((a, b) => b.on() - a.on());
-            const never = rows.filter((row) => !row.on);
+            const on = (row) => Number(!!row.on?.());
             if (asSent) all.append(group("In the File, As It Was Sent", rows));
-            else {
-                if (may.length) all.append(group("Shared If You Turn It On", may));
-                if (never.length) all.append(group("Always Removed", never, "Of little use to anyone, or able to hold more than it shows."));
-            }
+            else all.append(group(takesDetails() ? "Shared If You Turn It On" : "Removed", [...rows].sort((a, b) => on(b) - on(a))));
             table.append(all);
+            if (!asSent && rows.some((row) => !row.on)) {
+                const note = document.createElement("p");
+                note.className = "details-note";
+                note.textContent = takesDetails()
+                    ? "Without a switch: can\u2019t be copied into the cleaned image. Share the photo as a File to keep everything."
+                    : "Share the photo as a File to keep everything.";
+                table.append(note);
+            }
             say();
             detailsBox.replaceChildren(line, table);
         };
@@ -4127,12 +4154,14 @@
             if (panel.dataset.entry !== up.entry.id) return;
             paintKind(it, it.thumb);
             paintFile(file);
+            const lost = (file.not_kept ?? []).map((name) => inWords(name.replace(/^(iptc|xmp):/, "")));
+            const missing = lost.length ? `Could not be copied, and so removed: ${lost.join(", ")}.` : "";
             // The same words as views.rs `not_shown_note` and `warned_note`.
             const note = file.not_shown
                 ? `${file.not_shown === "too_large" ? `This image is over ${fileInput.dataset.imageLimit}, too large to clean here` : "This image could not be cleaned"}, so it was shared as the original file, with hidden details, such as where it was taken.`
                 : "";
             const warned = { program: "Whoever opens the link is told that it appears to be a program.", misnamed: "Its name does not match what is in it, and whoever opens the link is told so." }[file.warning];
-            const notes = [resultNoteEl.textContent, note, warned].filter(Boolean);
+            const notes = [resultNoteEl.textContent, note, missing, warned].filter(Boolean);
             resultNoteEl.textContent = notes.join(" ");
             resultNoteEl.hidden = !notes.length;
         };
