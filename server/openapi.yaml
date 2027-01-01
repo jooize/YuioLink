@@ -152,6 +152,16 @@ paths:
                     For a HEIC photo, after `file`: a JPEG made of it for its page
                     to show, up to 32 MB. It is cleaned, and offered beside the
                     photo. If the photo cannot be cleaned, it is kept instead.
+                    With `redrawn`, the picture to keep in the file's place.
+                redrawn:
+                  type: boolean
+                  default: false
+                  description: >-
+                    The picture was saved again by its sender, at a quality they
+                    chose, and its page says so. Send it as `file`. To keep some of
+                    the original's details (`keep`), send the original as `file` and
+                    this as `view`: only the `view` is then kept. Not with
+                    `original`.
                 caption:
                   type: string
                   maxLength: 500
@@ -722,10 +732,11 @@ components:
             could not be copied, so they are not in it. Absent when there are none.
         state:
           type: string
-          enum: [original, cleaned, converted]
+          enum: [original, cleaned, converted, redrawn]
           description: >-
             Whether what is at `path` is byte for byte what was sent, has lost its
-            hidden details, or is the `view` of a photo that could not be cleaned.
+            hidden details, is the `view` of a photo that could not be cleaned, or
+            was saved again at a quality its sender chose.
         sha256:
           type: string
           description: The SHA-256 of what is at `path`, in hex.

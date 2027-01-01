@@ -132,6 +132,7 @@ A file's page says whether it has the **original**, since a recipient cannot tel
 | `original` | Download Original, exactly as it was sent | Byte for byte what the sender's browser gave. An image that held no hidden details is one too. |
 | `cleaned` | Not the original: hidden details are removed | Without its hidden details. The picture is not re-encoded. |
 | `converted` | Not the original, which could not be cleaned: converted from it | The JPEG the sender's browser made of a HEIC photo, kept in its place. |
+| `redrawn` | Not the original: saved again, which can lose quality | The picture as the sender's browser drew it again, at a quality they chose. |
 
 What happens before the browser hands a file to the page stays unknown. An
 iPhone's photo picker can itself turn a HEIC photo into a JPEG, and that JPEG is
@@ -197,6 +198,18 @@ one the photo does not hold where the server looks: XMP that goes on in further
 segments of a JPEG, which is what long depth and light maps do.
 
 Without script none of this is read, and only the caption can be given.
+
+The form's **Quality** is the other way to remove what is in a picture's file. At
+Original the picture itself is left as it is, and only what is written beside it goes.
+From 100% down to 1% the sender's browser draws it and saves it again as a JPEG, so
+nothing but what can be seen is left, known here or not. The form shows the new size and
+a piece of the picture at full size. A picture with see-through parts is saved as WebP
+instead. Safari cannot write that, so there the choice is not offered, and nowhere for
+one that moves.
+
+Only the new picture is sent (`redrawn=true`). When some of the hidden details are to
+stay, the photo they are copied from goes along, as the `file` with the new one as
+`view`, and only the new one is kept. Both then count against what anyone may share.
 
 The bytes are at `/NAME/ADDRESS`, where the address is twelve random characters
 made for the file, and in the page and the API's `file.path`. The characters are

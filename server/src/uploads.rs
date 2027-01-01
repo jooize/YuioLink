@@ -100,7 +100,9 @@ impl UploadError {
             }
             UploadError::File(FileError::NoView) => (
                 StatusCode::BAD_REQUEST,
-                "`view` takes a picture that browsers draw, for a HEIC photo.".into(),
+                "`view` and `redrawn` take a picture that browsers draw, `view` for a HEIC photo \
+                 or with `redrawn`."
+                    .into(),
             ),
             UploadError::File(FileError::MoreThanSaid) => (
                 StatusCode::PAYLOAD_TOO_LARGE,
@@ -246,6 +248,15 @@ async fn read_for(
             ));
         }
     };
+    let redrawn = match fields.remove("redrawn").as_deref() {
+        None | Some("false") => false,
+        Some("true") if !original => true,
+        Some(_) => {
+            return Err(UploadError::Malformed(
+                "`redrawn` must be `true` or `false`, and not `true` with `original`.",
+            ));
+        }
+    };
     // A form with an empty field for it leaves the name unsaid.
     let name = fields.remove("name").filter(|n| !n.trim().is_empty());
     let naming = match (fields.remove("random_name").as_deref(), name) {
@@ -294,6 +305,7 @@ async fn read_for(
         location,
         keywords,
         keep,
+        redrawn,
     };
     let file = match arrived {
         Some((receiving, name)) => Some(receiving.finish(&name, said).await?),
@@ -454,6 +466,18 @@ impl FileInfo {
             Fidelity::Converted => {
                 "Not the original, which could not be cleaned: converted from it in the browser \
                  it was sent from, which can lose a little quality."
+            }
+            Fidelity::Redrawn if self.chosen => {
+                "Not the original: saved again by the browser it was sent from, which can lose \
+                 quality. Hidden details are removed, except what the sender chose to share."
+            }
+            Fidelity::Redrawn if self.location.is_some() => {
+                "Not the original: saved again by the browser it was sent from, which can lose \
+                 quality. Hidden details are removed, except where it was taken."
+            }
+            Fidelity::Redrawn => {
+                "Not the original: saved again by the browser it was sent from, which can lose \
+                 quality. Hidden details are removed."
             }
         };
         self
@@ -1424,6 +1448,44 @@ mod tests {
         assert_eq!(j["file"]["name"], "cut.jpg");
         assert_eq!(j["file"]["not_shown"], "unreadable");
         assert!(j["file"].get("image").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_picture_saved_again_says_so_and_takes_the_photos_place() {
+        let st = test_state().await;
+        let (photo, new) = (fixtures::phone_jpeg(6), fixtures::phone_jpeg(1));
+        let redrawn = ("redrawn", "true");
+        // By itself.
+        let j = share(&st, &[redrawn], "file.jpeg", &new).await.json();
+        assert_eq!(j["file"]["state"], "redrawn");
+        let page = get(&format!("/{}", j["name"].as_str().unwrap()));
+        let page = from(&st, STRANGER, page).await.text();
+        assert!(page.contains("saved again by the browser"), "{page}");
+
+        // With the photo, for one of its details: only the new one is kept, upright,
+        // with that detail and nothing else the photo says.
+        let heic = crate::heif::tests::phone_heic(b"heic", b"hvc1", &[]);
+        for (name, sent) in [("IMG.jpg", &photo), ("IMG.HEIC", &heic)] {
+            let fields = [redrawn, ("keep", "Make"), ("name", "Lake")];
+            let req = form(API, &fields, &[(name, sent), (VIEW, &new)]);
+            let j = from(&st, TRUSTED, req).await.json();
+            let file = &j["file"];
+            assert_eq!(file["state"], "redrawn", "{j}");
+            assert_eq!(file["name"], "Lake.jpeg");
+            assert!(file.get("view_path").is_none());
+            let kept = from(&st, STRANGER, get(file["path"].as_str().unwrap())).await;
+            assert!(kept.body.starts_with(&[0xff, 0xd8]));
+            assert_eq!(file["size"], kept.body.len());
+            assert!(!kept.body.windows(3).any(|w| w == b"GPS"));
+        }
+        assert_eq!(files::tests::files_in(&st.files).len(), 3);
+
+        // Never for a file kept as the original, nor for what is no picture.
+        let both = form(API, &[redrawn, ("original", "true")], &[("a.jpg", &photo)]);
+        assert_eq!(from(&st, TRUSTED, both).await.status, 400);
+        let words = form(API, &[redrawn], &[("a.jpg", b"only words")]);
+        assert_eq!(from(&st, TRUSTED, words).await.status, 400);
+        assert_eq!(files::tests::files_in(&st.files).len(), 3);
     }
 
     #[tokio::test]

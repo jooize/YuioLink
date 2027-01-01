@@ -804,7 +804,7 @@ fn file_control(share: &MayShare) -> Markup {
             }
             label.keep-original {
                 input #original type="checkbox" name="original" value="true";
-                span { "Keep a photo\u{2019}s filename and hidden details" }
+                span { "Keep an image\u{2019}s filename and hidden details" }
             }
         }
     }
@@ -893,8 +893,12 @@ pub fn index_page(max_ttl_secs: i64, share: Option<&MayShare>) -> Markup {
             // Why input that looks like an address will be a text link (app.js).
             p.form-note #form-note aria-live="polite" hidden {}
             p.form-error #form-error role="alert" hidden {}
-            // What a chosen photo says of itself (app.js).
-            @if share.is_some() { div.details #details hidden {} }
+            // How much of a chosen picture's quality to keep, and what it says of itself
+            // (app.js).
+            @if share.is_some() {
+                div.quality #quality hidden {}
+                div.details #details hidden {}
+            }
 
             // The type, as plain radios: all there is without script, and what the
             // composer's menu sets with it (CSS hides them then).
@@ -4702,7 +4706,9 @@ pub fn help_page(base_url: &str) -> Markup {
             "Any file can have a caption, which shows on the link's page. If a photo already "
             "carries one, it stands in the form for you to change or remove. A line under the form "
             "says how many hidden details a photo has. It opens a list of them, where you can turn "
-            "on the ones you want to share, such as the camera or the place. A file\u{2019}s page "
+            "on the ones you want to share, such as the camera or the place. Quality makes an "
+            "image smaller: your browser saves it again as a JPEG, and only what you can see is "
+            "left, besides what you turned on. A file\u{2019}s page "
             "says when it appears to be a program, or something else than its name says. "
             "That is not a check for harm. It also says whether you get the original, exactly as "
             "it was sent, and has a checksum to compare a download with."

@@ -188,6 +188,8 @@ pub enum Fidelity {
     /// Made anew in another format by the sender's browser, since what they had
     /// could not be cleaned.
     Converted,
+    /// Drawn again at a quality its sender chose, in their browser.
+    Redrawn,
 }
 
 impl Fidelity {
@@ -196,14 +198,19 @@ impl Fidelity {
             Fidelity::Original => "original",
             Fidelity::Cleaned => "cleaned",
             Fidelity::Converted => "converted",
+            Fidelity::Redrawn => "redrawn",
         }
     }
 
     /// Back from the stored column, which only ever holds one of these.
     pub fn from_stored(s: &str) -> Option<Self> {
-        [Fidelity::Original, Fidelity::Cleaned, Fidelity::Converted]
-            .into_iter()
-            .find(|k| k.as_str() == s)
+        let all = [
+            Self::Original,
+            Self::Cleaned,
+            Self::Converted,
+            Self::Redrawn,
+        ];
+        all.into_iter().find(|k| k.as_str() == s)
     }
 }
 
@@ -772,6 +779,7 @@ impl Receiving {
             location,
             keywords,
             keep,
+            redrawn,
         } = said;
         let sum = self.sum;
         let size = self.size;
@@ -821,8 +829,8 @@ impl Receiving {
                 }
                 None => None,
             };
-            // Only for a photo that needs one.
-            if view.is_some() && sniffed.is_none_or(Image::is_shown) {
+            // Only for a photo that needs one, or to take its place.
+            if view.is_some() && !redrawn && sniffed.is_none_or(Image::is_shown) {
                 return Err(FileError::NoView);
             }
             // One that cannot be cleaned is not kept: the picture made of it is all
@@ -831,8 +839,16 @@ impl Receiving {
                 (None, Some((kind, view))) if !original => {
                     (Some((kind, Bytes::new(), view)), None, true)
                 }
+                // The one drawn again takes its place. It came along only for the
+                // details its sender chose, which are picked by now.
+                (_, Some((kind, view))) if redrawn => {
+                    (Some((kind, Bytes::new(), view)), None, true)
+                }
                 (clean, view) => (clean, view, false),
             };
+            if redrawn && clean.is_none() {
+                return Err(FileError::NoView);
+            }
             let some_chosen = !chosen.is_empty();
             chosen.exif.extend(
                 location
@@ -889,7 +905,9 @@ impl Receiving {
                         received.sha256 = hex(&Sha256::digest(&clean));
                         received.state = Fidelity::Cleaned;
                     }
-                    if converted {
+                    if redrawn {
+                        received.state = Fidelity::Redrawn;
+                    } else if converted {
                         received.state = Fidelity::Converted;
                     }
                     received.cleaned = Some(kind);
@@ -1378,6 +1396,9 @@ pub struct Said {
     pub keywords: Option<String>,
     /// What a camera or a program wrote that may come along ([`details::parse`]).
     pub keep: Vec<Chosen>,
+    /// The picture was drawn again at a quality its sender chose. It is the `view`
+    /// when there is one, and the file is then only there for its details.
+    pub redrawn: bool,
 }
 
 /// A place on Earth in degrees, north and east positive.

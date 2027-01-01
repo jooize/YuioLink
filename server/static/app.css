@@ -1643,6 +1643,32 @@ html.js .attach input:focus-visible + label {
     color: var(--text-secondary);
 }
 
+/* How much of a picture's quality to keep: the time's bar, what it means, and a
+   piece of the picture as it then is. */
+.quality { margin: 12px auto 0; max-width: 440px; }
+/* Its handle starts past the number. */
+.quality .ttl-bar { --handle: 74px; display: block; height: 46px; border-radius: 23px; }
+.quality .ttl-fill::after { top: 13px; bottom: 13px; }
+.quality .ttl-says b { font-size: 15px; }
+
+main .quality-line {
+    max-width: none;
+    margin: 7px 8px 9px;
+    font-size: 12.5px;
+    line-height: 1.4;
+    text-align: center;
+    text-wrap: balance;
+    color: var(--text-secondary);
+}
+
+.quality canvas {
+    display: block;
+    width: 100%;
+    height: 150px;
+    border: 0.5px solid var(--field-border);
+    border-radius: 14px;
+}
+
 /* What a chosen photo says of itself: a line that opens a table, a switch on
    every row that may come along. */
 .details { margin: 10px auto 0; max-width: 440px; font-size: 13px; }
@@ -1688,6 +1714,8 @@ html.js .attach input:focus-visible + label {
 .details .details-note { max-width: none; margin: 0; padding: 9px 12px; border-top: 0.5px solid var(--separator); font-size: 12px; color: var(--text-secondary); text-align: left; }
 /* A character that does not show, by its name. */
 .details-hid { margin: 0 1px; padding: 0 3px; border-radius: 4px; font-size: 0.82em; font-weight: 600; white-space: nowrap; color: var(--danger); box-shadow: inset 0 0 0 1px currentColor; unicode-bidi: isolate; }
+/* Which set of notes it is from. */
+.details-source { font-size: 10px; font-weight: 400; color: var(--text-tertiary); white-space: nowrap; }
 .details-cut { color: var(--text-secondary); }
 .details-table td:last-child { padding-right: 12px; }
 .details-table td:has(.details-more) { padding: 0; }

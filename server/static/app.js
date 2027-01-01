@@ -462,6 +462,13 @@
         icon(size, "0 0 16 16", [
             ["path", { ...round, d: "M10.6 2.9a1.6 1.6 0 0 1 2.3 2.3L5.4 12.7l-3 .8.8-3ZM9.3 4.2l2.4 2.4", "stroke-width": "1.5" }],
         ]);
+    // Two sliders: how much of something.
+    const slidersIcon = (size = 16) =>
+        icon(size, "0 0 16 16", [
+            ["path", { ...round, d: "M2.4 5h5.2M12 5h1.6M2.4 11h1.6M8.4 11h5.2", "stroke-width": "1.6" }],
+            ["circle", { ...round, cx: "9.8", cy: "5", r: "2", "stroke-width": "1.5" }],
+            ["circle", { ...round, cx: "6.2", cy: "11", r: "2", "stroke-width": "1.5" }],
+        ]);
     // A flame: burns after one use.
     const flameIcon = () =>
         icon(11, "0 0 14 14", [
@@ -2950,25 +2957,29 @@
             note.hidden = longest >= TTL_STOPS.at(-1);
             note.textContent = note.hidden ? "" : `${humanSize(size)} can stay up to ${fmtTtl(TTL_STOPS[lastStop()])}. A smaller file can stay longer.`;
         };
+        // By touch the whole bar is the control: iOS only lets a range input's own
+        // thumb be dragged. The fill starts as wide as its handle needs.
+        const dragBar = (bar, slider, set) => {
+            const follow = (event) => {
+                const box = bar.getBoundingClientRect();
+                const handle = Number.parseFloat(getComputedStyle(bar).getPropertyValue("--handle"));
+                const part = (event.clientX - box.left - handle + 8) / (box.width - handle);
+                const [least, most] = [Number(slider.min), Number(slider.max)];
+                set(least + Math.round(Math.min(1, Math.max(0, part)) * (most - least)));
+            };
+            bar.addEventListener("pointerdown", (event) => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                bar.setPointerCapture(event.pointerId);
+                slider.focus({ preventScroll: true, focusVisible: false });
+                follow(event);
+            });
+            bar.addEventListener("pointermove", (event) => { if (bar.hasPointerCapture(event.pointerId)) follow(event); });
+        };
         const setupTtl = () => {
             if (!ttlSlider) return;
             ttlSlider.addEventListener("input", () => setTtl(Number(ttlSlider.value)));
-            // By touch the whole bar is the control: iOS only lets a range input's
-            // own thumb be dragged. The fill starts as wide as its handle needs.
-            const follow = (event) => {
-                const box = ttlBar.getBoundingClientRect();
-                const handle = Number.parseFloat(getComputedStyle(ttlBar).getPropertyValue("--handle"));
-                const part = (event.clientX - box.left - handle + 8) / (box.width - handle);
-                setTtl(Math.round(Math.min(1, Math.max(0, part)) * Number(ttlSlider.max)));
-            };
-            ttlBar.addEventListener("pointerdown", (event) => {
-                if (event.button !== 0) return;
-                event.preventDefault();
-                ttlBar.setPointerCapture(event.pointerId);
-                ttlSlider.focus({ preventScroll: true, focusVisible: false });
-                follow(event);
-            });
-            ttlBar.addEventListener("pointermove", (event) => { if (ttlBar.hasPointerCapture(event.pointerId)) follow(event); });
+            dragBar(ttlBar, ttlSlider, setTtl);
             paintTtl();
             setupSettings();
         };
@@ -3424,6 +3435,7 @@
                 ...[tags.xmp?.subject?.value].flat().map((one) => one?.value ?? one),
                 ...[tags.iptc?.Keywords].flat().map((one) => one?.description),
             ].filter((word) => typeof word === "string").map((word) => word.trim());
+            found.filed = [tags.iptc?.Keywords && "IPTC", tags.xmp?.subject && "XMP"].filter(Boolean).join(", ");
             found.keywords = [...new Set(words)].filter((word) => word && word.length <= 64).slice(0, 50);
 
             // All else it says, to be shown in a table (paintDetails). Not where the
@@ -3454,7 +3466,7 @@
         // one that goes as a file; `picture` is its small picture here; the others
         // are what it says of itself (readDetails).
         let ready = null;
-        const goesAsImage = () => !!ready && !originalBox.checked && cleanable(ready.file) && (!isHeic(ready.file) || !!ready.jpeg);
+        const goesAsImage = () => !!ready && !originalBox.checked && cleanable(ready.file) && (!isHeic(ready.file) || !!ready.jpeg || redraws());
         // Drawn the right way up and in its own wide color, at a quality where the
         // difference does not show. Drawing it leaves behind all but the picture.
         const PREVIEW_SIDE = 1024;
@@ -3471,7 +3483,7 @@
             return blob?.type === "image/jpeg" && blob.size > 1000 ? blob : null;
         };
         const prepare = async (file) => {
-            const out = { file, jpeg: null, small: null, picture: null, caption: "", location: "", keywords: [], says: [] };
+            const out = { file, jpeg: null, small: null, picture: null, still: null, caption: "", location: "", keywords: [], says: [] };
             if (!cleanable(file)) return out;
             try {
                 Object.assign(out, await readDetails(file));
@@ -3480,6 +3492,7 @@
             try {
                 const picture = await createImageBitmap(file);
                 out.picture = thumbCanvas(picture);
+                out.still = await asStill(file, picture);
                 if (isHeic(file)) {
                     out.jpeg = await jpegOf(picture);
                     out.small = await jpegOf(picture, PREVIEW_SIDE);
@@ -3489,6 +3502,44 @@
             return out;
         };
         let preparing = null;
+
+        // How much of a picture's quality to keep. Original leaves it as it is; less
+        // draws it again here, which also leaves behind whatever else is in the file,
+        // known or not. The bar goes from 1 to 100 percent, and one past that is the
+        // original. `redrawn` is the last one made: { of, quality, blob }.
+        const QUALITY_TOP = 101;
+        const qualityBox = document.getElementById("quality");
+        let quality = QUALITY_TOP;
+        let redrawn = null;
+        // Not one that moves, which would stop, nor one with see-through parts where
+        // the browser writes no WebP (Safari), since a JPEG has none.
+        const canRedraw = () => !!ready?.still && !originalBox.checked && cleanable(ready.file);
+        const redraws = () => canRedraw() && quality < QUALITY_TOP;
+        const redrawnNow = () => (redraws() && redrawn?.of === ready.file && redrawn.quality === quality ? redrawn.blob : null);
+        // Whether it moves, by the mark near its start: APNG, WebP or AVIF.
+        const moves = async (file) => {
+            if (file.type === "image/gif") return true;
+            // Only ASCII is looked at: this decoder reads 0x80 to 0x9F as other characters.
+            const head = new TextDecoder("latin1").decode(await file.slice(0, 65536).arrayBuffer());
+            return head.startsWith("VP8X", 12) ? (head.charCodeAt(20) & 2) !== 0
+                : head.startsWith("PNG", 1) ? head.split("IDAT")[0].includes("acTL") : head.slice(4, 32).includes("avis");
+        };
+        const seeThrough = (picture) => {
+            const canvas = Object.assign(document.createElement("canvas"), { width: 256, height: 256 });
+            const pen = canvas.getContext("2d", { willReadFrequently: true });
+            pen.drawImage(picture, 0, 0, 256, 256);
+            const { data } = pen.getImageData(0, 0, 256, 256);
+            for (let i = 3; i < data.length; i += 4) if (data[i] < 250) return true;
+            return false;
+        };
+        const writesWebP = () => new Promise((done) => {
+            Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).toBlob((blob) => done(blob?.type === "image/webp"), "image/webp");
+        });
+        const asStill = async (file, picture) => {
+            if (await moves(file)) return null;
+            if (!seeThrough(picture)) return "image/jpeg";
+            return await writesWebP() ? "image/webp" : null;
+        };
 
         fileNote = () => {
             const file = chosenFile();
@@ -3505,16 +3556,31 @@
         };
         // A HEIC photo no browser here reads is a file either way: cleaned, or not.
         const onlyCleaned = () => isHeic(chosenFile()) && !ready?.jpeg;
-        const asItems = () => [
-            [false, onlyCleaned() ? "Cleaned File" : "Image", "Hidden details removed", onlyCleaned() ? fileIcon : imageIcon],
-            [true, "File", "Hidden details kept", fileIcon],
-        ].map(([original, name, line, mark]) =>
-            settingItem("t-file", mark(16), name, line, original === originalBox.checked, () => {
-                originalBox.checked = original;
-                closeMenu();
-                paintChosen();
-                attached.querySelector(".attached-as")?.focus();
-            }));
+        // Image is the picture as it is; Quality opens the bar that makes it less.
+        const atQuality = () => canRedraw() && (redraws() || !qualityBox.hidden);
+        const setQuality = (open) => {
+            originalBox.checked = false;
+            if (!open) quality = QUALITY_TOP;
+            qualityBox.hidden = !open;
+            closeMenu();
+            paintChosen();
+            (open ? qualityBox.querySelector("input") : attached.querySelector(".attached-as")).focus({ preventScroll: true });
+        };
+        const asItems = () => {
+            const items = [
+                [false, onlyCleaned() ? "Cleaned File" : "Image", "Hidden details removed", onlyCleaned() ? fileIcon : imageIcon],
+                [true, "File", "Hidden details kept", fileIcon],
+            ].map(([original, name, line, mark]) =>
+                settingItem("t-file", mark(16), name, line, original === originalBox.checked && !atQuality(), () => {
+                    if (!original) { setQuality(false); return; }
+                    originalBox.checked = original;
+                    closeMenu();
+                    paintChosen();
+                    attached.querySelector(".attached-as")?.focus();
+                }));
+            if (ready?.still) items.splice(1, 0, settingItem("t-file", slidersIcon(), "Quality\u2026", "A smaller image", atQuality(), () => setQuality(true)));
+            return items;
+        };
 
         // Whether to share where the photo was taken. Never unless asked: a photo
         // from a computer can carry a place nobody chose to share. As the original
@@ -3634,8 +3700,8 @@
             const [north, east] = (ready.location || "0,0").split(",");
             const side = (n, plus, minus) => `${Math.abs(n)}\u00b0 ${n < 0 ? minus : plus}`;
             const rows = [];
-            if (ready.location) rows.push({ label: "Location", telling: true, value: `${side(north, "N", "S")}, ${side(east, "E", "W")}`, on: () => located, flip: () => locate(!located) });
-            if (ready.keywords.length) rows.push({ label: "Keywords", telling: true, value: ready.keywords.join(", "), on: () => keyworded, flip: () => { keyworded = !keyworded; } });
+            if (ready.location) rows.push({ label: "Location", source: "Exif", telling: true, value: `${side(north, "N", "S")}, ${side(east, "E", "W")}`, on: () => located, flip: () => locate(!located) });
+            if (ready.keywords.length) rows.push({ label: "Keywords", source: ready.filed, telling: true, value: ready.keywords.join(", "), on: () => keyworded, flip: () => { keyworded = !keyworded; } });
             for (const { name, from, value } of ready.says) {
                 const as = from === "exif" ? name : `${from}:${name}`;
                 const row = { label: inWords(name), from, as, value, telling: TELLING.has(name) };
@@ -3646,10 +3712,9 @@
                 }
                 rows.push(row);
             }
-            // By name, and where two have the same one, who says it.
-            const times = new Map();
-            for (const { label } of rows) times.set(label, (times.get(label) ?? 0) + 1);
-            for (const row of rows) if (times.get(row.label) > 1) row.source = { exif: "Exif", iptc: "IPTC", xmp: "XMP" }[row.from];
+            // Which of a photo's three sets of notes it is from: a camera's, or a photo
+            // program's older and newer ones.
+            for (const row of rows) row.source ??= { exif: "Exif", iptc: "IPTC", xmp: "XMP" }[row.from];
             return rows.sort((a, b) => a.label.localeCompare(b.label, "en", { sensitivity: "base", numeric: true }));
         };
         // A value as it is, but with its hidden characters standing out by name, since
@@ -3699,6 +3764,8 @@
                         : off === 0 ? `${count(on)} will be shared`
                             : `${count(off)} will be removed, ${on} shared`, chevronIcon());
                 for (const button of attached.querySelectorAll(".attached-place")) button.repaint();
+                // A detail to keep makes the photo it is copied from go along.
+                if (redraws()) { sizeUp(ready.file); sayQuality(); }
             };
             line.addEventListener("click", () => {
                 detailsOpen = !detailsOpen;
@@ -3725,13 +3792,15 @@
                     tr.classList.toggle("details-quiet", !row.telling);
                     const value = cell("td", row.value ? detailText(row.value) : "\u2013");
                     value.dir = "auto";
-                    tr.append(cell("th", row.source ? `${row.label} (${row.source})` : row.label, "row"), value);
+                    const label = cell("th", row.label, "row");
+                    label.append(" ", span("details-source", row.source));
+                    tr.append(label, value);
                     if (row.on && !asSent) {
                         const button = document.createElement("button");
                         button.type = "button";
                         button.className = "details-switch";
                         button.setAttribute("role", "switch");
-                        button.setAttribute("aria-label", `Share ${row.label}${row.source ? ` (${row.source})` : ""}`);
+                        button.setAttribute("aria-label", `Share ${row.label} (${row.source})`);
                         button.setAttribute("aria-checked", String(row.on()));
                         button.append(span("storage-switch", ""));
                         button.addEventListener("click", () => {
@@ -3845,6 +3914,7 @@
         const staysOriginal = (file) => originalBox.checked || !cleanable(file);
         // The extension it has by what it goes as, and under a random name.
         const typeEnd = (file) => staysOriginal(file) ? endIn(file.name)
+            : redraws() ? TYPE_ENDS[ready.still]
             : isHeic(file) ? ".heic" : TYPE_ENDS[file.type];
         // Its own way of writing the same one stays: .JPG.
         const endOf = (file) => sameEnd(endIn(file.name), typeEnd(file)) ? endIn(file.name) : typeEnd(file);
@@ -4026,14 +4096,125 @@
             line.append(field, more);
             return line;
         };
+        // What goes to the server. A picture drawn again goes alone, or beside the
+        // photo it is of when some of that one's details are to be copied into it: the
+        // server then keeps only the new one.
+        const toSend = (file) => {
+            const blob = redrawnNow();
+            if (!blob) return { file, view: originalBox.checked ? ready?.small : ready?.jpeg };
+            return along.size && takesDetails() ? { file, view: blob } : { file: new File([blob], `file${TYPE_ENDS[ready.still]}`, { type: ready.still }) };
+        };
+
+        const sizeUp = (file) => {
+            const parts = toSend(file);
+            limitTime(parts.file.size + (parts.view?.size ?? 0));
+        };
+        // Until the next one is made, the last one's: a number that keeps blinking
+        // cannot be read.
+        const sizeNow = () => {
+            const last = redraws() && redrawn?.of === ready.file ? redrawn.blob : null;
+            return redraws() && !last ? "\u2026" : humanSize(last?.size ?? chosenFile().size);
+        };
+
+        // The picture drawn again at the quality in force, one at a time: whatever the
+        // bar was moved to meanwhile is next. Its canvas is kept while the bar is open.
+        let drawing = null;
+        let surface = null;
+        const surfaceOf = async (file) => {
+            if (surface?.of === file) return surface.canvas;
+            const picture = await createImageBitmap(file);
+            const canvas = Object.assign(document.createElement("canvas"), { width: picture.width, height: picture.height });
+            canvas.getContext("2d", { colorSpace: "display-p3" }).drawImage(picture, 0, 0);
+            picture.close();
+            surface = { of: file, canvas };
+            return canvas;
+        };
+        const redraw = () => {
+            drawing ??= (async () => {
+                while (redraws() && !redrawnNow()) {
+                    const [of, at, type] = [ready.file, quality, ready.still];
+                    const canvas = await surfaceOf(of);
+                    const blob = await new Promise((done) => { canvas.toBlob(done, type, at / 100); });
+                    if (ready?.file !== of) continue;
+                    // Too large a canvas gives nothing.
+                    if (blob?.type !== type || !blob.size) throw new Error("no picture");
+                    redrawn = { of, quality: at, blob };
+                }
+            })().catch(() => {
+                quality = QUALITY_TOP;
+                if (!ready) return;
+                ready.still = null;
+                showFormError("This browser could not save the image again, so it will be shared as it is.");
+            }).finally(() => {
+                drawing = null;
+                if (chosenFile()) paintChosen();
+            });
+            return drawing;
+        };
+        // A piece from its middle, each of its pixels as it is: what the quality does
+        // cannot be judged on a small picture.
+        const paintPiece = async () => {
+            const piece = qualityBox.querySelector("canvas");
+            const file = ready.file;
+            const from = redrawnNow() ? await createImageBitmap(redrawnNow()) : redraws() ? null : await surfaceOf(file);
+            if (!from || !piece.isConnected || ready?.file !== file) return;
+            const scale = devicePixelRatio || 1;
+            const [w, h] = [Math.round(piece.clientWidth * scale), Math.round(piece.clientHeight * scale)];
+            const fit = Math.max(1, w / from.width, h / from.height);
+            Object.assign(piece, { width: w, height: h });
+            const pen = piece.getContext("2d", { colorSpace: "display-p3" });
+            pen.drawImage(from, (w - from.width * fit) / 2, (h - from.height * fit) / 2, from.width * fit, from.height * fit);
+            from.close?.();
+        };
+        const qualitySays = () => (quality === QUALITY_TOP ? "Original" : `${quality}%`);
+        const sayQuality = () => {
+            const line = qualityBox?.querySelector(".quality-line");
+            if (!line) return;
+            const type = ready.still === "image/webp" ? "WebP" : "JPEG";
+            line.textContent = redraws()
+                ? `Saved again as a ${type}. Only what you can see is kept${along.size || located ? ", and the details you turned on" : ""}.`
+                : "The image itself is left as it is.";
+        };
+        const paintQuality = () => {
+            if (!qualityBox) return;
+            if (!canRedraw()) { qualityBox.hidden = true; qualityBox.replaceChildren(); surface = null; return; }
+            if (qualityBox.hidden) return;
+            if (!qualityBox.firstChild) {
+                const bar = span("ttl-bar", "");
+                const slider = Object.assign(document.createElement("input"), { type: "range", min: "1", max: String(QUALITY_TOP), step: "1", className: "ttl-slider" });
+                slider.setAttribute("aria-label", "Quality");
+                const says = span("ttl-says", "");
+                says.setAttribute("aria-hidden", "true");
+                says.append(document.createElement("b"), span("quality-size", ""));
+                bar.append(slider, span("ttl-fill", ""), says);
+                const line = document.createElement("p");
+                line.className = "quality-line";
+                const piece = document.createElement("canvas");
+                piece.setAttribute("role", "img");
+                piece.setAttribute("aria-label", "A piece of the picture, at full size");
+                qualityBox.append(bar, line, piece);
+                const set = (to) => { quality = to; paintChosen(); };
+                slider.addEventListener("input", () => set(Number(slider.value)));
+                dragBar(bar, slider, set);
+            }
+            const slider = qualityBox.querySelector("input");
+            const size = sizeNow();
+            slider.value = String(quality);
+            slider.setAttribute("aria-valuetext", `${qualitySays()}, ${size}`);
+            qualityBox.querySelector(".ttl-bar").style.setProperty("--part", String((quality - 1) / (QUALITY_TOP - 1)));
+            qualityBox.querySelector("b").textContent = qualitySays();
+            qualityBox.querySelector(".quality-size").textContent = size;
+            sayQuality();
+            paintPiece().catch(() => { /* only a look at it */ });
+        };
+
         // Its line under the name: the size, and what it goes as. A menu where there
         // is a choice.
         const paintChosen = () => {
             const file = chosenFile();
             const line = attached.querySelector(".attached-line");
             if (!file || !line) return;
-            const beside = originalBox.checked ? ready?.small : ready?.jpeg;
-            limitTime(file.size + (beside?.size ?? 0));
+            sizeUp(file);
             const as = goesAsImage() ? "Image" : staysOriginal(file) ? "File" : "Cleaned File";
             const kind = cleanable(file) ? document.createElement("button") : span("attached-kind", as);
             if (cleanable(file)) {
@@ -4041,23 +4222,25 @@
                 kind.className = "attached-as";
                 kind.setAttribute("aria-haspopup", "menu");
                 kind.setAttribute("aria-expanded", "false");
-                kind.append(as, chevronIcon());
+                kind.append(redraws() ? `${as}, ${qualitySays()}` : as, chevronIcon());
                 kind.addEventListener("click", (event) => {
                     if (openedMenu?.opener === kind) closeMenu(true);
                     else openSetting(kind, "Share As", asItems(), event.detail === 0);
                 });
             }
             const is = span("attached-is", "");
-            is.append(span("attached-size", humanSize(file.size)), " \u00b7 ", kind);
+            is.append(span("attached-size", sizeNow()), " \u00b7 ", kind);
             line.replaceChildren(is);
             if (canLocate()) line.append(placeButton());
             if (takesDetails() && switchable().some((row) => row.label !== "Location")) line.append(detailsButton());
+            if (redraws() && !redrawnNow()) redraw();
+            paintQuality();
             if (ready?.caption && !captioned) setCaption(ready.caption);
             // An extension nobody changed follows what the file goes as.
             const input = nameInput();
             const typed = endIn(input.value);
             if (!named) setName(staysOriginal(file) ? ownName(file) : "", false);
-            else if (input.value && input !== document.activeElement && newEnd === null && [endIn(file.name), TYPE_ENDS[file.type], ".jpeg", ".heic"].includes(typed) && !sameEnd(typed, endOf(file))) setName(input.value.slice(0, -typed.length) + endOf(file));
+            else if (input.value && input !== document.activeElement && newEnd === null && [endIn(file.name), TYPE_ENDS[file.type], ".jpeg", ".heic", ".webp"].includes(typed) && !sameEnd(typed, endOf(file))) setName(input.value.slice(0, -typed.length) + endOf(file));
             else setName(input.value);
             const image = !staysOriginal(file);
             const thumb = attached.querySelector(".attached-thumb");
@@ -4075,6 +4258,8 @@
                 ready = preparing = null;
                 originalBox.checked = false;
                 attached.replaceChildren();
+                redrawn = surface = null;
+                paintQuality();
                 paintDetails();
                 updateSubmitLabel();
                 return;
@@ -4085,6 +4270,9 @@
             named = located = captioned = keyworded = detailsOpen = false;
             along = new Set();
             newEnd = null;
+            quality = QUALITY_TOP;
+            redrawn = surface = null;
+            if (qualityBox) { qualityBox.hidden = true; qualityBox.replaceChildren(); }
             const away = document.createElement("button");
             away.type = "button";
             away.className = "attached-remove";
@@ -4281,8 +4469,13 @@
             if (sending || chosenFile() !== file) return;
             const original = originalBox.checked;
             const fields = { original: String(original) };
-            const view = original ? ready?.small : ready?.jpeg;
-            const whole = file.size + (view?.size ?? 0);
+            if (redraws() && !redrawnNow()) await redraw();
+            if (sending || chosenFile() !== file) return;
+            const blob = redrawnNow();
+            if (blob) fields.redrawn = "true";
+            const { file: sent, view } = toSend(file);
+            const size = blob?.size ?? file.size;
+            const whole = sent.size + (view?.size ?? 0);
             const name = nameInput().value.trim();
             if (name) fields.name = name;
             else fields.random_name = "true";
@@ -4310,9 +4503,9 @@
                     const all = Array.isArray(data.errors) ? data.errors.map((e) => e?.message).filter(Boolean) : [];
                     throw new Error(all.join("\n") || data.error || "Could not share the file.");
                 }
-                const entry = { url: data.url, name: data.name, kind: "file", uses, secret: priv, snippet: name || file.name, size: file.size, image: image || undefined, thumb, expires: data.expires_at, token: data.creator_token, terms: data.terms, created: Date.now() };
+                const entry = { url: data.url, name: data.name, kind: "file", uses, secret: priv, snippet: name || file.name, size, image: image || undefined, thumb, expires: data.expires_at, token: data.creator_token, terms: data.terms, created: Date.now() };
                 addHistory(entry);
-                const up = { entry, file, view, fields, whole, xhr: null, part: 0, trouble: "" };
+                const up = { entry, file: sent, view, fields, whole, xhr: null, part: 0, trouble: "" };
                 uploads.set(entry.id, up);
                 renderHistory();
                 showReady({ ...entry, words: data.words }, thumb, []);
