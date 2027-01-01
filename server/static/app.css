@@ -473,9 +473,9 @@ textarea.form-control {
     overflow-wrap: anywhere;
     word-break: break-word;
     overflow-x: hidden;
-    /* No scrollbar while the content fits; app.js flips this to `auto` only once
-       the text is taller. */
-    overflow-y: hidden;
+    /* Not hidden while the text fits: WebKit draws the corner then, but ignores
+       it. app.js makes the field tall enough that no scrollbar shows. */
+    overflow-y: auto;
 }
 
 /* Radio-group wrapper: strip the native fieldset chrome; the legend is the caption. */
@@ -753,8 +753,14 @@ main p.type-say {
     color: var(--text-secondary);
 }
 
-/* Keep each of the three type labels on a single line. */
-.type-picker .seg-label { white-space: nowrap; }
+/* Each of the three type labels on a single line, with its mark from the menu. */
+.type-picker .seg-label { gap: 5px; white-space: nowrap; }
+.type-picker .seg-label svg { flex: none; width: 14px; height: 14px; color: color-mix(in srgb, var(--dot) var(--ink-keep), var(--ink-end)); }
+
+/* The smallest phones have just enough room, when each takes what it needs. */
+@media (max-width: 359px) {
+    .type-picker .seg-label { flex: auto; gap: 4px; padding-inline: 4px; }
+}
 
 /* Whole-form error under the action — on-page, never an alert. Danger color since
    it means the link was not created. */
@@ -933,7 +939,11 @@ main p.type-say {
     display: flex;
     align-items: center;
     gap: 7px;
+    width: 100%;
 }
+
+/* As wide as the longer word, so the fields line up. */
+.file-rename span { flex: 0 0 4.9em; }
 
 .file-rename input {
     flex: 1;
@@ -1232,7 +1242,7 @@ html.js .attach input:focus-visible + label {
 .attached-as:focus-visible { outline: 2px solid var(--accent); }
 .attached.sending .attached-as { visibility: hidden; }
 
-.attached-place { margin-block: 1px 0; }
+.attached-place { margin-block: 1px 0; white-space: nowrap; }
 
 /* A file being sent to the link it already has. */
 .sending-line { margin: 14px 16px 0; font-size: 13px; text-align: center; color: var(--text-secondary); }
@@ -1676,6 +1686,9 @@ html.js .attach input:focus-visible + label {
 .details-quiet:not(:has([aria-checked="true"])) :is(th, td) { padding-block: 3px; font-size: 11.5px; color: var(--text-secondary); }
 .details-quiet:not(:has([aria-checked="true"])) .storage-switch { scale: 0.8; transform-origin: center; }
 .details .details-note { max-width: none; margin: 0; padding: 9px 12px; border-top: 0.5px solid var(--separator); font-size: 12px; color: var(--text-secondary); text-align: left; }
+/* A character that does not show, by its name. */
+.details-hid { margin: 0 1px; padding: 0 3px; border-radius: 4px; font-size: 0.82em; font-weight: 600; white-space: nowrap; color: var(--danger); box-shadow: inset 0 0 0 1px currentColor; unicode-bidi: isolate; }
+.details-cut { color: var(--text-secondary); }
 .details-table td:last-child { padding-right: 12px; }
 .details-table td:has(.details-more) { padding: 0; }
 .details-table tr:focus { outline: 0; }

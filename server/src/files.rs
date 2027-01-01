@@ -806,7 +806,7 @@ impl Receiving {
                     if !original && !keep.is_empty() {
                         (chosen, not_kept) = Notes::pick(&blocks_of(kind, &sent), &keep);
                     }
-                    without_details(kind, &sent).map(|clean| (kind, clean != sent, clean))
+                    without_details(kind, &sent).map(|clean| (kind, sent, clean))
                 }
                 None => None,
             };
@@ -828,7 +828,9 @@ impl Receiving {
             // One that cannot be cleaned is not kept: the picture made of it is all
             // there is to show without its details.
             let (clean, view, converted) = match (clean, view) {
-                (None, Some((kind, view))) if !original => (Some((kind, true, view)), None, true),
+                (None, Some((kind, view))) if !original => {
+                    (Some((kind, Bytes::new(), view)), None, true)
+                }
                 (clean, view) => (clean, view, false),
             };
             let some_chosen = !chosen.is_empty();
@@ -867,7 +869,7 @@ impl Receiving {
             };
             match clean {
                 // Nothing in it to clean, so the copy would be the same.
-                None | Some((_, false, _)) if original => {}
+                Some((_, sent, clean)) if original && sent == clean => {}
                 None => {}
                 Some((kind, _, clean)) if original => {
                     let copy = Which::Copy.of(&path);
@@ -876,8 +878,9 @@ impl Receiving {
                     received._arriving.add(clean.len() as u64);
                     received.copy = Some((kind, clean.len() as u64));
                 }
-                Some((kind, changed, clean)) => {
-                    let told = with_details(kind, &clean, &chosen);
+                Some((kind, sent, clean)) => {
+                    let changed = sent != clean;
+                    let told = with_details(kind, &clean, &sent, &chosen);
                     received.chosen = some_chosen && told.is_some();
                     let changed_back = told.is_some();
                     let clean = told.unwrap_or(clean);
@@ -911,8 +914,8 @@ impl Receiving {
                 }
             }
             if let Some((kind, view)) = view {
-                // It says what the sender chose too, and a HEIC cannot.
-                let told = with_details(kind, &view, &chosen);
+                // It says what the sender chose too.
+                let told = with_details(kind, &view, &view, &chosen);
                 received.chosen |= some_chosen && told.is_some();
                 let view = told.unwrap_or(view);
                 let beside = Which::View.of(&path);
@@ -1275,8 +1278,9 @@ fn blocks_of(kind: Image, sent: &Bytes) -> Blocks {
 
 /// A cleaned image with the details its sender chose to share written back,
 /// alone, so that they are still there once the image is saved. `None` when there
-/// are none, or for a format this does not write.
-fn with_details(kind: Image, clean: &Bytes, notes: &Notes) -> Option<Bytes> {
+/// are none, or for a format this does not write. `sent` is the image before it was
+/// cleaned.
+fn with_details(kind: Image, clean: &Bytes, sent: &Bytes, notes: &Notes) -> Option<Bytes> {
     if notes.is_empty() {
         return None;
     }
@@ -1326,13 +1330,18 @@ fn with_details(kind: Image, clean: &Bytes, notes: &Notes) -> Option<Bytes> {
             webp.set_exif(exif(webp.exif()));
             Some(webp.encoder().bytes())
         }
-        Image::Gif | Image::Avif | Image::Heic => None,
+        // Which way up it is stands elsewhere in these.
+        Image::Avif | Image::Heic => {
+            let exif = (!notes.exif.is_empty()).then(|| details::write(None, &notes.exif));
+            heif::with_details(clean, sent, exif.as_deref(), xmp.as_deref()).map(Bytes::from)
+        }
+        Image::Gif => None,
     }
 }
 
 /// Whether [`with_details`] can write into this kind.
 pub fn takes_details(kind: Image) -> bool {
-    matches!(kind, Image::Jpeg | Image::Png | Image::WebP)
+    kind != Image::Gif
 }
 
 /// An Exif block that says which way up the picture is and nothing else.
@@ -1734,7 +1743,7 @@ pub mod tests {
         };
         for turn in [1, 6] {
             let clean = without_details(Image::Jpeg, &phone_jpeg(turn).into()).unwrap();
-            let sent = with_details(Image::Jpeg, &clean, &placed).unwrap();
+            let sent = with_details(Image::Jpeg, &clean, &clean, &placed).unwrap();
             let exif = Jpeg::from_bytes(sent.clone()).unwrap().exif().unwrap();
             assert!(exif.ends_with(&angles));
             assert_eq!(orientation(&exif), (turn > 1).then_some(turn));
@@ -1742,7 +1751,8 @@ pub mod tests {
             assert!(!has(&sent, b"GPS"));
             assert_eq!(without_details(Image::Jpeg, &sent).unwrap(), clean);
         }
-        let sent = with_details(Image::Png, &Bytes::from(png(&[])), &placed).unwrap();
+        let plain = Bytes::from(png(&[]));
+        let sent = with_details(Image::Png, &plain, &plain, &placed).unwrap();
         assert!(
             Png::from_bytes(sent)
                 .unwrap()
@@ -1750,7 +1760,8 @@ pub mod tests {
                 .unwrap()
                 .ends_with(&angles)
         );
-        assert!(with_details(Image::Gif, &gif().into(), &placed).is_none());
+        let plain = Bytes::from(gif());
+        assert!(with_details(Image::Gif, &plain, &plain, &placed).is_none());
     }
 
     #[test]

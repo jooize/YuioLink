@@ -141,8 +141,8 @@ paths:
                   description: >-
                     Which hidden details of a photo to let stay, separated by
                     commas: Exif by name, IPTC and XMP by name after `iptc:` or
-                    `xmp:`. They are copied from the photo into its cleaned JPEG,
-                    PNG or WebP (IPTC only into a JPEG). `/static/details.json`
+                    `xmp:`. They are copied from the photo into its cleaned copy, in
+                    any format but GIF (IPTC only into a JPEG). `/static/details.json`
                     lists those of Exif and IPTC; another name is refused. One
                     that could not be copied is named in `file.not_kept`.
                 view:

@@ -580,6 +580,37 @@ fn type_label(link_type: &str) -> &'static str {
     }
 }
 
+/// The mark of a type, as the composer's menu has it (app.js `globeIcon`, `lockIcon`
+/// and `flameIcon`): for the radios that stand in for the menu without script.
+fn type_icon(link_type: &str) -> Markup {
+    let (view, mark) = match link_type {
+        "secret" => (
+            "0 0 14 14",
+            html! {
+                rect x="3" y="6.2" width="8" height="5.8" rx="1.4" {}
+                path d="M4.9 6.2V4.6a2.1 2.1 0 0 1 4.2 0v1.6" {}
+            },
+        ),
+        "once" => (
+            "0 0 14 14",
+            html! {
+                path fill="currentColor" stroke="none" d="M7.2 1c.5 2.6 3.8 4 3.8 7.6A4 4 0 0 1 3 8.6c0-2 1.2-3.3 2.2-4 0 1.4.5 2.5 1.5 3C6.4 5.4 6.8 3.2 7.2 1Z" {}
+            },
+        ),
+        _ => (
+            "0 0 16 16",
+            html! {
+                circle cx="8" cy="8" r="6.2" {}
+                path d="M1.9 8h12.2M8 1.8c1.8 1.7 2.7 3.8 2.7 6.2S9.8 12.5 8 14.2C6.2 12.5 5.3 10.4 5.3 8S6.2 3.5 8 1.8Z" {}
+            },
+        ),
+    };
+    html! {
+        svg viewBox=(view) fill="none" stroke="currentColor" stroke-width="1.5"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" { (mark) }
+    }
+}
+
 /// The mark of what a link holds, 26 pixels: app.js `kindIcon` draws the same.
 fn kind_icon(kind: &str) -> Markup {
     match kind {
@@ -762,7 +793,7 @@ fn file_control(share: &MayShare) -> Markup {
             }
             // With script the chosen file asks these itself (app.js).
             label.file-rename {
-                span { "Name" }
+                span { "Filename" }
                 input type="text" name="name" maxlength="200" autocomplete="off"
                     placeholder="Optional";
             }
@@ -773,7 +804,7 @@ fn file_control(share: &MayShare) -> Markup {
             }
             label.keep-original {
                 input #original type="checkbox" name="original" value="true";
-                span { "Keep a photo\u{2019}s name and hidden details" }
+                span { "Keep a photo\u{2019}s filename and hidden details" }
             }
         }
     }
@@ -871,11 +902,11 @@ pub fn index_page(max_ttl_secs: i64, share: Option<&MayShare>) -> Markup {
                 legend.visually-hidden { "Link Type" }
                 div.segmented {
                     input.seg-radio #type-public type="radio" name="link_type" value="public" checked;
-                    label.seg-label for="type-public" { "Public" }
+                    label.seg-label.t-public for="type-public" { (type_icon("public")) "Public" }
                     input.seg-radio #type-secret type="radio" name="link_type" value="secret";
-                    label.seg-label for="type-secret" { "Secret" }
+                    label.seg-label.t-secret for="type-secret" { (type_icon("secret")) "Secret" }
                     input.seg-radio #type-once type="radio" name="link_type" value="once";
-                    label.seg-label for="type-once" { "One-Time" }
+                    label.seg-label.t-once for="type-once" { (type_icon("once")) "One-Time" }
                 }
             }
             // What the chosen type means for the link, in its color. CSS shows the

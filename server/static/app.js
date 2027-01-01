@@ -363,6 +363,16 @@
             ["circle", { fill: "currentColor", cx: "7", cy: "5.6", r: "1.4" }],
             ...(off ? [["path", { ...round, d: "M1.6 1.6 12.4 12.4", "stroke-width": "1.4" }]] : []),
         ]);
+    // A camera, for what it wrote into a photo; struck through while that is left out.
+    const cameraIcon = (off, size = 14) =>
+        icon(size, "0 0 14 14", [
+            ["path", { ...round, d: "M5 3.4 5.7 2.3h2.6L9 3.4h2.2c.8 0 1.4.6 1.4 1.4v5.4c0 .8-.6 1.4-1.4 1.4H2.8c-.8 0-1.4-.6-1.4-1.4V4.8c0-.8.6-1.4 1.4-1.4Z", "stroke-width": "1.4" }],
+            ["circle", { ...round, cx: "7", cy: "7.3", r: "2.1", "stroke-width": "1.4" }],
+            ...(off ? [["path", { ...round, d: "M1.6 1.6 12.4 12.4", "stroke-width": "1.4" }]] : []),
+        ]);
+    // Three lines of a list: all of them.
+    const listIcon = (size = 16) =>
+        icon(size, "0 0 16 16", [["path", { ...round, d: "M2.6 3.8h.01M6 3.8h7.4M2.6 8h.01M6 8h7.4M2.6 12.2h.01M6 12.2h7.4", "stroke-width": "1.7" }]]);
     // --- small pictures of what was shared ---
     // A square from the middle of `picture`, on a canvas: the page's policy lets an
     // <img> show only what the site serves. White under it, for one that is
@@ -1405,7 +1415,7 @@
     };
     const refocus = (it, tier) => document.querySelector(`.history-item [data-for="${it.id}"][data-tier="${tier}"]`)?.focus();
     // A tier's chip: red for the kinds that hide things, gray for the soft
-    // ones. Taken out, it keeps its name, green, so its verb stays put.
+    // ones. Taken out, it is green and says so.
     const tierChip = (it, tier, n) => {
         const soft = tier === "soft";
         const out = soft ? Boolean(it.softRemoved) : hardOut(it);
@@ -1418,7 +1428,7 @@
         const verb = document.createElement("span");
         verb.className = "hidden-chip-mode";
         verb.textContent = out ? "\u00b7 Put Back" : "\u00b7 Remove";
-        chip.append(out ? checkIcon() : soft ? infoIcon() : alertIcon(), plainPlural(n, soft ? "Special Character" : "Hidden Character"), verb);
+        chip.append(out ? checkIcon() : soft ? infoIcon() : alertIcon(), `${plainPlural(n, soft ? "Special Character" : "Hidden Character")}${out ? " Removed" : ""}`, verb);
         const kind = soft ? "special" : "hidden";
         const them = n === 1 ? `the ${kind} character` : `the ${n.toLocaleString("en-US")} ${kind} characters`;
         chip.title = out ? `Put ${them} back` : `Take ${them} out of the row`;
@@ -2606,7 +2616,7 @@
         const was = (tier) => scan(st.removed.orig).filter((m) => !m.word && m.soft === (tier === "soft")).length;
         // A tier's chip: red for the kinds that hide things, gray for the
         // soft ones. Each removes its own kind and puts it back; taken out,
-        // it keeps its name, green, so the verb stays where it was.
+        // it is green and says so.
         const chip = (tier, n) => {
             const soft = tier === "soft";
             const removed = removedNow(tier);
@@ -2614,7 +2624,7 @@
             c.type = "button";
             c.dataset.mode = removed ? "removed" : "ticks";
             c.dataset.tier = tier;
-            const what = plural(n, soft ? "Special Character" : "Hidden Character");
+            const what = `${plural(n, soft ? "Special Character" : "Hidden Character")}${removed ? " Removed" : ""}`;
             c.append(removed ? checkIcon() : soft ? infoIcon() : alertIcon(), what,
                 el("span", "hidden-chip-mode", removed ? "· Put Back" : "· Remove"));
             const kind = soft ? "special" : "hidden";
@@ -3160,14 +3170,13 @@
             const h = content.scrollHeight;
             sized = dragged || Math.min(h, innerHeight * 0.4);
             content.style.height = `${sized}px`;
-            // Only scroll once the content is taller; a single line never is.
-            content.style.overflowY = h > sized + 1 ? "auto" : "hidden";
+            // `scrollHeight` is rounded, and half a pixel short is a scrollbar.
+            if (sized === h && content.scrollHeight > content.clientHeight) content.style.height = `${sized += 1}px`;
         };
         // A height nobody here set is one it was dragged to.
         new ResizeObserver(() => {
             if (!sized || !content.offsetHeight || Math.abs(content.offsetHeight - sized) < 2) return;
             dragged = sized = content.offsetHeight;
-            content.style.overflowY = content.scrollHeight > sized + 1 ? "auto" : "hidden";
         }).observe(content);
 
         content.addEventListener("input", () => {
@@ -3372,8 +3381,19 @@
         // out unseen, so they are read here and sent again beside the file, once
         // they have been shown. ExifReader finds them; it comes with the first photo.
         let photoReader = null;
-        const DETAIL_MAX = 1000; // the longest the server copies (details.rs)
+        const DETAIL_SHOWN = 1000; // of a longer one, as many characters are shown
         let canKeep = null; // the names that can come along; without them, no switches
+        // What one says, in full. What is not text or numbers is told by its size, and
+        // what an entry of XMP says beside its value stands after it.
+        const inText = (name, tag) => {
+            const text = String(tag?.description ?? "");
+            if (/^\[Raw .*\]$/.test(text)) {
+                const size = humanSize([tag.value].flat().length);
+                return name === "MakerNote" ? `${size} for the camera maker\u2019s own programs, which can hold a serial number` : `${size} that only programs read`;
+            }
+            const beside = Object.entries(tag?.attributes ?? {}).filter(([of]) => of !== "lang").map(([of, is]) => `${of}: ${typeof is === "string" ? is : JSON.stringify(is)}`);
+            return beside.length ? `${text} (${beside.join("; ")})` : text;
+        };
         const readDetails = async (file) => {
             photoReader ??= import(fileInput.dataset.reader).catch((e) => { photoReader = null; throw e; });
             const names = canKeep ? null : fetch(fileInput.dataset.canKeep)
@@ -3422,11 +3442,7 @@
             for (const from of ["exif", "iptc", "xmp"]) {
                 for (const [name, tag] of Object.entries(tags[from] ?? {})) {
                     if (own.has(name)) continue;
-                    const value = [tag].flat().map((one) => one?.description ?? "").join(", ").trim();
-                    // Of XMP, text and lists of it can be copied. Something with parts
-                    // of its own inside cannot.
-                    const plain = [tag.value].flat().every((one) => typeof (one?.value ?? one) === "string");
-                    found.says.push({ name, from, plain, value: value.slice(0, DETAIL_MAX) });
+                    found.says.push({ name, from, value: [tag].flat().map((one) => inText(name, one)).join(", ").trim() });
                 }
             }
             return found;
@@ -3504,6 +3520,12 @@
         // from a computer can carry a place nobody chose to share. As the original
         // file it goes along with everything else, so there is nothing to choose.
         let located = false;
+        // Turned off, every other detail that names a place goes too.
+        const PLACES = /^GPS|^(iptc|xmp):(GPS|City|State|Country|Province|Sub-location|Location|Content Location)/;
+        const locate = (on) => {
+            located = on;
+            if (!on) along = new Set([...along].filter((as) => !PLACES.test(as)));
+        };
         const canLocate = () => !!ready?.location && !originalBox.checked;
         const placeButton = () => {
             const button = document.createElement("button");
@@ -3516,9 +3538,66 @@
                 button.replaceChildren(pinIcon(!located), located ? "Location On" : "Location Off");
             };
             button.addEventListener("click", () => {
-                located = !located;
+                locate(!located);
                 paintDetails();
                 updateSubmitLabel();
+            });
+            button.repaint = paint;
+            paint();
+            return button;
+        };
+
+        // The rest of them at once, in a menu beside it: none, what a photographer
+        // would show, or all. One by one in the list, which Choose opens.
+        const CAMERA = new Set(`Make Model LensMake LensModel LensSpecification ExposureTime FNumber ISOSpeedRatings
+            PhotographicSensitivity ExposureProgram ExposureBiasValue ExposureCompensation MeteringMode Flash FocalLength
+            FocalLengthIn35mmFilm WhiteBalance`.split(/\s+/));
+        const switchable = () => (ready ? detailRows().filter((row) => row.on) : []);
+        const isCamera = (row) => CAMERA.has(row.as);
+        const detailsSet = () => {
+            const rows = switchable();
+            const on = rows.filter((row) => row.on() && row.label !== "Location");
+            if (on.length === 0) return "Off";
+            if (rows.every((row) => row.on())) return "All";
+            const camera = rows.filter(isCamera);
+            return on.length === camera.length && on.every(isCamera) ? "Camera" : String(on.length);
+        };
+        const detailItems = () => {
+            const now = detailsSet();
+            const set = (wanted) => () => {
+                for (const row of switchable()) if (row.on() !== wanted(row)) row.flip();
+                closeMenu(true);
+                paintDetails();
+                updateSubmitLabel();
+            };
+            // The place has a button of its own, so only All changes it.
+            const place = (row) => row.label === "Location" && located;
+            const item = (name, line, mark, checked, pick) => settingItem("t-file", mark, name, line, checked, pick);
+            return [
+                item("None", "All removed", cameraIcon(true, 16), now === "Off", set(place)),
+                ...(switchable().some(isCamera) ? [item("Camera", "Model, lens and exposure", cameraIcon(false, 16), now === "Camera", set((row) => isCamera(row) || place(row)))] : []),
+                item("All", "Also place and serial numbers", listIcon(), now === "All", set(() => true)),
+                item("Choose\u2026", "", pencilIcon(), !["Off", "Camera", "All"].includes(now), () => {
+                    closeMenu();
+                    detailsOpen = true;
+                    paintDetails();
+                    detailsBox.querySelector(".details-line").focus();
+                }),
+            ];
+        };
+        const detailsButton = () => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "attached-as attached-place attached-details";
+            button.setAttribute("aria-haspopup", "menu");
+            button.setAttribute("aria-expanded", "false");
+            const paint = () => {
+                const now = detailsSet();
+                button.replaceChildren(cameraIcon(now === "Off"), now === "Off" ? "Details Off" : `Details: ${now}`, chevronIcon());
+            };
+            button.addEventListener("click", (event) => {
+                if (openedMenu?.opener === button) closeMenu(true);
+                else openSetting(button, "Share Details", detailItems(), event.detail === 0);
             });
             button.repaint = paint;
             paint();
@@ -3549,18 +3628,19 @@
         const detailsWhole = new Set(); // the long groups shown to their end
         // As words: DateTimeOriginal is Date Time Original.
         const inWords = (name) => name.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").replace(/\bIn(?=\d)/, "In ").replace(/^[a-z]/, (c) => c.toUpperCase());
-        // Where an image goes that has room for them. A HEIC has none, but its JPEG does.
-        const takesDetails = () => goesAsImage() && (!!ready.jpeg || /^image\/(jpeg|png|webp)$/.test(ready.file.type));
+        // All but a GIF have room for them, also one that goes as a cleaned file.
+        const takesDetails = () => !!ready && !originalBox.checked && cleanable(ready.file) && ready.file.type !== "image/gif";
         const detailRows = () => {
             const [north, east] = (ready.location || "0,0").split(",");
             const side = (n, plus, minus) => `${Math.abs(n)}\u00b0 ${n < 0 ? minus : plus}`;
             const rows = [];
-            if (ready.location) rows.push({ label: "Location", telling: true, value: `${side(north, "N", "S")}, ${side(east, "E", "W")}`, on: () => located, flip: () => { located = !located; } });
+            if (ready.location) rows.push({ label: "Location", telling: true, value: `${side(north, "N", "S")}, ${side(east, "E", "W")}`, on: () => located, flip: () => locate(!located) });
             if (ready.keywords.length) rows.push({ label: "Keywords", telling: true, value: ready.keywords.join(", "), on: () => keyworded, flip: () => { keyworded = !keyworded; } });
-            for (const { name, from, plain, value } of ready.says) {
-                const row = { label: inWords(name), from, value, telling: TELLING.has(name) };
+            for (const { name, from, value } of ready.says) {
                 const as = from === "exif" ? name : `${from}:${name}`;
-                if (takesDetails() && canKeep && value && (from === "xmp" ? plain : canKeep.has(as))) {
+                const row = { label: inWords(name), from, as, value, telling: TELLING.has(name) };
+                // XMP has no list of names: all that a request can say will do.
+                if (takesDetails() && canKeep && value && (from === "xmp" ? /^[\w.-]{1,64}$/.test(name) : canKeep.has(as))) {
                     row.on = () => along.has(as);
                     row.flip = () => { if (!along.delete(as)) along.add(as); };
                 }
@@ -3571,6 +3651,27 @@
             for (const { label } of rows) times.set(label, (times.get(label) ?? 0) + 1);
             for (const row of rows) if (times.get(row.label) > 1) row.source = { exif: "Exif", iptc: "IPTC", xmp: "XMP" }[row.from];
             return rows.sort((a, b) => a.label.localeCompare(b.label, "en", { sensitivity: "base", numeric: true }));
+        };
+        // A value as it is, but with its hidden characters standing out by name, since
+        // they go along too. A long one is cut, and says how much there is.
+        const detailText = (text) => {
+            const out = document.createDocumentFragment();
+            const shown = text.slice(0, DETAIL_SHOWN);
+            const marks = scanHidden(shown, false).filter((m) => !m.soft && !m.word);
+            // The tables that tell an emoji's own from the rest come when needed.
+            if (!VARIANTS && marks.some((m) => isSelector(m.cp))) loadVariants().then(() => { if (VARIANTS) paintDetails(); });
+            if (!JOINING && marks.some((m) => isJoiner(m.cp))) loadJoining().then(() => { if (JOINING) paintDetails(); });
+            let at = 0;
+            for (const m of marks) {
+                const [sym, name] = charDress(m.cp);
+                const mark = span("details-hid", sym);
+                mark.title = name;
+                out.append(shown.slice(at, m.at), mark);
+                at = m.at + m.ch.length;
+            }
+            out.append(shown.slice(at));
+            if (text.length > shown.length) out.append(span("details-cut", ` \u2026 and ${(text.length - shown.length).toLocaleString("en-US")} more characters`));
+            return out;
         };
         const paintDetails = () => {
             if (!detailsBox) return;
@@ -3597,7 +3698,7 @@
                     : on === 0 ? `${count(off)} will be removed`
                         : off === 0 ? `${count(on)} will be shared`
                             : `${count(off)} will be removed, ${on} shared`, chevronIcon());
-                attached.querySelector(".attached-place")?.repaint();
+                for (const button of attached.querySelectorAll(".attached-place")) button.repaint();
             };
             line.addEventListener("click", () => {
                 detailsOpen = !detailsOpen;
@@ -3622,7 +3723,7 @@
                 for (const row of all) {
                     const tr = document.createElement("tr");
                     tr.classList.toggle("details-quiet", !row.telling);
-                    const value = cell("td", row.value || "\u2013");
+                    const value = cell("td", row.value ? detailText(row.value) : "\u2013");
                     value.dir = "auto";
                     tr.append(cell("th", row.source ? `${row.label} (${row.source})` : row.label, "row"), value);
                     if (row.on && !asSent) {
@@ -3684,7 +3785,7 @@
                 const note = document.createElement("p");
                 note.className = "details-note";
                 note.textContent = takesDetails()
-                    ? "Without a switch: can\u2019t be copied into the cleaned image. Share the photo as a File to keep everything."
+                    ? "Without a switch: empty, or only about how this file is stored."
                     : "Share the photo as a File to keep everything.";
                 table.append(note);
             }
@@ -3950,6 +4051,7 @@
             is.append(span("attached-size", humanSize(file.size)), " \u00b7 ", kind);
             line.replaceChildren(is);
             if (canLocate()) line.append(placeButton());
+            if (takesDetails() && switchable().some((row) => row.label !== "Location")) line.append(detailsButton());
             if (ready?.caption && !captioned) setCaption(ready.caption);
             // An extension nobody changed follows what the file goes as.
             const input = nameInput();

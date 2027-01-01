@@ -4,22 +4,21 @@
 //! The form lists everything a photo says of itself, and its sender can turn some
 //! of it on. The request then names those details and nothing more: their values
 //! are copied here from the photo itself, so a request cannot write anything into
-//! a file. Only what [`KNOWN`] lists can be named, and only a value that reads as
-//! what it should be is copied, so nothing rides along behind one.
+//! a file. Only what [`KNOWN`] lists can be named. What the form cannot show in
+//! words, such as a camera maker's own notes, it says the size of.
 //!
 //! What is written is an Exif block made anew (CIPA DC-008, on TIFF 6.0): which
-//! way up the picture is, the chosen details, and the place if that was chosen.
+//! way up the picture is, the chosen details, and the place if that was chosen. It
+//! has the byte order of the photo's own, so that every value is the same bytes.
 //! What programs add beside it is in [`crate::notes`].
 //!
-//! Left out of the list is what nobody can be shown, such as a camera maker's own
-//! notes, and what says where the parts of a file are.
+//! Left out of the list is what says where the parts of a file are.
 
 use std::sync::LazyLock;
 
 use img_parts::Bytes;
 
 use crate::notes::{self, Property};
-use crate::views;
 
 const BYTE: u16 = 1;
 const ASCII: u16 = 2;
@@ -35,8 +34,11 @@ const ORIENTATION: u16 = 0x0112;
 const EXIF_AT: u16 = 0x8769;
 const GPS_AT: u16 = 0x8825;
 
-/// Longest text copied, in bytes.
-const TEXT_MAX: usize = 1000;
+/// What a camera maker writes for its own programs. It often points into itself by
+/// how far into the block something is, so it stays as far in as it was.
+const MAKER_NOTE: u16 = 0x927C;
+/// The one text with two parts: the photographer's and the editor's.
+const COPYRIGHT: u16 = 0x8298;
 
 /// The directory a detail stands in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,7 +50,8 @@ enum In {
 
 /// The details of an Exif block that can come along, by ExifReader's names for
 /// them, which are mostly the standard's.
-const KNOWN: [(&str, In, u16); 154] = [
+const KNOWN: [(&str, In, u16); 155] = [
+    ("MakerNote", In::Exif, MAKER_NOTE),
     ("DocumentName", In::Main, 0x010D),
     ("ImageDescription", In::Main, 0x010E),
     ("Make", In::Main, 0x010F),
@@ -288,17 +291,6 @@ pub fn parse(list: &str) -> Option<Vec<Chosen>> {
     names.into_iter().map(one).collect()
 }
 
-/// Text that reads as what it is, without the space around it: not too long, and
-/// with nothing in it that does not show.
-pub fn readable(text: &str) -> Option<&str> {
-    let text = text.trim();
-    let hides = text
-        .chars()
-        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
-        || views::hidden_counts(text, false).0 > 0;
-    (!text.is_empty() && text.len() <= TEXT_MAX && !hides).then_some(text)
-}
-
 /// What a photo says of itself, as it was sent: each block whole.
 #[derive(Debug, Default)]
 pub struct Blocks {
@@ -325,7 +317,7 @@ impl Notes {
     }
 
     /// The chosen details of a photo, and the names of those that cannot come along:
-    /// not there, or not something the form could show as it is.
+    /// not there, or too long for the block they go in.
     pub fn pick(from: &Blocks, chosen: &[Chosen]) -> (Self, Vec<String>) {
         let mut notes = Self::default();
         let mut missing = Vec::new();
@@ -373,7 +365,7 @@ impl Notes {
     }
 }
 
-/// One detail, its value as it stands in a big-endian block.
+/// One detail, its value as it stands in a block.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {
     place: In,
@@ -381,6 +373,10 @@ pub struct Field {
     kind: u16,
     count: u32,
     value: Vec<u8>,
+    /// Whether its numbers have their low byte first.
+    little: bool,
+    /// How far into the block it was, where that matters.
+    at: Option<usize>,
 }
 
 impl Field {
@@ -396,6 +392,8 @@ impl Field {
             kind: BYTE,
             count: value.len() as u32,
             value: value.to_vec(),
+            little: false,
+            at: None,
         }
     }
 
@@ -409,6 +407,8 @@ impl Field {
                 .iter()
                 .flat_map(|(n, d)| [n.to_be_bytes(), d.to_be_bytes()].concat())
                 .collect(),
+            little: false,
+            at: None,
         }
     }
 
@@ -421,7 +421,19 @@ impl Field {
             kind: ASCII,
             count: value.len() as u32,
             value,
+            little: false,
+            at: None,
         }
+    }
+
+    /// Its value with its numbers in this byte order.
+    fn bytes(&self, little: bool) -> Vec<u8> {
+        let word = unit(self.kind).map_or(1, |(_, word)| word);
+        if self.little == little || word == 1 {
+            return self.value.clone();
+        }
+        let words = self.value.chunks(word);
+        words.flat_map(|w| w.iter().rev().copied()).collect()
     }
 }
 
@@ -431,8 +443,16 @@ struct Tiff<'a> {
     little: bool,
 }
 
-/// An entry as it stands: its tag, type and count, and its value's bytes.
-type Entry<'a> = (u16, u16, u32, &'a [u8]);
+/// An entry as it stands.
+#[derive(Clone, Copy)]
+struct Entry<'a> {
+    tag: u16,
+    kind: u16,
+    count: u32,
+    value: &'a [u8],
+    /// Where its value is.
+    at: usize,
+}
 
 impl<'a> Tiff<'a> {
     fn open(bytes: &'a [u8]) -> Option<Self> {
@@ -470,8 +490,13 @@ impl<'a> Tiff<'a> {
                 0..=4 => entry + 8,
                 _ => self.u32(entry + 8)? as usize,
             };
-            let value = self.bytes.get(from..from.checked_add(len)?)?;
-            Some((self.u16(entry)?, kind, count, value))
+            Some(Entry {
+                tag: self.u16(entry)?,
+                kind,
+                count,
+                value: self.bytes.get(from..from.checked_add(len)?)?,
+                at: from,
+            })
         };
         (0..usize::from(self.u16(at).unwrap_or(0)))
             .filter_map(read)
@@ -485,8 +510,8 @@ impl<'a> Tiff<'a> {
 
     /// The directory that the first one says is elsewhere.
     fn below(&self, pointer: u16) -> Vec<Entry<'a>> {
-        let at = self.main().into_iter().find(|e| e.0 == pointer);
-        at.and_then(|(_, _, _, value)| self.number(value))
+        let at = self.main().into_iter().find(|e| e.tag == pointer);
+        at.and_then(|e| self.number(e.value))
             .map_or_else(Vec::new, |at| self.directory(at as usize))
     }
 
@@ -499,78 +524,21 @@ impl<'a> Tiff<'a> {
         })
     }
 
-    /// A value as it is written anew; `None` for one that is not what a detail
-    /// here can be.
-    fn copy(&self, place: In, (tag, kind, count, value): Entry) -> Option<Field> {
-        // Up to its end, which is as far as anyone was shown it.
-        let shown = |bytes: &[u8]| -> Option<String> {
-            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-            readable(std::str::from_utf8(&bytes[..end]).ok()?).map(str::to_owned)
-        };
-        if matches!(kind, ASCII | UTF8) {
-            return Some(Field::text(place, tag, &shown(value)?));
-        }
-        // Text that says what it is written in, and text as Windows has it.
-        if matches!(
-            (place, tag),
-            (In::Exif, 0x9286) | (In::Gps, 0x1B) | (In::Gps, 0x1C)
-        ) {
-            let (code, text) = value.split_at_checked(8)?;
-            let text = match code {
-                b"ASCII\0\0\0" => shown(text)?,
-                b"UNICODE\0" => wide(text, self.little)?,
-                _ => return None,
-            };
-            let value = match text.is_ascii() {
-                true => [b"ASCII\0\0\0", text.as_bytes()].concat(),
-                false => {
-                    let wide: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
-                    [&b"UNICODE\0"[..], &wide].concat()
-                }
-            };
-            return Some(Field {
-                place,
-                tag,
-                kind: UNDEFINED,
-                count: value.len() as u32,
-                value,
-            });
-        }
-        if place == In::Main && (0x9C9B..=0x9C9F).contains(&tag) {
-            let text = wide(value, true)?;
-            let value: Vec<u8> = text
-                .encode_utf16()
-                .chain([0])
-                .flat_map(u16::to_le_bytes)
-                .collect();
-            return Some(Field {
-                place,
-                tag,
-                kind: BYTE,
-                count: value.len() as u32,
-                value,
-            });
-        }
-        // Numbers, as many as a detail has, and a few bytes that stand for a word.
-        let most = if kind == UNDEFINED { 4 } else { 16 };
-        if !(1..=most).contains(&count) {
-            return None;
-        }
-        let (_, word) = unit(kind)?;
-        let value = value
-            .chunks(word)
-            .flat_map(|w| match self.little {
-                true => w.iter().rev().copied().collect::<Vec<_>>(),
-                false => w.to_vec(),
-            })
-            .collect();
-        Some(Field {
+    /// A value as it is written again. A text goes up to its end, which is as far as
+    /// anyone was shown it.
+    fn copy(&self, place: In, e: Entry) -> Field {
+        let text = matches!(e.kind, ASCII | UTF8) && e.tag != COPYRIGHT;
+        let end = e.value.iter().position(|&b| text && b == 0);
+        let value = end.map_or(e.value, |end| &e.value[..=end]).to_vec();
+        Field {
             place,
-            tag,
-            kind,
-            count,
+            tag: e.tag,
+            kind: e.kind,
+            count: if text { value.len() as u32 } else { e.count },
             value,
-        })
+            little: self.little,
+            at: (e.tag == MAKER_NOTE).then_some(e.at),
+        }
     }
 }
 
@@ -586,25 +554,15 @@ fn unit(kind: u16) -> Option<(usize, usize)> {
     })
 }
 
-/// Text of two bytes a letter, up to its end.
-fn wide(bytes: &[u8], little: bool) -> Option<String> {
-    let units = bytes.chunks_exact(2).map(|b| match little {
-        true => u16::from_le_bytes([b[0], b[1]]),
-        false => u16::from_be_bytes([b[0], b[1]]),
-    });
-    let units: Vec<u16> = units.take_while(|&u| u != 0).collect();
-    readable(&String::from_utf16(&units).ok()?).map(str::to_owned)
-}
-
 /// Which way up the picture is, 2 to 8. `None` for upright, which needs no
 /// saying.
 pub fn orientation(exif: &[u8]) -> Option<u16> {
     let tiff = Tiff::open(exif)?;
-    let (_, _, _, value) = tiff
+    let found = tiff
         .main()
         .into_iter()
-        .find(|e| (e.0, e.1, e.2) == (ORIENTATION, SHORT, 1))?;
-    let b = value.try_into().ok()?;
+        .find(|e| (e.tag, e.kind, e.count) == (ORIENTATION, SHORT, 1))?;
+    let b = found.value.try_into().ok()?;
     let turn = match tiff.little {
         true => u16::from_le_bytes(b),
         false => u16::from_be_bytes(b),
@@ -613,7 +571,7 @@ pub fn orientation(exif: &[u8]) -> Option<u16> {
 }
 
 /// A detail that `exif` holds, by its place in [`KNOWN`], and what it needs beside
-/// it. Empty when it is not there, or cannot be copied.
+/// it. Empty when it is not there.
 fn pick(exif: &[u8], which: usize) -> Vec<Field> {
     let (Some(tiff), Some(&(_, place, tag))) = (Tiff::open(exif), KNOWN.get(which)) else {
         return Vec::new();
@@ -623,7 +581,12 @@ fn pick(exif: &[u8], which: usize) -> Vec<Field> {
         In::Exif => tiff.below(EXIF_AT),
         In::Gps => tiff.below(GPS_AT),
     };
-    let copy = |tag: u16| tiff.copy(place, *entries.iter().find(|e| e.0 == tag)?);
+    let copy = |tag: u16| {
+        let entry = entries
+            .iter()
+            .find(|e| e.tag == tag && !e.value.is_empty())?;
+        Some(tiff.copy(place, *entry))
+    };
     let Some(field) = copy(tag) else {
         return Vec::new();
     };
@@ -635,6 +598,16 @@ fn pick(exif: &[u8], which: usize) -> Vec<Field> {
 
 /// An Exif block with which way up the picture is and `fields`, and nothing else.
 pub fn write(turn: Option<u16>, fields: &[Field]) -> Bytes {
+    // That of the photo's own block, if anything is from there.
+    let little = fields.iter().any(|f| f.little);
+    let short = |n: u16| match little {
+        true => n.to_le_bytes(),
+        false => n.to_be_bytes(),
+    };
+    let long = |n: usize| match little {
+        true => (n as u32).to_le_bytes(),
+        false => (n as u32).to_be_bytes(),
+    };
     let of = |place: In| -> Vec<Field> {
         let mut own: Vec<_> = fields
             .iter()
@@ -645,73 +618,82 @@ pub fn write(turn: Option<u16>, fields: &[Field]) -> Bytes {
         own.dedup_by_key(|f| f.tag);
         own
     };
-    let number = |tag: u16, kind: u16, value: Vec<u8>| Field {
-        place: In::Main,
+    let own = |place: In, tag: u16, kind: u16, count: u32, value: &[u8]| Field {
+        place,
         tag,
         kind,
-        count: 1,
-        value,
+        count,
+        value: value.to_vec(),
+        little,
+        at: None,
     };
     let (mut main, mut exif, gps) = (of(In::Main), of(In::Exif), of(In::Gps));
     if let Some(turn) = turn {
-        main.push(number(ORIENTATION, SHORT, turn.to_be_bytes().to_vec()));
+        main.push(own(In::Main, ORIENTATION, SHORT, 1, &short(turn)));
     }
     if !exif.is_empty() {
         // The version of the standard, without which the directory is not one.
         if !exif.iter().any(|f| f.tag == 0x9000) {
-            exif.push(Field {
-                place: In::Exif,
-                tag: 0x9000,
-                kind: UNDEFINED,
-                count: 4,
-                value: b"0232".to_vec(),
-            });
+            exif.push(own(In::Exif, 0x9000, UNDEFINED, 4, b"0232"));
         }
         exif.sort_by_key(|f| f.tag);
-        main.push(number(EXIF_AT, LONG, vec![0; 4]));
+        main.push(own(In::Main, EXIF_AT, LONG, 1, &[0; 4]));
     }
     if !gps.is_empty() {
-        main.push(number(GPS_AT, LONG, vec![0; 4]));
+        main.push(own(In::Main, GPS_AT, LONG, 1, &[0; 4]));
     }
     main.sort_by_key(|f| f.tag);
 
+    let mut out = if little { *b"II*\0" } else { *b"MM\0*" }.to_vec();
+    out.extend([0; 4]);
+    // What has its place comes first, with nothing before it, and all else after.
+    for f in exif.iter().filter(|f| f.value.len() > 4) {
+        if let Some(at) = f.at {
+            out.resize(at.max(out.len()), 0);
+            out.extend(&f.value);
+            out.resize(out.len().next_multiple_of(2), 0);
+        }
+    }
+
     // The directories one after the other, each followed by its longer values.
+    let apart = |f: &Field| f.value.len() > 4 && f.at.is_none();
     let size = |fields: &[Field]| {
-        let long = fields.iter().map(|f| f.value.len()).filter(|n| *n > 4);
-        2 + 12 * fields.len() + 4 + long.map(|n| n + n % 2).sum::<usize>()
+        let long = fields.iter().filter(|f| apart(f));
+        let long = long.map(|f| f.value.len().next_multiple_of(2));
+        2 + 12 * fields.len() + 4 + long.sum::<usize>()
     };
-    let exif_at = 8 + size(&main);
+    let main_at = out.len();
+    out[4..8].copy_from_slice(&long(main_at));
+    let exif_at = main_at + size(&main);
     let gps_at = exif_at + if exif.is_empty() { 0 } else { size(&exif) };
     for (tag, at) in [(EXIF_AT, exif_at), (GPS_AT, gps_at)] {
         if let Some(f) = main.iter_mut().find(|f| f.tag == tag) {
-            f.value = (at as u32).to_be_bytes().to_vec();
+            f.value = long(at).to_vec();
         }
     }
-    let mut out = b"MM\0*\0\0\0\x08".to_vec();
-    for fields in [main, exif, gps] {
-        if fields.is_empty() {
-            // The first one is always there, also with nothing in it.
-            if out.len() == 8 {
-                out.extend([0; 6]);
-            }
+    for (n, fields) in [main, exif, gps].iter().enumerate() {
+        // The first one is always there, also with nothing in it.
+        if n > 0 && fields.is_empty() {
             continue;
         }
-        let mut long = out.len() + 2 + 12 * fields.len() + 4;
-        out.extend((fields.len() as u16).to_be_bytes());
+        let mut next = out.len() + 2 + 12 * fields.len() + 4;
+        out.extend(short(fields.len() as u16));
         let mut after = Vec::new();
-        for f in &fields {
-            out.extend(f.tag.to_be_bytes());
-            out.extend(f.kind.to_be_bytes());
-            out.extend(f.count.to_be_bytes());
-            if f.value.len() <= 4 {
-                let mut value = f.value.clone();
+        for f in fields {
+            out.extend(short(f.tag));
+            out.extend(short(f.kind));
+            out.extend(long(f.count as usize));
+            let mut value = f.bytes(little);
+            if value.len() <= 4 {
                 value.resize(4, 0);
                 out.extend(value);
+            } else if let Some(at) = f.at {
+                out.extend(long(at));
             } else {
-                out.extend((long as u32).to_be_bytes());
-                after.extend(&f.value);
-                after.resize(after.len() + f.value.len() % 2, 0);
-                long += f.value.len() + f.value.len() % 2;
+                out.extend(long(next));
+                value.resize(value.len().next_multiple_of(2), 0);
+                next += value.len();
+                after.extend(value);
             }
         }
         out.extend([0; 4]); // no further directory
@@ -735,7 +717,7 @@ pub mod tests {
         // Main: 5 entries at 8, so its values are at 8 + 2 + 60 + 4 = 74.
         let texts = b"Apple\0iPhone 18\0Pro secret\0The lake\0\0".to_vec();
         let exif = 74 + texts.len() as u32;
-        // Exif: 4 entries, its values at exif + 2 + 48 + 4.
+        // Exif: 4 entries, its values at exif + 2 + 48 + 4. The note is the last.
         let after = exif + 54;
         [
             b"II*\0\x08\0\0\0".to_vec(),
@@ -751,11 +733,12 @@ pub mod tests {
             entry(0x829A, RATIONAL, 1, u(after)),
             entry(0x8827, SHORT, 1, u(400)),
             entry(0x9003, ASCII, 20, u(after + 8)),
-            entry(0x927C, UNDEFINED, 4, b"NOTE".to_vec()),
+            entry(MAKER_NOTE, UNDEFINED, 9, u(after + 28)),
             u(0),
             u(1),
             u(250),
             b"2026:12:30 08:00:00\0".to_vec(),
+            b"NOTE of 9".to_vec(),
         ]
         .concat()
     }
@@ -782,7 +765,8 @@ pub mod tests {
         // It reads back as the same.
         let again = picked(&some, "Make,Model,ExposureTime");
         assert_eq!(again, chosen("Make,ExposureTime"));
-        assert_eq!(again[1].value, [0, 0, 0, 1, 0, 0, 0, 250]);
+        assert_eq!(again[1].bytes(false), [0, 0, 0, 1, 0, 0, 0, 250]);
+        assert_eq!(some[..2], *b"II");
         assert_eq!(orientation(&some), None);
     }
 
@@ -797,9 +781,34 @@ pub mod tests {
     fn it_can_be_written_with_all_of_it() {
         let all = write(orientation(&phone_exif()), &chosen(&names()));
         assert_eq!(orientation(&all), Some(6));
-        // Its five, the caption, and the version of the standard.
-        assert_eq!(picked(&all, &names()).len(), 7);
+        // Its six, the caption among them, and the version of the standard.
+        assert_eq!(picked(&all, &names()).len(), 8);
         assert_eq!(write(None, &[]).len(), 14);
+    }
+
+    /// It points into itself by how far into the block something is.
+    #[test]
+    fn a_makers_note_stays_where_it_was() {
+        let sent = phone_exif();
+        let at = |b: &[u8]| b.windows(9).position(|w| w == b"NOTE of 9");
+        for list in ["MakerNote", "MakerNote,Make,Model", &names()] {
+            let kept = write(Some(6), &chosen(list));
+            assert_eq!(at(&kept), at(&sent), "{list}");
+            assert_eq!(picked(&kept, "MakerNote"), chosen("MakerNote"));
+            assert_eq!(orientation(&kept), Some(6));
+        }
+        // Too far in for a block that holds nothing else.
+        let mut far = b"II*\0\x08\0\0\0\x01\0\x69\x87\x04\0\x01\0\0\0\x1A\0\0\0\0\0\0\0".to_vec();
+        far.extend(b"\x01\0\x7C\x92\x07\0\x09\0\0\0\0\0\x01\0\0\0\0\0");
+        far.resize(0x10000, 0);
+        far.extend(b"NOTE of 9");
+        let blocks = Blocks {
+            exif: Some(far.into()),
+            ..Blocks::default()
+        };
+        let (notes, missing) = Notes::pick(&blocks, &parse("MakerNote").unwrap());
+        assert!(notes.is_empty());
+        assert_eq!(missing, ["MakerNote"]);
     }
 
     #[test]
@@ -808,7 +817,6 @@ pub mod tests {
         assert!(parse("Make, Model").is_some());
         assert!(parse("iptc:City,xmp:CreatorTool").is_some());
         for no in [
-            "MakerNote",
             "GPSLatitude",
             "StripOffsets",
             "Make,<x>",
@@ -843,6 +851,8 @@ pub mod tests {
             kind,
             count,
             value: value.to_vec(),
+            little: false,
+            at: None,
         };
         let all = [
             field(In::Main, 0x9C9B, BYTE, b"S\0j\0\xF6\0\0\0", 8),
@@ -857,7 +867,18 @@ pub mod tests {
         got.sort_by_key(|f| (f.place != In::Main, f.place == In::Gps, f.tag));
         assert_eq!(got, all);
 
-        // What is not there is named, and so is a comment that hides something.
+        // With the place, which is always written high byte first here, beside them.
+        let mixed = [chosen("ExposureTime"), vec![all[1].clone()]].concat();
+        let block = write(None, &mixed);
+        let got = picked(&block, "ExposureTime,SubjectArea");
+        assert!(
+            got.iter()
+                .zip(&mixed)
+                .all(|(a, b)| a.bytes(false) == b.bytes(false))
+        );
+
+        // Also one that hides something, since the form marks that. What is not there
+        // is named.
         let hides = field(In::Exif, 0x9286, UNDEFINED, b"ASCII\0\0\0a\x01b", 11);
         let blocks = Blocks {
             exif: Some(write(None, &[hides])),
@@ -865,7 +886,7 @@ pub mod tests {
         };
         let asked = parse("UserComment,Make,iptc:City,xmp:Rating").unwrap();
         let (notes, missing) = Notes::pick(&blocks, &asked);
-        assert!(notes.is_empty());
-        assert_eq!(missing, ["UserComment", "Make", "iptc:City", "xmp:Rating"]);
+        assert_eq!(notes.exif.len(), 1);
+        assert_eq!(missing, ["Make", "iptc:City", "xmp:Rating"]);
     }
 }

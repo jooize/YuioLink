@@ -437,7 +437,6 @@ impl FileInfo {
         if let (Some(w), Some(h)) = (self.width, self.height) {
             self.about.push_str(&format!(" \u{b7} {w} \u{d7} {h}"));
         }
-        // One that cannot hold them has a picture beside it that can.
         let holds = self.cleaned.is_some_and(files::takes_details);
         self.state_says = match self.state {
             Fidelity::Original => "Exactly as it was sent.",
@@ -1459,8 +1458,8 @@ mod tests {
             format!("<img src=\"{view}\""),
             format!("href=\"{view}\" download=\"Lake.jpeg\""),
             format!("href=\"{own}\" download=\"Lake.heic\""),
-            // The place is in the JPEG and on the page, but a HEIC takes none.
-            "hidden details are removed. The image".into(),
+            // The place is in both, and on the page.
+            "hidden details are removed, except where it was taken. The image".into(),
             "Taken at".into(),
         ] {
             assert!(page.contains(&has), "{has}: {page}");
@@ -1552,23 +1551,23 @@ mod tests {
         assert!(has(b"Apple") && has(b"iPhone 18"));
         assert!(!has(b"secret") && !has(b"The lake") && !has(b"2026"));
 
-        // Beside a HEIC, the picture made of it has them.
+        // A HEIC has them, and so does the picture made of it.
         let heic = include_bytes!("../../tools/gallery/samples/photo.heic");
         let files: [(&str, &[u8]); 2] = [("a.heic", heic), (VIEW, &fixtures::phone_jpeg(1))];
         let j = from(&st, TRUSTED, form(API, &[("keep", "Model")], &files))
             .await
             .json();
         assert_eq!(j["file"]["chosen"], true, "{j}");
-        for (path, there) in [("view_path", true), ("path", false)] {
+        for path in ["view_path", "path"] {
             let got = from(&st, STRANGER, get(j["file"][path].as_str().unwrap())).await;
-            let has = got.body.windows(13).any(|w| w == b"iPhone 18 Pro");
-            assert_eq!(has, there, "{path}");
+            let has = |what: &[u8]| got.body.windows(what.len()).any(|w| w == what);
+            assert!(has(b"iPhone 18 Pro") && !has(b"Apple"), "{path}");
         }
 
         // Without a word, nothing does; and nothing else can be named.
         let j = share(&st, &[], "a.png", &png).await.json();
         assert!(j["file"].get("chosen").is_none() && j["file"].get("keywords").is_none());
-        for no in [("keep", "MakerNote"), ("keywords", &"x".repeat(65))] {
+        for no in [("keep", "StripOffsets"), ("keywords", &"x".repeat(65))] {
             let res = from(&st, TRUSTED, form(API, &[no], &[("a.png", &png)])).await;
             assert_eq!(res.status, StatusCode::BAD_REQUEST, "{no:?}");
         }
@@ -1615,8 +1614,10 @@ mod tests {
         let files: [(&str, &[u8]); 2] = [("a.heic", heic), (VIEW, &fixtures::phone_jpeg(1))];
         let j = from(&st, TRUSTED, form(API, &[keep], &files)).await.json();
         assert!(j["file"].get("not_kept").is_none(), "{j}");
-        let view = from(&st, STRANGER, get(&path(&j, "view_path"))).await.body;
-        assert!(has(&view, "<xmp:Rating>5</xmp:Rating>"));
+        for one in ["view_path", "path"] {
+            let kept = from(&st, STRANGER, get(&path(&j, one))).await.body;
+            assert!(has(&kept, "<xmp:Rating>5</xmp:Rating>"), "{one}");
+        }
     }
 
     fn announce(body: serde_json::Value) -> Request<Body> {

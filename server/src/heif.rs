@@ -10,6 +10,9 @@
 //! As for the other formats, there is a list of what stays. A byte of the heap
 //! that no picture points to is blanked, so a note nobody here has heard of goes
 //! too. A file that does anything unexpected is refused whole.
+//!
+//! What the sender chose to keep of the notes goes into a heap of its own at the
+//! end ([`with_details`]), and the table then points there, so again nothing moves.
 
 use std::ops::Range;
 
@@ -165,7 +168,7 @@ pub fn without_details(sent: &[u8]) -> Option<Vec<u8>> {
 /// What a camera wrote into the picture: its Exif block. `None` when there is
 /// none, or it is not where this looks.
 pub fn exif(sent: &[u8]) -> Option<Vec<u8>> {
-    let out = item(sent, |kind, _| kind == b"Exif")?;
+    let out = contents(sent, item(sent, is_exif)?)?;
     // It opens with how far in the block begins.
     let skip = usize::try_from(number(&out, &mut 0, 4)?).ok()?;
     out.get(skip.checked_add(4)?..).map(<[u8]>::to_vec)
@@ -173,40 +176,125 @@ pub fn exif(sent: &[u8]) -> Option<Vec<u8>> {
 
 /// What programs wrote into it: its XMP packet.
 pub fn xmp(sent: &[u8]) -> Option<Vec<u8>> {
-    const TYPE: &[u8] = b"application/rdf+xml";
-    item(sent, |kind, names| {
-        kind == b"mime" && names.windows(TYPE.len()).any(|w| w == TYPE)
-    })
+    contents(sent, item(sent, is_xmp)?)
 }
 
-/// The bytes of the first item that is the one, told by its kind and by the names
-/// that follow it.
-fn item(sent: &[u8], is: impl Fn(&[u8], &[u8]) -> bool) -> Option<Vec<u8>> {
+const XMP_TYPE: &[u8] = b"application/rdf+xml";
+
+fn is_exif(kind: &[u8], _: &[u8]) -> bool {
+    kind == b"Exif"
+}
+
+fn is_xmp(kind: &[u8], names: &[u8]) -> bool {
+    kind == b"mime" && names.windows(XMP_TYPE.len()).any(|w| w == XMP_TYPE)
+}
+
+/// One of the file's items: its number, and where the names after its kind are.
+struct Item {
+    id: u64,
+    names: Range<usize>,
+}
+
+/// The tables in the `meta` box.
+fn tables(sent: &[u8]) -> Option<Vec<Part>> {
     let top = parts(sent, 0..sent.len())?;
     let meta = only(&top, b"meta")?.body.clone();
-    let tables = parts(sent, meta.start.checked_add(4)?..meta.end)?;
-    let items = only(&tables, b"iinf")?.body.clone();
+    parts(sent, meta.start.checked_add(4)?..meta.end)
+}
+
+/// The first item that is the one, told by its kind and by the names that follow it.
+fn item(sent: &[u8], is: impl Fn(&[u8], &[u8]) -> bool) -> Option<Item> {
+    let items = only(&tables(sent)?, b"iinf")?.body.clone();
     let mut at = items.start;
     let version = number(sent, &mut at, 4)? >> 24;
     number(sent, &mut at, if version == 0 { 2 } else { 4 })?;
-    let id = parts(sent, at..items.end)?.iter().find_map(|item| {
+    parts(sent, at..items.end)?.iter().find_map(|item| {
         let mut at = item.body.start;
         let version = number(sent, &mut at, 4)? >> 24;
         let id = number(sent, &mut at, if version == 2 { 2 } else { 4 })?;
-        is(sent.get(at + 2..at + 6)?, sent.get(at + 6..item.body.end)?).then_some(id)
-    })?;
+        let names = at + 6..item.body.end;
+        is(sent.get(at + 2..at + 6)?, sent.get(names.clone())?).then_some(Item { id, names })
+    })
+}
+
+/// An item's bytes.
+fn contents(sent: &[u8], item: Item) -> Option<Vec<u8>> {
+    let tables = tables(sent)?;
     let idat = only(&tables, b"idat").map(|p| p.body.clone());
-    let places = places(
-        sent,
-        only(&tables, b"iloc")?.body.clone(),
-        idat.as_ref(),
-        &[id],
-    )?;
+    let iloc = only(&tables, b"iloc")?.body.clone();
     let mut out = Vec::new();
-    for place in places {
+    for place in places(sent, iloc, idat.as_ref(), &[item.id])? {
         out.extend(sent.get(place)?);
     }
     Some(out)
+}
+
+/// The cleaned picture with an Exif block and an XMP packet in place of those that
+/// were `sent` with it. `None` when it had none to take the place of, or its table
+/// has no room to say where the new ones are.
+pub fn with_details(
+    clean: &[u8],
+    sent: &[u8],
+    exif: Option<&[u8]>,
+    xmp: Option<&[u8]>,
+) -> Option<Vec<u8>> {
+    let mut out = clean.to_vec();
+    let iloc = only(&tables(clean)?, b"iloc")?.body.clone();
+    let mut put = |id: u64, note: &[u8]| -> Option<()> {
+        out.extend(u32::try_from(note.len() + 8).ok()?.to_be_bytes());
+        out.extend(b"mdat");
+        let at = out.len();
+        out.extend(note);
+        point(&mut out, iloc.clone(), id, at, note.len())
+    };
+    if let Some(exif) = exif {
+        // As phones write it: how far in the block begins, and its old heading.
+        let note = [&[0, 0, 0, 6], &b"Exif\0\0"[..], exif].concat();
+        put(item(sent, is_exif)?.id, &note)?;
+    }
+    if let Some(xmp) = xmp {
+        let Item { id, names } = item(sent, is_xmp)?;
+        put(id, xmp)?;
+        // It has no name, which ends at once, and then says its type.
+        let names = out.get_mut(names)?.get_mut(1..)?;
+        names.get_mut(..XMP_TYPE.len())?.copy_from_slice(XMP_TYPE);
+    }
+    // Read back, as anyone will: a box that says it goes on to the end of the file
+    // would have taken the new ones in.
+    let same =
+        |found: Option<Vec<u8>>, want: Option<&[u8]>| want.is_none() || found.as_deref() == want;
+    (same(self::exif(&out), exif) && same(self::xmp(&out), xmp)).then_some(out)
+}
+
+/// Points an item to one piece of the file, in the table of places (`iloc`).
+fn point(buf: &mut [u8], body: Range<usize>, id: u64, at: usize, len: usize) -> Option<()> {
+    let table = Places::open(buf, body)?;
+    let entry = table.entries.iter().find(|e| e.id == id)?;
+    let [piece] = entry.pieces.as_slice() else {
+        return None;
+    };
+    let mut set = |field: &Range<usize>, n: usize| -> Option<()> {
+        // All of it, or its table cannot say so.
+        let bytes = (n as u64).to_be_bytes();
+        let (over, fits) = bytes.split_at(8 - field.len());
+        if over.iter().any(|&b| b != 0) {
+            return None;
+        }
+        buf.get_mut(field.clone())?.copy_from_slice(fits);
+        Some(())
+    };
+    if let Some(method) = &entry.method {
+        set(method, 0)?;
+    }
+    // Where it begins is the two together, and either can be left out.
+    match piece.offset.is_empty() {
+        true => set(&entry.base, at)?,
+        false => {
+            set(&entry.base, 0)?;
+            set(&piece.offset, at)?;
+        }
+    }
+    set(&piece.length, len)
 }
 
 /// Reads the table of items (`iinf`), blanking the names in it, and returns the
@@ -254,58 +342,107 @@ fn properties(buf: &mut [u8], body: Range<usize>) -> Option<()> {
     Some(())
 }
 
-/// Where the bytes of `items` are, from the table of places (`iloc`).
+/// The table of places (`iloc`), by where each of its numbers stands.
+struct Places {
+    entries: Vec<Place>,
+}
+
+struct Place {
+    id: u64,
+    /// What the places count from. The first version has none of these.
+    method: Option<Range<usize>>,
+    /// It is in another file.
+    elsewhere: bool,
+    base: Range<usize>,
+    pieces: Vec<Piece>,
+}
+
+struct Piece {
+    offset: Range<usize>,
+    length: Range<usize>,
+}
+
+impl Places {
+    fn open(buf: &[u8], body: Range<usize>) -> Option<Self> {
+        let buf = buf.get(..body.end)?;
+        let mut at = body.start;
+        let version = number(buf, &mut at, 4)? >> 24;
+        if version > 2 {
+            return None;
+        }
+        let sizes = number(buf, &mut at, 2)? as usize;
+        let [offset_size, length_size, base_size, index_size] =
+            [sizes >> 12, sizes >> 8, sizes >> 4, sizes].map(|n| n & 15);
+        if [offset_size, length_size, base_size, index_size]
+            .iter()
+            .any(|n| ![0, 4, 8].contains(n))
+        {
+            return None;
+        }
+        let field = |at: &mut usize, size: usize| {
+            let from = *at;
+            number(buf, at, size)?;
+            Some(from..*at)
+        };
+        let id_size = if version < 2 { 2 } else { 4 };
+        let mut entries = Vec::new();
+        for _ in 0..number(buf, &mut at, id_size)? {
+            let id = number(buf, &mut at, id_size)?;
+            let method = match version {
+                0 => None,
+                _ => Some(field(&mut at, 2)?),
+            };
+            let elsewhere = number(buf, &mut at, 2)? != 0;
+            let base = field(&mut at, base_size)?;
+            let mut pieces = Vec::new();
+            for _ in 0..number(buf, &mut at, 2)? {
+                if version > 0 {
+                    number(buf, &mut at, index_size)?;
+                }
+                pieces.push(Piece {
+                    offset: field(&mut at, offset_size)?,
+                    length: field(&mut at, length_size)?,
+                });
+            }
+            entries.push(Place {
+                id,
+                method,
+                elsewhere,
+                base,
+                pieces,
+            });
+        }
+        Some(Self { entries })
+    }
+}
+
+/// Where the bytes of `items` are.
 fn places(
     buf: &[u8],
     body: Range<usize>,
     idat: Option<&Range<usize>>,
     items: &[u64],
 ) -> Option<Vec<Range<usize>>> {
-    let buf = buf.get(..body.end)?;
-    let mut at = body.start;
-    let version = number(buf, &mut at, 4)? >> 24;
-    if version > 2 {
-        return None;
-    }
-    let sizes = number(buf, &mut at, 2)? as usize;
-    let [offset_size, length_size, base_size, index_size] =
-        [sizes >> 12, sizes >> 8, sizes >> 4, sizes].map(|n| n & 15);
-    if [offset_size, length_size, base_size, index_size]
-        .iter()
-        .any(|n| ![0, 4, 8].contains(n))
-    {
-        return None;
-    }
-    let id_size = if version < 2 { 2 } else { 4 };
+    let value = |field: &Range<usize>| number(buf, &mut field.start.clone(), field.len());
     let mut out = Vec::new();
-    for _ in 0..number(buf, &mut at, id_size)? {
-        let id = number(buf, &mut at, id_size)?;
-        let method = match version {
+    for entry in Places::open(buf, body)?.entries {
+        if !items.contains(&entry.id) {
+            continue;
+        }
+        let from = match entry.method.as_ref().map_or(Some(0), value)? & 15 {
             0 => 0,
-            _ => number(buf, &mut at, 2)? & 15,
+            1 => idat?.start as u64,
+            _ => return None,
         };
-        let elsewhere = number(buf, &mut at, 2)? != 0;
-        let base = number(buf, &mut at, base_size)?;
-        let wanted = items.contains(&id);
-        for _ in 0..number(buf, &mut at, 2)? {
-            if version > 0 {
-                number(buf, &mut at, index_size)?;
-            }
-            let offset = number(buf, &mut at, offset_size)?;
-            let length = number(buf, &mut at, length_size)?;
-            if !wanted {
-                continue;
-            }
+        for piece in &entry.pieces {
+            let length = value(&piece.length)?;
             // In another file, all of this one, or inside another item.
-            if elsewhere || length == 0 {
+            if entry.elsewhere || length == 0 {
                 return None;
             }
-            let from = match method {
-                0 => 0,
-                1 => idat?.start as u64,
-                _ => return None,
-            };
-            let start = from.checked_add(base)?.checked_add(offset)?;
+            let start = from
+                .checked_add(value(&entry.base)?)?
+                .checked_add(value(&piece.offset)?)?;
             let end = start.checked_add(length)?;
             out.push(usize::try_from(start).ok()?..usize::try_from(end).ok()?);
         }
@@ -435,6 +572,36 @@ pub mod tests {
             let mut bad = whole.clone();
             bad[i] ^= 0xFF;
             let _ = without_details(&bad);
+        }
+    }
+
+    #[test]
+    fn a_heic_takes_chosen_notes_in_place_of_its_own() {
+        let sent = phone_heic(b"heic", b"hvc1", &[]);
+        let clean = without_details(&sent).unwrap();
+        let block = crate::details::write(None, &[]);
+        let both = with_details(&clean, &sent, Some(&block), Some(b"<x/>")).unwrap();
+        assert_eq!(exif(&both).as_deref(), Some(&block[..]));
+        assert_eq!(xmp(&both).as_deref(), Some(&b"<x/>"[..]));
+        for gone in [b"GP".as_slice(), b"film", b"caption"] {
+            assert!(!has(&both, gone));
+        }
+        // The picture stands where it stood, also when they are taken out again.
+        let at = |b: &[u8]| b.windows(6).position(|w| w == b"pixels");
+        let again = without_details(&both).unwrap();
+        assert!(at(&both) == at(&sent) && at(&again) == at(&sent));
+        assert!(!has(&again, b"MM\0*") && !has(&again, b"<x/>"));
+        let one = with_details(&clean, &sent, None, Some(b"<x/>")).unwrap();
+        assert!(!has(&one, b"II*") && !has(&one, b"MM\0*"));
+
+        // One that never had any has nowhere to put them.
+        let mut bare = sent.clone();
+        let at = bare.windows(4).position(|w| w == b"Exif").unwrap();
+        bare[at..at + 4].copy_from_slice(b"iden");
+        let clean = without_details(&bare).unwrap();
+        assert_eq!(with_details(&clean, &bare, Some(&block), None), None);
+        for end in 0..sent.len() {
+            with_details(&sent[..end], &sent, Some(&block), Some(b"<x/>"));
         }
     }
 }

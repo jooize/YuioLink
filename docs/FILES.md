@@ -157,7 +157,8 @@ A **caption** (`caption`, up to 500 characters) shows on the link's page as plai
 text. It is not written into the file. The **place** a photo was taken
 (`location`, as `59.3293,18.0686`) is only shared when the sender turns it on.
 Then the page shows it with a link to a map, and it is written back into a JPEG,
-PNG or WebP, alone, so that it is still there once the picture is saved.
+PNG or WebP, and into a HEIC or AVIF that had one, alone, so that it is still there
+once the picture is saved.
 
 The rule behind both: what a sender cannot see is taken out, and what they have
 seen may stay. So the form reads a photo's own caption and place in the browser
@@ -171,18 +172,29 @@ of everything ExifReader found. Every row is off, which means removed. The ones 
 can come along have a switch:
 
 - The place, and **keywords** (`keywords`), which the page then shows.
-- Everything else that is plain text or numbers (`keep`): Exif by its name (`Make`),
-  IPTC and XMP by theirs after a prefix (`iptc:City`, `xmp:Rating`). The request only
-  names them. The server copies their values from the photo itself into blocks made
-  anew (`server/src/details.rs`, `server/src/notes.rs`), so a request writes nothing of
-  its own into a file. They go into the JPEG, PNG or WebP, IPTC only into a JPEG. A
-  HEIC takes none, but the JPEG beside it does.
+- Everything else (`keep`): Exif by its name (`Make`), IPTC and XMP by theirs after a
+  prefix (`iptc:City`, `xmp:Rating`). The request only names them. The server copies
+  their values from the photo itself into blocks made anew (`server/src/details.rs`,
+  `server/src/notes.rs`), so a request writes nothing of its own into a file. They go
+  into every format but GIF, and IPTC only into a JPEG.
 
-The list is by name, with what few would look for drawn smaller. A row has no switch
-when its value cannot be shown for what it is: a camera maker's own notes, an XMP
-property with parts of its own inside. Only File keeps those. A detail that was named
-and could not be copied after all (hidden characters, over 1000 bytes, an XMP namespace
-`notes.rs` does not list) is removed, and the answer names it (`file.not_kept`).
+The button **Details**, beside the one for the place, sets many at once: none, the
+camera and its settings, or all. Turning the place off also turns off every other
+detail that names one, such as a city.
+
+The list is by name, with what few would look for drawn smaller. Hidden characters
+in a value stand out by name, and of a long one the form says how much it leaves
+out. What only programs read is told by its size. Above all that is a camera maker's
+own notes, which can hold a serial number: nobody here can say what is in them. They
+keep their place in the block, since they often point into themselves by it.
+
+In a HEIC or AVIF nothing may move, so the chosen details are added at its end and
+its table of places points there (`server/src/heif.rs`).
+
+A detail that was named and could not be copied after all is removed, and the answer
+names it (`file.not_kept`). That is one over 65 KB with the rest of its block, or
+one the photo does not hold where the server looks: XMP that goes on in further
+segments of a JPEG, which is what long depth and light maps do.
 
 Without script none of this is read, and only the caption can be given.
 
