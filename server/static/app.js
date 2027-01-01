@@ -2899,12 +2899,12 @@
         // --- Expires After: a bar to fill ---
         // Every stop is as far from the next, so the days have the room they need.
         const TTL_STOPS = [300, 600, 900, 1800, 2700, 3600, 7200, 10800, 21600, 43200,
-            86400, 172800, 259200, 345600, 432000, 518400, 604800];
+            64800, 86400, 129600, 172800, 259200, 345600, 432000, 518400, 604800];
         const ttlSlider = document.getElementById("ttl-slider");
         const ttlBar = document.getElementById("ttl-bar");
         const ttlSeconds = () => TTL_STOPS[Number(ttlSlider.value)];
         const fmtTtl = (secs) => {
-            const [n, unit] = secs < 3600 ? [secs / 60, "minute"] : secs < 86400 ? [secs / 3600, "hour"] : [secs / 86400, "day"];
+            const [n, unit] = secs < 3600 ? [secs / 60, "minute"] : secs % 86400 ? [secs / 3600, "hour"] : [secs / 86400, "day"];
             return plural(n, unit);
         };
         // The longest what is chosen may stay, in seconds, and the stop a file took
@@ -2938,9 +2938,7 @@
             const note = document.getElementById("file-stay");
             if (!note) return;
             note.hidden = longest >= TTL_STOPS.at(-1);
-            // As anyone.rs longest_says has it.
-            const [each, word] = longest >= 3 * 86400 ? [86400, "day"] : longest >= 3 * 3600 ? [3600, "hour"] : [60, "minute"];
-            note.textContent = note.hidden ? "" : `${humanSize(size)} can stay up to ${plural(Math.floor(longest / each), word)}. A smaller file can stay longer.`;
+            note.textContent = note.hidden ? "" : `${humanSize(size)} can stay up to ${fmtTtl(TTL_STOPS[lastStop()])}. A smaller file can stay longer.`;
         };
         const setupTtl = () => {
             if (!ttlSlider) return;

@@ -12,19 +12,19 @@ nobody can share one. There are three ways in.
 ### Anyone, within limits
 
 ```sh
-YUIOLINK_ANYONE_MB_DAYS=350
+YUIOLINK_ANYONE_MB_DAYS=375
 ```
 
 Off unless set. A file's size times its time is then at most this many megabytes
-times days (`server/src/anyone.rs`), so with 350:
+times days (`server/src/anyone.rs`), rounded down to a step of the form's bar. With 375:
 
 | Size | May stay up to |
 |---|---|
 | 50 MB and less | 7 days |
 | 100 MB | 3 days |
-| 250 MB | 33 hours |
-| 500 MB | 16 hours |
-| 1 GB | 8 hours |
+| 250 MB | 36 hours |
+| 500 MB | 18 hours |
+| 1 GB | 6 hours |
 
 - All files shared this way take at most half of the room for files, so the other
   half is there for the invited. What one sender shares takes at most half of that.

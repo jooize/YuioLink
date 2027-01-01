@@ -1,8 +1,8 @@
 //! Files from anyone, invited or not (`YUIOLINK_ANYONE_MB_DAYS`, off unless set).
 //!
 //! One rule decides how long such a file may stay: its size times its time is at
-//! most a set amount. With 350 megabyte-days, 50 MB stays up to seven days and
-//! 500 MB up to seventeen hours.
+//! most a set amount, rounded down to a step of the form's bar. With 375
+//! megabyte-days, 50 MB stays up to seven days, 250 MB 36 hours and 500 MB 18 hours.
 //!
 //! What strangers share together is held to half the room for files, so that the
 //! other half is there for the invited, and what one of them shares to half of
@@ -13,6 +13,12 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
+
+/// The times the form's bar has, in seconds (`TTL_STOPS` in app.js).
+pub const STOPS: [i64; 19] = [
+    300, 600, 900, 1800, 2700, 3600, 7200, 10_800, 21_600, 43_200, 64_800, 86_400, 129_600,
+    172_800, 259_200, 345_600, 432_000, 518_400, 604_800,
+];
 
 /// Senders remembered before the ones with nothing left are cleared out.
 const PRUNE_AT: usize = 1000;
@@ -39,9 +45,12 @@ impl Anyone {
         self.amount
     }
 
-    /// The longest a file of `size` bytes may stay, in seconds.
+    /// The longest a file of `size` bytes may stay, in seconds: a step of the bar,
+    /// unless it is too large for even the first.
     pub fn longest(&self, size: u64) -> i64 {
-        i64::try_from(self.amount / size.max(1)).unwrap_or(i64::MAX)
+        let whole = i64::try_from(self.amount / size.max(1)).unwrap_or(i64::MAX);
+        let mut steps = STOPS.iter().copied();
+        steps.rfind(|stop| *stop <= whole).unwrap_or(whole)
     }
 
     /// Remembers that `sender` made the link `name`.
@@ -82,11 +91,11 @@ pub fn sender(ip: IpAddr) -> String {
     }
 }
 
-/// A longest time in words, rounded down so that it holds: `17 hours`.
+/// A longest time in words, as the bar says it: `36 hours`, `2 days`.
 pub fn longest_says(seconds: i64) -> String {
     let (n, unit) = match seconds {
-        s if s >= 3 * 86_400 => (s / 86_400, "day"),
-        s if s >= 3 * 3600 => (s / 3600, "hour"),
+        s if s >= 86_400 && s % 86_400 == 0 => (s / 86_400, "day"),
+        s if s >= 3600 => (s / 3600, "hour"),
         s => (s / 60, "minute"),
     };
     format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
@@ -98,12 +107,29 @@ mod tests {
 
     #[test]
     fn size_decides_the_time() {
-        let a = Anyone::new(350);
-        assert_eq!(a.longest(50_000_000), 7 * 86_400);
-        assert_eq!(longest_says(a.longest(50_000_000)), "7 days");
-        assert_eq!(longest_says(a.longest(500_000_000)), "16 hours");
-        assert_eq!(longest_says(a.longest(4_000_000_000)), "126 minutes");
-        assert!(a.longest(0) > 0);
+        let a = Anyone::new(375);
+        for (mb, says) in [
+            (0, "7 days"),
+            (50, "7 days"),
+            (100, "3 days"),
+            (250, "36 hours"),
+            (375, "1 day"),
+            (500, "18 hours"),
+            (1000, "6 hours"),
+            (4000, "2 hours"),
+            (200_000, "2 minutes"),
+        ] {
+            assert_eq!(longest_says(a.longest(mb * 1_000_000)), says, "{mb} MB");
+        }
+    }
+
+    #[test]
+    fn the_form_has_the_same_steps() {
+        let js = include_str!("../static/app.js");
+        let (_, after) = js.split_once("const TTL_STOPS = [").unwrap();
+        let (list, _) = after.split_once(']').unwrap();
+        let steps: Vec<i64> = list.split(',').map(|n| n.trim().parse().unwrap()).collect();
+        assert_eq!(steps, STOPS);
     }
 
     #[test]

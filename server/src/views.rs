@@ -892,7 +892,8 @@ pub fn index_page(max_ttl_secs: i64, share: Option<&MayShare>) -> Markup {
                 // is set to. The range input is what the keyboard and assistive tech
                 // work; app.js moves it by touch and draws the rest.
                 div.ttl-bar #ttl-bar {
-                    input.ttl-slider #ttl-slider type="range" min="0" max="16" step="1" value="16"
+                    input.ttl-slider #ttl-slider type="range" min="0" max=(crate::anyone::STOPS.len() - 1) step="1"
+                        value=(crate::anyone::STOPS.len() - 1)
                         aria-label="Expires after";
                     span.ttl-fill {}
                     span.ttl-not {}

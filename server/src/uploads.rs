@@ -1778,7 +1778,7 @@ mod tests {
     async fn anyone_has_a_part_of_the_room() {
         let mut st = test_state().await;
         // Half of it for everyone uninvited, a quarter for one.
-        st.files = files::tests::test_store(u64::MAX, 40_000_000).for_anyone(Some(350));
+        st.files = files::tests::test_store(u64::MAX, 40_000_000).for_anyone(Some(375));
         let ask = |mb: u64| {
             announce(serde_json::json!({ "size": mb * 1_000_000, "ttl_seconds": 604_800 }))
         };
@@ -1830,7 +1830,7 @@ mod tests {
         );
         let res = from(&st, STRANGER, ask(7201)).await;
         assert_eq!(res.status, StatusCode::BAD_REQUEST);
-        assert!(res.text().contains("up to 120 minutes"), "{}", res.text());
+        assert!(res.text().contains("up to 2 hours"), "{}", res.text());
         assert_eq!(
             from(&st, TRUSTED, ask(604_800)).await.status,
             StatusCode::CREATED
@@ -1850,7 +1850,7 @@ mod tests {
     #[tokio::test]
     async fn a_strangers_image_shows_only_here() {
         let mut st = test_state().await;
-        st.files = files::tests::test_store(u64::MAX, 40_000_000).for_anyone(Some(350));
+        st.files = files::tests::test_store(u64::MAX, 40_000_000).for_anyone(Some(375));
         for (who, policy) in [(STRANGER, "same-origin"), (TRUSTED, "cross-origin")] {
             let j = from(&st, who, form(API, &[], &[("a.png", &fixtures::png(&[]))]))
                 .await
@@ -1861,7 +1861,7 @@ mod tests {
         }
         // The form is there for them, and says what it takes.
         let page = from(&st, STRANGER, get("/")).await.text();
-        assert!(page.contains("data-amount=\"30240000000000\""), "{page}");
+        assert!(page.contains("data-amount=\"32400000000000\""), "{page}");
         assert!(
             !from(&st, TRUSTED, get("/"))
                 .await
