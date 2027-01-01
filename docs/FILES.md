@@ -201,7 +201,7 @@ Without script none of this is read, and only the caption can be given.
 
 The form's **Quality** is the other way to remove what is in a picture's file. At
 Original the picture itself is left as it is, and only what is written beside it goes.
-From 100% down to 1% the sender's browser draws it and saves it again as a JPEG, so
+From 100% down to 40% the sender's browser draws it and saves it again as a JPEG, so
 nothing but what can be seen is left, known here or not. The form shows the new size and
 a piece of the picture at full size. A picture with see-through parts is saved as WebP
 instead. Safari cannot write that, so there the choice is not offered, and nowhere for

@@ -1,10 +1,10 @@
 //! Showing a one-time link's contents again after a reload, for a while.
 //!
 //! The use is spent and the contents deleted from the database when they are first
-//! shown, as ever. If whoever revealed them asked for it, the page also carries a
-//! copy locked with a key made for it, which its tab keeps (`again.js`). The server
-//! keeps the key alone, in memory. A reload sends the locked copy back, and gets
-//! the page again for as long as the key is there.
+//! shown, as ever. To a browser that can keep one (`again.js`), the page also carries
+//! a copy locked with a key made for it, which its tab keeps. The server keeps the
+//! key alone, in memory. A reload sends the locked copy back, and gets the page again
+//! for as long as the key is there.
 //!
 //! So neither side has the contents by itself: the database has nothing, and what
 //! a browser leaves behind on its disk cannot be read once the key is gone. That is
@@ -21,14 +21,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use yuiolink_core::crypto::{LinkKey, open, seal_str};
 use yuiolink_core::generate_token;
 
-/// How long a reload can be asked to work, in seconds: what the form offers.
-pub const TIMES: [i64; 2] = [10 * 60, 60 * 60];
+/// How long a reload works, in seconds. The terms name it (`legal.rs`).
+pub const SECS: i64 = 10 * 60;
 
-/// The time a `POST /:name/reveal` asked for. Anything else is none, also nothing,
-/// which is what a browser without script sends.
-pub fn asked(body: &[u8]) -> Option<i64> {
-    let (_, secs) = url::form_urlencoded::parse(body).find(|(k, _)| k == "again")?;
-    secs.parse().ok().filter(|s| TIMES.contains(s))
+/// Whether a `POST /:name/reveal` asked for it. A browser without script does not:
+/// it could not keep the copy.
+pub fn asked(body: &[u8]) -> bool {
+    url::form_urlencoded::parse(body).any(|(k, v)| k == "again" && v == "1")
 }
 
 struct Held {
@@ -100,18 +99,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_times_on_offer_can_be_asked_for() {
-        assert_eq!(asked(b"again=600"), Some(600));
-        assert_eq!(asked(b"again=3600"), Some(3600));
-        for other in [
-            &b""[..],
-            b"again=",
-            b"again=0",
-            b"again=pin",
-            b"again=999999",
-            b"x=600",
-        ] {
-            assert_eq!(asked(other), None);
+    fn it_has_to_be_asked_for() {
+        assert!(asked(b"again=1"));
+        for other in [&b""[..], b"again=", b"again=0", b"again=3600", b"x=1"] {
+            assert!(!asked(other));
         }
     }
 

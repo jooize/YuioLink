@@ -37,8 +37,10 @@ const attach = (name, content) => async (on) => {
     await on.shown(".attached-name");
 };
 const quality = then(click(".attached-as:not(.attached-place)"), click(".setting-item", "Quality"), (on) => on.shown(".quality canvas"));
-// Reveals a one-time link, with what a reload is to do.
-const revealed = (how) => then(click(`#again-${how}`), click("form button[type=submit]"), (on) => on.shown("#revealed"));
+// Reveals a one-time link as script does it, so that a reload shows it again.
+const revealed = then(click("form button[type=submit]"), (on) => on.shown("#revealed-pin"));
+const pin = click("#revealed-pin");
+const toHistory = then((on) => on.go("/"), (on) => on.shown(".history-well.text.covered"));
 // As another tab finds it, which does not have the locked copy.
 const elsewhere = async (on) => {
     sessionStorage.removeItem(`yuiolink:again:${on.path().slice(1).toLowerCase()}`);
@@ -67,7 +69,7 @@ export const GROUPS = [
         { name: "A photo: its hidden details", open: () => "/", steps: then(attachPhoto, click(".details-line"), click(".details-more"), click(".details-switch[aria-label^='Share Keywords (']"), click(".details-switch[aria-label^='Share Model (']")) },
         { name: "A photo: its details at once", open: () => "/", steps: then(attachPhoto, click(".attached-details"), click(".setting-item", "Camera"), click(".attached-details")) },
         { name: "A photo: its quality", open: () => "/", steps: then(attachPhoto, quality) },
-        { name: "A photo: a lower quality", open: () => "/", steps: then(attachPhoto, quality, (on) => on.type(".quality .ttl-slider", "20")) },
+        { name: "A photo: a lower quality", open: () => "/", steps: then(attachPhoto, quality, (on) => on.click(".quality-marks button", "80%")) },
         { name: "A photo as a file: its hidden details", open: () => "/", steps: then(attachPhoto, click(".attached-as:not(.attached-place)"), click(".setting-item", "File"), click(".details-line")) },
         { name: "A HEIC photo", open: () => "/", steps: attachHeic },
         { name: "A file: its name", open: () => "/", steps: then(attach("Quarterly plan.pdf", bytes("%PDF-1.7 plan")), click(".attached-names")) },
@@ -98,18 +100,20 @@ export const GROUPS = [
         { name: "Phone", as: "stranger", open: redirect("tel:+46701740605") },
         { name: "One-Time, before", as: "stranger", open: redirect(LONG, once) },
         { name: "One-Time, revealed", as: "stranger", open: reveal(redirect(LONG, once)) },
-        { name: "One-Time, revealed: 10 minutes", as: "stranger", open: redirect(LONG, once), steps: revealed("short") },
+        { name: "One-Time, revealed: 10 minutes", as: "stranger", open: redirect(LONG, once), steps: revealed },
+        { name: "One-Time, revealed and pinned", as: "stranger", open: redirect(LONG, once), steps: then(revealed, pin) },
     ]],
     ["Texts", [
         { name: "Text", as: "stranger", open: words(`${KEY}\nWater the tomatoes, please.`) },
         { name: "Long text", as: "stranger", open: words(text(60)) },
         { name: "Hidden characters", as: "stranger", open: words(HIDDEN) },
-        { name: "One-Time, before: 10 minutes unless changed", as: "stranger", open: words(KEY, once) },
-        { name: "One-Time, before: gone unless changed", as: "stranger", open: words(KEY, once), steps: click("#again-off") },
-        { name: "One-Time, revealed: gone on reload", as: "stranger", open: reveal(words(KEY, once)) },
-        { name: "One-Time, revealed: 10 minutes", as: "stranger", open: words(KEY, once), steps: revealed("short") },
-        { name: "One-Time, revealed: pinned", as: "stranger", open: words(KEY, once), steps: revealed("pin") },
-        { name: "One-Time, reloaded in another tab", as: "stranger", open: words(KEY, once), steps: then(revealed("short"), elsewhere) },
+        { name: "One-Time, before", as: "stranger", open: words(KEY, once) },
+        { name: "One-Time, before, without JavaScript", as: "stranger", script: false, open: words(KEY, once) },
+        { name: "One-Time, revealed without JavaScript", as: "stranger", script: false, open: reveal(words(KEY, once)) },
+        { name: "One-Time, revealed: 10 minutes", as: "stranger", open: words(KEY, once), steps: revealed },
+        { name: "One-Time, revealed and pinned", as: "stranger", open: words(KEY, once), steps: then(revealed, pin) },
+        { name: "One-Time, pinned: in the history", as: "stranger", open: words(KEY, once), steps: then(revealed, pin, toHistory) },
+        { name: "One-Time, reloaded in another tab", as: "stranger", open: words(KEY, once), steps: then(revealed, elsewhere) },
     ]],
     ["Files and images", [
         { name: "Image", as: "stranger", open: () => photo() },

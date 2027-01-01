@@ -1,9 +1,11 @@
 // A revealed one-time link after a reload (server/src/again.rs). Its contents are
-// gone from the server, and this keeps them in one of two ways, as its reader chose:
+// gone from the server, and this keeps them in two ways:
 //
-// - For a while: the page came with a locked copy. This tab keeps that, and the
+// - For ten minutes: the page came with a locked copy. This tab keeps that, and the
 //   server its key, in memory. A reload sends the copy back and gets the page again.
-// - Pinned: this browser keeps the page itself, readable, until it is unpinned.
+// - Pinned, by the button in the corner: this browser keeps the page itself, readable,
+//   until it is unpinned. The front page lists what is pinned (app.js, `readPins`).
+//   Safari clears what a site's scripts keep after seven days of use without a visit.
 //
 // It runs before the page's other script, which changes the page: a pinned copy is of
 // the page as it came. It is on every link's page, since a name is used again and
@@ -12,7 +14,6 @@
     "use strict";
     const name = location.pathname.split("/")[1].replace(/\+$/, "").toLowerCase();
     const LOCKED = `yuiolink:again:${name}`;
-    const WANTED = `yuiolink:pin:${name}`;
     const PINS = "yuiolink:pins";
     // The other scripts are beside this one, under the same version.
     const own = document.currentScript.src;
@@ -55,7 +56,7 @@
         const note = Object.assign(document.createElement("div"), { id: "revealed", className: "pv-revealed" });
         const say = Object.assign(document.createElement("p"), { id: "revealed-say" });
         const all = Object.assign(document.createElement("div"), { className: "pv-revealed-do" });
-        all.append(button("revealed-forget", "Delete Now"), button("revealed-pin", ""));
+        all.append(button("revealed-forget", "Delete Now"));
         note.append(say, all);
         return note;
     };
@@ -73,15 +74,15 @@
             const pinned = !!pins()[name];
             const minutes = left();
             if (minutes <= 0) drop("sessionStorage", LOCKED);
-            put(say, pinned ? "Deleted from the server. A readable copy stays in this browser until you unpin it."
+            put(say, pinned ? "Deleted from the server. A readable copy stays in this browser, listed on the front page, until you unpin it. Safari clears it after a week without a visit."
                 : minutes > 0 ? `Deleted from the server. Reloading shows it again for ${minutes === 1 ? "one more minute" : `${minutes} more minutes`}.`
                     : "Deleted from the server. Reloading won\u2019t bring it back.");
-            put(pin, pinned ? "Unpin" : "Pin in This Browser");
-            pin.hidden = !pinned && !page;
+            pin?.setAttribute("aria-pressed", String(pinned));
+            if (pin) pin.title = pinned ? "Unpin" : "Pin in This Browser";
             forget.hidden = minutes <= 0;
         };
-        pin.addEventListener("click", () => {
-            const done = putPin(pins()[name] ? null : page);
+        pin?.addEventListener("click", () => {
+            const done = putPin(pins()[name] ? null : { ...page, at: Date.now() });
             paint();
             if (!done) put(say, "This browser would not keep it. Copy it instead.");
         });
@@ -95,6 +96,8 @@
         clearInterval(ticking);
         ticking = setInterval(paint, 5000);
         window.addEventListener("pageshow", paint);
+        // Unpinned on the front page, in another tab.
+        window.addEventListener("storage", (event) => { if (event.key === PINS || event.key === null) paint(); });
         return paint;
     };
 
@@ -102,6 +105,8 @@
     const shown = (script) => {
         const page = {
             title: document.title,
+            // As it is written, for the list: the address may have it otherwise.
+            name: document.querySelector(".pv-name").textContent,
             script,
             all: [...sheet().childNodes].filter((n) => n.id !== "revealed").map(toData),
         };
@@ -110,10 +115,6 @@
         // Without the copy, what the note says would not be so.
         if (note.dataset.locked && !keep("sessionStorage", LOCKED, note.dataset.locked)) delete note.dataset.until;
         note.removeAttribute("data-locked");
-        if (kept("sessionStorage", WANTED)) {
-            drop("sessionStorage", WANTED);
-            putPin(page);
-        }
         paint();
     };
 
@@ -149,14 +150,9 @@
         ask.send(new URLSearchParams({ locked }));
     };
 
-    const picker = byId("again-picker");
-    if (picker) {
-        picker.disabled = false;
-        picker.form.addEventListener("submit", () => {
-            drop("sessionStorage", WANTED);
-            if (byId("again-pin").checked) keep("sessionStorage", WANTED, "1");
-        });
-    }
+    // Revealing asks for reloads to work, as this is here to keep the copy.
+    const ask = byId("again-ask");
+    if (ask) ask.disabled = false;
 
     const pinned = !!pins()[name];
     if (byId("again-here")) {

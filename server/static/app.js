@@ -363,6 +363,14 @@
             ["circle", { fill: "currentColor", cx: "7", cy: "5.6", r: "1.4" }],
             ...(off ? [["path", { ...round, d: "M1.6 1.6 12.4 12.4", "stroke-width": "1.4" }]] : []),
         ]);
+    // A pushpin: a row that is pinned (views.rs `pin_chip` draws the same).
+    const pushpinIcon = () => {
+        const svg = icon(16, "0 0 16 16", [
+            ["path", { ...round, fill: "currentColor", d: "M5.3 1.8h5.4M6.1 1.8v4L4 8.9h8L9.9 5.8v-4", "stroke-width": "1.5", transform: "rotate(38 8 8)" }],
+            ["path", { ...round, d: "M8 8.9v5.3", "stroke-width": "1.5", transform: "rotate(38 8 8)" }],
+        ]);
+        return svg;
+    };
     // A camera, for what it wrote into a photo; struck through while that is left out.
     const cameraIcon = (off, size = 14) =>
         icon(size, "0 0 14 14", [
@@ -880,6 +888,11 @@
     const WIDTH_MAX = 720;
     let memHistory = [];
     let persistEnabled = false;
+    // What a one-time link showed and its reader pinned (again.js), as rows of the same
+    // list. Kept whether or not the history is saved, since each was asked for.
+    const PINS_KEY = "yuiolink:pins";
+    let pinned = [];
+    const allRows = () => [...memHistory, ...pinned];
     // The history panel is open by default each visit; the open/closed choice is only
     // remembered across visits while Local History is on (persistOpen / setPersist).
     let historyOpen = true;
@@ -1110,12 +1123,12 @@
         const mark = () => {
             const m = document.createElement("span");
             m.className = "history-mark";
-            m.append(it.kind === "redirect" ? arrowIcon() : it.kind === "file" ? (it.image ? imageIcon() : fileIcon()) : quoteIcon());
+            m.append(it.pin ? pushpinIcon() : it.kind === "redirect" ? arrowIcon() : it.kind === "file" ? (it.image ? imageIcon() : fileIcon()) : quoteIcon());
             m.setAttribute("aria-hidden", "true");
             return m;
         };
         if (isCovered(it)) {
-            const why = it.uses === 1 ? "One-Time" : it.secret ? "Secret" : "Concealed";
+            const why = it.pin ? "Pinned" : it.uses === 1 ? "One-Time" : it.secret ? "Secret" : "Concealed";
             well.classList.add("covered", it.uses === 1 ? "once" : it.secret ? "secret" : "hidden");
             const cover = document.createElement("button");
             cover.type = "button";
@@ -1147,7 +1160,7 @@
         const body = document.createElement("span");
         body.className = "history-well-body";
         fillBody(it, body);
-        if (body.querySelector(".hid")) wireMarks(it, body);
+        if (body.querySelector(".hid") && !it.pin) wireMarks(it, body);
         const more = document.createElement("button");
         more.type = "button";
         more.className = "history-more";
@@ -1366,6 +1379,53 @@
             else out += treeText(n.slice(treeExtra(n) ? 2 : 1), drop);
         }
         return out;
+    };
+    // --- what is pinned, as rows ---
+    // again.js keeps a page as [tag, whether it is a drawing, attributes, ...children].
+    // A row shows one part of it, turned into the server's tree.
+    const pinPart = (nodes, is) => {
+        for (const n of nodes) {
+            if (typeof n === "string") continue;
+            const found = is(n[0], n[2]) ? n : pinPart(n.slice(3), is);
+            if (found) return found;
+        }
+        return null;
+    };
+    const pinTree = (n) => {
+        if (typeof n === "string") return n;
+        const [tag, , attributes, ...children] = n;
+        if (tag === "wbr") return ["wbr"];
+        const extra = { tag };
+        for (const k of TREE_DATA) if (attributes[`data-${k}`] !== undefined) extra[k] = attributes[`data-${k}`];
+        return [attributes.class ?? "", extra, ...children.map(pinTree)];
+    };
+    const pinRow = (key, page) => {
+        const has = (a, name) => (a.class ?? "").split(" ").includes(name);
+        const words = pinPart(page.all, (_, a) => a.id === "text-body");
+        const shown = words ?? pinPart(page.all, (_, a) => has(a, "pv-url"));
+        const display = shown?.slice(3).map(pinTree);
+        // An address as its button has it, since the page may write it for reading.
+        const go = words ? null : pinPart(page.all, (tag, a) => tag === "a" && has(a, "go"));
+        const text = go?.[2].href ?? treeText(display ?? []);
+        return {
+            id: `pin:${key}:${page.at}`, pin: key, kind: words ? "text" : "redirect", url: `${location.origin}/${page.name}`,
+            created: page.at, uses: 1, snippet: text, display, marks: "labels", ...sizeOf(text),
+        };
+    };
+    const storedPins = () => { try { return JSON.parse(lsGet(PINS_KEY)) ?? {}; } catch { return {}; } };
+    // A row that is still there stays the same one, and so as it was shown or covered.
+    const readPins = () => {
+        const before = new Map(pinned.map((it) => [it.id, it]));
+        pinned = Object.entries(storedPins()).filter(([, page]) => page.at)
+            .map(([key, page]) => before.get(`pin:${key}:${page.at}`) ?? pinRow(key, page));
+    };
+    const unpin = (it) => {
+        const all = storedPins();
+        delete all[it.pin];
+        if (Object.keys(all).length) lsSet(PINS_KEY, JSON.stringify(all));
+        else lsDel(PINS_KEY);
+        readPins();
+        renderHistory();
     };
     // How many marks a tree holds that are of the kinds counted in red
     // (`soft` false) or of the soft kinds (`soft` true).
@@ -1643,15 +1703,17 @@
             const body = well.querySelector(".history-well-body");
             const more = well.querySelector(".history-more");
             if (!body || !more) continue;
-            const it = memHistory.find((e) => e.id === well.dataset.for);
+            const it = allRows().find((e) => e.id === well.dataset.for);
+            // A pinned row has the whole of it here.
+            const held = it?.pin ? Infinity : SNIPPET_MAX;
             const open = well.classList.contains("open");
             const marks = beside.get(body);
             if (marks?.length) placeMarks(body, marks);
             if (body.classList.contains("ticked")) fitCounts(body);
-            const cut = !open && (body.scrollHeight > body.clientHeight + 1 || (it?.chars ?? 0) > SNIPPET_MAX);
+            const cut = !open && (body.scrollHeight > body.clientHeight + 1 || (it?.chars ?? 0) > held);
             body.classList.toggle("cut", cut);
             more.hidden = !(cut || open);
-            if (open && it && it.kind === "redirect" && (it.chars ?? 0) > SNIPPET_MAX) {
+            if (open && it && it.kind === "redirect" && (it.chars ?? 0) > held) {
                 more.lastChild.textContent = `Show Less \u00b7 the first ${SNIPPET_MAX.toLocaleString("en-US")} characters`;
             }
         }
@@ -1698,7 +1760,7 @@
     };
     const hideAllOrShowPublic = () => {
         const hide = document.getElementById("history-hide")?.dataset.action === "hide";
-        for (const it of memHistory) {
+        for (const it of allRows()) {
             if (it.tombstone || !it.snippet) continue;
             setCover(it, hide ? true : isPrivate(it));
         }
@@ -1709,10 +1771,11 @@
         dropExpiredSnippets();
         persistNow();
         // "cleared" certificates are bookkeeping for the cross-tab merge — never shown.
-        const shown = memHistory.filter((it) => it.tombstone !== "cleared");
+        const made = memHistory.filter((it) => it.tombstone !== "cleared");
+        const shown = [...made, ...pinned].sort((x, y) => (y.created ?? 0) - (x.created ?? 0));
         const n = shown.length;
         const warning = document.getElementById("storage-warning-history");
-        if (warning) warning.hidden = !(warnArmed && !persistEnabled && n > 0);
+        if (warning) warning.hidden = !(warnArmed && !persistEnabled && made.length > 0);
 
         const listEl = document.getElementById("history-list");
         if (!listEl) return;
@@ -1788,7 +1851,14 @@
             // while the row is covered, so it is always found in the same place.
             const meta = document.createElement("small");
             meta.className = "history-meta";
-            if (it.uses === 1) {
+            if (it.pin) {
+                // Its mark says that it is pinned; this says since when.
+                const since = document.createElement("span");
+                const day = new Date(it.created).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+                since.textContent = day;
+                since.title = `Pinned ${day}. A readable copy in this browser; the link itself is used.`;
+                meta.append(since);
+            } else if (it.uses === 1) {
                 const once = document.createElement("span");
                 once.className = "history-once";
                 const word = document.createElement("span");
@@ -1806,7 +1876,7 @@
             // A Text row's hidden characters, counted in what it holds: a
             // line per tier, red and gray, each taking its kind out; the
             // joiners in words; and Labels | Ticks.
-            const drawn = it.kind === "text" && it.snippet && !isCovered(it) && !isExpired(it) ? rowContents(it).display : null;
+            const drawn = it.kind === "text" && !it.pin && it.snippet && !isCovered(it) && !isExpired(it) ? rowContents(it).display : null;
             const marks = Array.isArray(drawn) ? markCount(drawn) : 0;
             const softMarks = Array.isArray(drawn) ? markCount(drawn, true) : 0;
             const joiners = Array.isArray(drawn) ? wordCount(drawn) : 0;
@@ -1826,8 +1896,10 @@
             span.dataset.compact = "1";
             span.dataset.expires = it.expires ?? "";
             if (it.created) span.dataset.created = String(it.created);
-            updateCountdown(span);
-            meta.append(span);
+            if (!it.pin) {
+                updateCountdown(span);
+                meta.append(span);
+            }
 
             // The link signs the bubble, with its own Copy right after it; the
             // sheets turn into a green check once it is copied. Copy is a real link
@@ -1850,7 +1922,8 @@
                 event.preventDefault();
                 copyToClipboard(it.url, copy);
             });
-            sign.append(linkLine(it.url), copy, meta);
+            // A pinned one's link is used, so there is nothing to pass on.
+            sign.append(linkLine(it.url), ...(it.pin ? [] : [copy]), meta);
             const well = contentsWell(it, rowName);
             well.append(dotsButton(li, it, rowName));
 
@@ -1935,11 +2008,11 @@
             }));
         }
         // A real link, so right-click and a middle click work as on any other.
-        const show = menuItem("a", "Preview", () => closeMenu(true));
+        const show = menuItem("a", it.pin ? "Open" : "Preview", () => closeMenu(true));
         show.href = it.url;
         show.target = "_blank";
         show.rel = "noopener noreferrer";
-        const remove = menuItem("button", "Remove\u2026", () => {
+        const remove = menuItem("button", it.pin ? "Unpin\u2026" : "Remove\u2026", () => {
             closeMenu();
             openConfirm(li, it);
         });
@@ -2046,7 +2119,8 @@
         const opener = document.getElementById("history-clear-open");
         const expired = document.getElementById("history-clear-expired");
         const all = document.getElementById("history-clear");
-        if (opener) opener.hidden = clearMenuOpen;
+        // What is pinned stays until it is unpinned, so this is about the other rows.
+        if (opener) opener.hidden = clearMenuOpen || !memHistory.some((it) => it.tombstone !== "cleared");
         // Both options always show while open; Expired goes inert (not hidden)
         // when nothing has expired, so the pair keeps its shape.
         if (expired) {
@@ -2284,6 +2358,19 @@
         overlay.className = "history-confirm";
         const actions = document.createElement("div");
         actions.className = "history-confirm-actions";
+        if (it.pin) {
+            const gone = document.createElement("button");
+            gone.type = "button";
+            gone.className = "history-confirm-server";
+            gone.textContent = "Unpin and Delete";
+            gone.title = "Deletes the copy in this browser. Nobody else has one to give you.";
+            gone.addEventListener("click", () => unpin(it));
+            actions.append(gone, cancelButton(li));
+            overlay.append(actions);
+            li.append(overlay);
+            gone.focus();
+            return;
+        }
         // An expired link is already gone server-side, which changes both buttons below.
         const expired = isExpired(it);
 
@@ -3505,9 +3592,15 @@
 
         // How much of a picture's quality to keep. Original leaves it as it is; less
         // draws it again here, which also leaves behind whatever else is in the file,
-        // known or not. The bar goes from 1 to 100 percent, and one past that is the
-        // original. `redrawn` is the last one made: { of, quality, blob }.
-        const QUALITY_TOP = 101;
+        // known or not. The bar goes from 40 percent, below which a photo is a mess, in
+        // steps of 5, a difference one can see; one step past 100 is the original. Some
+        // stand under the bar, to press. `redrawn` is the last one made:
+        // { of, quality, blob }.
+        const QUALITY_STEP = 5;
+        const QUALITY_LEAST = 40;
+        const QUALITY_TOP = 105;
+        const QUALITY_MARKS = [60, 80, 90, 100];
+        const qualityPart = (at) => (at - QUALITY_LEAST) / (QUALITY_TOP - QUALITY_LEAST);
         const qualityBox = document.getElementById("quality");
         let quality = QUALITY_TOP;
         let redrawn = null;
@@ -4181,7 +4274,7 @@
             if (qualityBox.hidden) return;
             if (!qualityBox.firstChild) {
                 const bar = span("ttl-bar", "");
-                const slider = Object.assign(document.createElement("input"), { type: "range", min: "1", max: String(QUALITY_TOP), step: "1", className: "ttl-slider" });
+                const slider = Object.assign(document.createElement("input"), { type: "range", min: String(QUALITY_LEAST / QUALITY_STEP), max: String(QUALITY_TOP / QUALITY_STEP), step: "1", className: "ttl-slider" });
                 slider.setAttribute("aria-label", "Quality");
                 const says = span("ttl-says", "");
                 says.setAttribute("aria-hidden", "true");
@@ -4192,16 +4285,25 @@
                 const piece = document.createElement("canvas");
                 piece.setAttribute("role", "img");
                 piece.setAttribute("aria-label", "A piece of the picture, at full size");
-                qualityBox.append(bar, line, piece);
-                const set = (to) => { quality = to; paintChosen(); };
+                const set = (to) => { quality = to * QUALITY_STEP; paintChosen(); };
+                // For the pointer: the keys have the bar itself.
+                const marks = span("quality-marks", "");
+                marks.setAttribute("aria-hidden", "true");
+                for (const at of QUALITY_MARKS) {
+                    const mark = Object.assign(document.createElement("button"), { type: "button", tabIndex: -1, textContent: `${at}%` });
+                    mark.style.setProperty("--part", String(qualityPart(at)));
+                    mark.addEventListener("click", () => set(at / QUALITY_STEP));
+                    marks.append(mark);
+                }
+                qualityBox.append(bar, marks, line, piece);
                 slider.addEventListener("input", () => set(Number(slider.value)));
                 dragBar(bar, slider, set);
             }
             const slider = qualityBox.querySelector("input");
             const size = sizeNow();
-            slider.value = String(quality);
+            slider.value = String(quality / QUALITY_STEP);
             slider.setAttribute("aria-valuetext", `${qualitySays()}, ${size}`);
-            qualityBox.querySelector(".ttl-bar").style.setProperty("--part", String((quality - 1) / (QUALITY_TOP - 1)));
+            qualityBox.querySelector(".ttl-bar").style.setProperty("--part", String(qualityPart(quality)));
             qualityBox.querySelector("b").textContent = qualitySays();
             qualityBox.querySelector(".quality-size").textContent = size;
             sayQuality();
@@ -4749,6 +4851,10 @@
     // are lost) or reflect a persistence on/off flip. The merged render re-persists only if
     // this tab still has something extra (persistNow's no-op guard prevents a ping-pong).
     window.addEventListener("storage", (event) => {
+        if (event.key === PINS_KEY || event.key === null) {
+            readPins();
+            renderHistory();
+        }
         if (event.key === HISTORY_KEY) {
             if (!persistEnabled) return;
             memHistory = mergeHistories(memHistory, readStored());
@@ -4760,6 +4866,13 @@
             if (persistEnabled) memHistory = mergeHistories(memHistory, readStored());
             renderHistory();
         }
+    });
+
+    // Come back to, after something was pinned on a page that was opened from here.
+    window.addEventListener("pageshow", (event) => {
+        if (!event.persisted) return;
+        readPins();
+        renderHistory();
     });
 
     // /demo: copies of the form's field, each holding a sample (sent as JSON,
@@ -4780,6 +4893,7 @@
 
     document.addEventListener("DOMContentLoaded", () => {
         loadPersisted();
+        readPins();
         const demo = document.querySelectorAll("textarea.demo-field");
         if (document.getElementById("create-form")) {
             initCreate();

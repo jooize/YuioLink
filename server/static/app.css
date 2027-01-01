@@ -387,6 +387,25 @@ header h1 {
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
+/* The pin in the opposite corner, on a one-time link's page. It needs script. */
+.pin-chip {
+    left: auto;
+    right: 18px;
+    padding: 0;
+    cursor: pointer;
+}
+
+.pin-chip::after { content: ""; position: absolute; inset: -9px; }
+html:not(.js) .pin-chip { display: none; }
+
+.pin-chip[aria-pressed="true"] {
+    color: #fff;
+    background: var(--accent-press);
+    border-color: transparent;
+}
+
+.pin-chip[aria-pressed="true"] .pin-head { fill: currentColor; }
+
 /* Default paragraph: centered secondary text (tagline, status, info lines). */
 main p {
     margin: 14px auto 0;
@@ -1647,13 +1666,40 @@ html.js .attach input:focus-visible + label {
    piece of the picture as it then is. */
 .quality { margin: 12px auto 0; max-width: 440px; }
 /* Its handle starts past the number. */
-.quality .ttl-bar { --handle: 74px; display: block; height: 46px; border-radius: 23px; }
+.quality { --handle: 74px; }
+.quality .ttl-bar { --handle: inherit; display: block; height: 46px; border-radius: 23px; }
 .quality .ttl-fill::after { top: 13px; bottom: 13px; }
 .quality .ttl-says b { font-size: 15px; }
 
+/* A few of its steps, each under where the handle then is. */
+.quality-marks { position: relative; display: block; height: 24px; }
+
+.quality-marks button {
+    position: absolute;
+    top: 0;
+    left: calc(var(--handle) + var(--part) * (100% - var(--handle)) - 10px);
+    padding: 4px 5px;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 12px;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+    transform: translateX(-50%);
+    cursor: pointer;
+}
+
+.quality-marks button:hover { color: var(--text); }
+
+/* No room for them all: 90% goes. */
+@media (max-width: 359px) {
+    .quality-marks button:nth-child(3) { display: none; }
+}
+
 main .quality-line {
     max-width: none;
-    margin: 7px 8px 9px;
+    margin: 2px 8px 9px;
     font-size: 12.5px;
     line-height: 1.4;
     text-align: center;
@@ -3179,42 +3225,9 @@ main .pv-idn .pv-idn-head {
     margin-top: 9px;
 }
 
-/* What a reload of a one-time link will do, under its Reveal button. */
-html:not(.js) .again-picker { display: none; }
+html.js .no-script { display: none; }
 
-.again-picker {
-    margin: 22px 0 0;
-    padding: 0;
-    border: 0;
-    min-width: 0;
-}
-
-.again-picker > legend {
-    margin: 0 auto 7px;
-    padding: 0;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--text-secondary);
-}
-
-.again-picker .seg-label { padding: 7px 4px; font-size: 13px; white-space: nowrap; }
-
-main p.again-say {
-    max-width: none;
-    margin: 9px 0 0;
-    text-align: center;
-    text-wrap: balance;
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--text-secondary);
-}
-
-.again-say > span { display: none; }
-.again-picker:has(#again-off:checked) .for-off,
-.again-picker:has(:is(#again-short, #again-long):checked) .for-time,
-.again-picker:has(#again-pin:checked) .for-pin { display: inline; }
-
-/* Two small buttons under the note, which need script. */
+/* A small button under the note, which needs script. */
 .pv-revealed-do {
     display: flex;
     justify-content: center;
@@ -6276,6 +6289,11 @@ code {
     .pv-head .home-chip {
         top: -1px;
         left: 0;
+    }
+
+    .pv-head .pin-chip {
+        left: auto;
+        right: 0;
     }
 }
 

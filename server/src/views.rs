@@ -89,26 +89,29 @@ fn asset_stamp() -> &'static str {
 /// only while Local History is on) goes on the root before the window is drawn,
 /// so the page never lays out at the default width first.
 ///
+/// What is pinned (again.js) stands in the same list, saved history or not, and is
+/// counted as covered rows, which is how it starts.
+///
 /// The keys and the shape are app.js's (`HISTORY_KEY` and friends); this is the
 /// one other place that knows them, so they move together. A miscount is a
 /// smaller shift, never a broken page: everything is inside one `try`, and app.js
 /// rewrites `--history-rows` with the real number as soon as it renders.
 const PRE_PAINT_JS: &str = "\
 document.documentElement.classList.add('js');\
-try{if(localStorage.getItem('yuiolink:history:persist')==='1'){\
-var d=document.documentElement;\
-var w=Number(localStorage.getItem('yuiolink:window-width'));\
+try{var d=document.documentElement,o=localStorage.getItem('yuiolink:history:persist')==='1';\
+var p=Object.keys(JSON.parse(localStorage.getItem('yuiolink:pins')||'{}')).length;if(o||p){\
+var w=o?Number(localStorage.getItem('yuiolink:window-width')):0;\
 if(w>480)d.style.setProperty('--window-width-user',Math.min(720,Math.round(w))+'px');\
-var s=JSON.parse(localStorage.getItem('yuiolink:history')||'[]');\
+var s=JSON.parse(o&&localStorage.getItem('yuiolink:history')||'[]');\
 var n=Array.isArray(s)?s.filter(function(e){return e&&e.tombstone!=='cleared'}).length:0;\
 var c=Array.isArray(s)?s.filter(function(e){return e&&e.tombstone!=='cleared'&&!e.tombstone}).length:0;\
 var x=0;if(Array.isArray(s))s.forEach(function(e){\
 if(e&&!e.tombstone&&e.kind==='text'&&typeof e.snippet==='string'&&!(e.expires&&new Date(e.expires)<=Date.now())\
 &&!(e.cover!=null?e.cover:(e.secret||e.uses===1))){var k=e.snippet.split('\\n').length,m=Math.min(10,k);\
 x+=(m-1)*19+(k>10?23:0)}});\
-if(n){d.classList.add('has-history');\
+n+=p;c+=p;if(n){d.classList.add('has-history');\
 d.style.setProperty('--history-rows',n);d.style.setProperty('--history-live',c);d.style.setProperty('--history-extra',x);\
-if(localStorage.getItem('yuiolink:history:open')==='0')d.classList.add('history-collapsed')}}}catch(e){}";
+if(o&&localStorage.getItem('yuiolink:history:open')==='0')d.classList.add('history-collapsed')}}}catch(e){}";
 
 /// A `<script src>` for one of our own files, carrying this response's CSP nonce.
 ///
@@ -1773,8 +1776,15 @@ fn blind_reveal_block(i: &Interstitial) -> Markup {
         span.pv-blind { (line) }
         form.pv-form method="post" action=(format!("/{}/reveal", i.name)) {
             button class=(REVEAL_BTN) type="submit" { (button) }
-            // A file has its own ten minutes.
-            @if !matches!(i.target, Target::File) { (again_picker()) }
+            // Asks for a reload to work for a while, which takes script: again.js
+            // enables it. A file has its own ten minutes.
+            @if !matches!(i.target, Target::File) {
+                input #again-ask type="hidden" name="again" value="1" disabled;
+            }
+        }
+        // Without script nothing can be kept, so say it while there is time.
+        @if !matches!(i.target, Target::File) {
+            p.pv-meta.no-script { "It is shown once. Copy what you need before you leave the page." }
         }
         div.pv-badge-wrap { span.pv-badge.once { "Opens Once" } }
         p.pv-meta { "Expires in " (humanize_expires_in(i.expires_at)) }
@@ -3939,31 +3949,19 @@ pub struct Again {
     pub locked: Option<String>,
 }
 
-/// Under the Reveal button: what a reload will do. The server has no part in the
-/// last one, a readable copy in the browser. Only script can keep either copy, so
-/// without it this does not show, and sends nothing for being disabled; `again.js`
-/// enables it. The line under it follows the choice by CSS.
-fn again_picker() -> Markup {
-    let [short, long] = crate::again::TIMES;
-    let choice = |id: &str, value: &str, label: &str, checked: bool| {
-        html! {
-            input.seg-radio id=(id) type="radio" name="again" value=(value) checked[checked];
-            label.seg-label for=(id) { (label) }
-        }
-    };
+/// In the corner opposite the way home: keeps what a one-time link showed in this
+/// browser, readable, until it is pressed again (`again.js`). Its needle points down
+/// and to the left, and it is filled while something is pinned.
+fn pin_chip() -> Markup {
     html! {
-        fieldset.again-picker #again-picker disabled {
-            legend { "After a reload" }
-            div.segmented {
-                (choice("again-off", "off", "Gone", false))
-                (choice("again-short", &short.to_string(), "10 min", true))
-                (choice("again-long", &long.to_string(), "1 hour", false))
-                (choice("again-pin", "pin", "Pinned", false))
-            }
-            p.again-say aria-live="polite" {
-                span.for-off { "Shown once. Copy what you need before you leave the page." }
-                span.for-time { "Shown again for that long, to anyone who uses this browser tab." }
-                span.for-pin { "A readable copy stays in this browser until you unpin it." }
+        button.home-chip.pin-chip #revealed-pin type="button" aria-pressed="false"
+            aria-label="Pin in This Browser" title="Pin in This Browser" {
+            svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true" {
+                g transform="rotate(38 8 8)" stroke="currentColor" stroke-width="1.5"
+                    stroke-linecap="round" stroke-linejoin="round" {
+                    path.pin-head d="M5.3 1.8h5.4M6.1 1.8v4L4 8.9h8L9.9 5.8v-4" {}
+                    path d="M8 8.9v5.3" {}
+                }
             }
         }
     }
@@ -3997,7 +3995,7 @@ pub fn again_page(base_host: &str, name: &str, kind: &str, until: i64) -> Markup
 /// content was just deleted from the server (see `db::reveal_and_redact`), so a
 /// refresh or revisit won't show it again — the page says so up front.
 pub fn revealed_page(r: RevealedView) -> Markup {
-    let back = home_chip("/", "Create New Link");
+    let back = html! { (home_chip("/", "Create New Link")) (pin_chip()) };
     let note = revealed_note(r.again.as_ref());
     match r.target {
         RevealedTarget::Redirect { uri, href } => {
@@ -4058,7 +4056,6 @@ fn revealed_note(again: Option<&Again>) -> Markup {
             }
             div.pv-revealed-do {
                 button #revealed-forget type="button" hidden[again.is_none()] { "Delete Now" }
-                button #revealed-pin type="button" { "Pin in This Browser" }
             }
         }
     }
@@ -4762,9 +4759,11 @@ pub fn help_page(base_url: &str) -> Markup {
                 "The recipient sees a preview first and chooses to reveal, so a chat unfurler "
                 "or a prefetch cannot burn it on the way. If they find it already spent, "
                 "someone else opened it first — which is worth knowing. "
-                "Whoever reveals it chooses what a reload does. For a while, their browser tab can "
-                "show it again: the tab keeps a locked copy, and the server only the key to "
-                "it. Or they pin a readable copy in their browser."
+                "For ten minutes, a reload shows it again in the same browser tab: the tab keeps a "
+                "locked copy, and the server only the key to it. To keep it longer, pin it with "
+                "the button in the corner. A readable copy then stays in that browser, listed on the "
+                "front page, until it is unpinned. Safari clears it after a week without a visit. "
+                "Without JavaScript the link is shown once."
             }
         }
 

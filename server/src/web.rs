@@ -880,8 +880,8 @@ async fn tombstone_or_missing(state: &AppState, name: &str) -> Response {
 /// content itself is deleted from the server when the revealed GET actually
 /// renders it, so refresh/back after that first render reads as 410 Gone.
 ///
-/// The form can ask for a reload to work for a while (`again=600`, see
-/// [`crate::again`]). Then this also makes the key and gives the browser its id.
+/// The form asks for a reload to work for a while (`again=1`, see [`crate::again`]).
+/// Then this also makes the key and gives the browser its id.
 pub async fn reveal(
     State(state): State<AppState>,
     Path(name): Path<String>,
@@ -916,11 +916,8 @@ pub async fn reveal(
                 axum::http::HeaderValue::from_str(&cookie).expect("reveal cookie is ASCII"),
             );
             // A file has its own ten minutes. And no link outlives its expiry.
-            let secs = again::asked(&body)
-                .filter(|_| d.kind != "file")
-                .map(|secs| secs.min(views::seconds_until(&d.expires_at)))
-                .filter(|secs| *secs > 0);
-            if let Some(secs) = secs {
+            let secs = again::SECS.min(views::seconds_until(&d.expires_at));
+            if again::asked(&body) && d.kind != "file" && secs > 0 {
                 let id = state.again.make(&d.name, now_unix() + secs);
                 set_again_cookie(&state, &mut resp, &d.name, &id, secs);
             }
@@ -972,8 +969,8 @@ fn set_again_cookie(state: &AppState, resp: &mut Response, name: &str, id: &str,
     );
 }
 
-/// What a link that is over shows. To the browser that opened it and asked for a
-/// reload to work, that is a page that holds nothing, and asks its tab for the
+/// What a link that is over shows. To the browser that opened it a short while ago,
+/// that is a page that holds nothing, and asks its tab for the
 /// locked copy.
 async fn again_or_gone(state: &AppState, headers: &HeaderMap, name: &str) -> Response {
     let Some((_, until)) = holds_key(state, headers, name) else {
@@ -2410,7 +2407,7 @@ pub mod tests {
         let st = test_state().await;
         let name = once_text(&st, "under the blue pot").await;
         let path = format!("/{name}");
-        let (_, h, _) = send(&st, reveal_for(&name, "600")).await;
+        let (_, h, _) = send(&st, reveal_for(&name, "1")).await;
         let cookies = cookies_of(&h);
         assert!(cookies.contains("yl_again="), "{cookies}");
 
@@ -2456,7 +2453,7 @@ pub mod tests {
     #[tokio::test]
     async fn a_reload_shows_nothing_unless_asked_to() {
         let st = test_state().await;
-        for asked in ["off", "pin", "", "999999"] {
+        for asked in ["", "0", "3600"] {
             let name = once_text(&st, "under the blue pot").await;
             let (_, h, _) = send(&st, reveal_for(&name, asked)).await;
             let cookies = cookies_of(&h);
@@ -2478,7 +2475,7 @@ pub mod tests {
         };
         let made = db::insert_link(&st.pool, link, &db::EMPTY_OCCUPANCY).await;
         let name = made.unwrap().name;
-        let (_, h, _) = send(&st, reveal_for(&name, "3600")).await;
+        let (_, h, _) = send(&st, reveal_for(&name, "1")).await;
         let id = cookie(
             &HeaderMap::from_iter([(header::COOKIE, cookies_of(&h).parse().unwrap())]),
             "yl_again",
@@ -2496,7 +2493,7 @@ pub mod tests {
         };
         let made = db::insert_link(&st.pool, link, &db::EMPTY_OCCUPANCY).await;
         let name = made.unwrap().name;
-        let (_, h, _) = send(&st, reveal_for(&name, "600")).await;
+        let (_, h, _) = send(&st, reveal_for(&name, "1")).await;
         let cookies = cookies_of(&h);
         send(
             &st,

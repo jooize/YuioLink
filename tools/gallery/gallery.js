@@ -7,6 +7,7 @@ import { visit, visitor, restore } from "./make.js";
 const START = 560; // a frame's height before its page is known
 const MOST = 1500; // a longer page scrolls in its frame
 const PATIENCE = 10000;
+const PINS = "yuiolink:pins"; // again.js
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
@@ -129,6 +130,7 @@ class Page {
         if (!doc) return; // another site's page
         this.at(this.iframe.contentWindow.location.pathname);
         dress(doc);
+        ownPins(this.iframe.contentWindow);
         this.watch?.disconnect();
         this.watch = new ResizeObserver(() => this.fit());
         this.watch.observe(doc.body);
@@ -158,6 +160,19 @@ class Page {
         this.view.style.height = `${this.height * scale + 2}px`;
         Object.assign(this.iframe.style, { width: `${width}px`, height: `${this.height}px`, transform: `scale(${scale})` });
     }
+}
+
+/** Lets a page see only what was pinned when it came and what it pins itself: they
+    are all in one browser here, and each should look as it does alone. */
+function ownPins(win) {
+    const all = win.localStorage;
+    let own = all.getItem(PINS);
+    const value = {
+        getItem: (key) => (key === PINS ? own : all.getItem(key)),
+        setItem(key, to) { all.setItem(key, to); if (key === PINS) own = to; },
+        removeItem(key) { all.removeItem(key); if (key === PINS) own = null; },
+    };
+    Object.defineProperty(win, "localStorage", { value, configurable: true });
 }
 
 /** Keeps a page being worked from scrolling the gallery to itself. */
@@ -194,6 +209,7 @@ function hands(f) {
         },
         path: () => win.location.pathname,
         reload: () => win.location.reload(),
+        go: (path) => win.location.assign(path),
         shown: (selector) => until(`${selector} on the page`, () => doc().querySelector(selector)?.getClientRects().length > 0),
     };
 }
@@ -266,5 +282,10 @@ for (const id of ["width", "look", "scale"]) {
     });
 }
 for (const page of pages) page.size();
-$("again").addEventListener("click", () => queue(...pages));
-queue(...pages);
+// All of them start with nothing pinned.
+const all = () => {
+    localStorage.removeItem(PINS);
+    queue(...pages);
+};
+$("again").addEventListener("click", all);
+all();
