@@ -221,10 +221,9 @@ impl Fidelity {
     }
 }
 
-/// Why an image became a file though its sender did not ask for one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NotShown {
+/// Why an image could not be cleaned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotCleaned {
     /// Over [`IMAGE_MAX`].
     TooLarge,
     /// Broken, or laid out in a way that is not understood.
@@ -241,6 +240,9 @@ pub enum FileError {
     Empty,
     /// What was sent to be shown for it is no image a browser draws.
     NoView,
+    /// An image whose hidden details could not be taken out. It is only kept with them
+    /// when its sender says so (`original`).
+    NotCleaned(NotCleaned),
     /// More arrived than was announced.
     MoreThanSaid,
     /// The connection stalled or broke off.
@@ -369,7 +371,6 @@ pub struct Received {
     /// sender's browser made of it, for the page to show.
     pub view: Option<(Image, u64)>,
     /// Why an image sent to be shown is a file instead.
-    pub not_shown: Option<NotShown>,
     pub caption: Option<String>,
     pub location: Option<Location>,
     pub keywords: Option<String>,
@@ -856,6 +857,12 @@ impl Receiving {
             if redrawn && clean.is_none() {
                 return Err(FileError::NoView);
             }
+            if clean.is_none() && sniffed.is_some() && !original {
+                return Err(FileError::NotCleaned(match image {
+                    Some(_) => NotCleaned::Unreadable,
+                    None => NotCleaned::TooLarge,
+                }));
+            }
             let some_chosen = !chosen.is_empty();
             chosen.exif.extend(
                 location
@@ -872,11 +879,6 @@ impl Receiving {
                 details: Details::Kept,
                 copy: None,
                 view: None,
-                not_shown: match (&clean, sniffed) {
-                    (None, Some(_)) if !original && image.is_none() => Some(NotShown::TooLarge),
-                    (None, Some(_)) if !original => Some(NotShown::Unreadable),
-                    _ => None,
-                },
                 caption,
                 location,
                 keywords,

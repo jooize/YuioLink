@@ -13,7 +13,7 @@
 //! with something that was already kept. So every release also has to say, in
 //! docs/TERMS.md, that somebody read them against what it changes.
 
-use crate::{again, config, legal, token, web};
+use crate::{config, legal, token, web};
 use sqlx::Row;
 use std::collections::BTreeSet;
 
@@ -31,8 +31,6 @@ const HISTORY: &str = "Your link history stays in your browser. It is saved ther
     page, only if you turn that on.";
 const PIN: &str = "If you pin what you see, a readable copy stays in your browser until you unpin it, or \
     the browser clears it, as Safari does after a week in which you don't use this site.";
-const RELOAD: &str = "Reloading the page shows a one-time text or address again for up to ten minutes. \
-    For that, your browser tab keeps a locked copy, and we keep the key to it, in memory only.";
 const COOKIES: &str = "There are two cookies. One lets you see a one-time link you have revealed, and \
     lasts for ten minutes at most. One remembers that you were invited.";
 const ONCE: &str = "What a one-time link held is deleted when it is first shown. A file is deleted ten \
@@ -101,7 +99,6 @@ const DATABASE: &[(&str, &str)] = &[
 /// What the server holds while it runs, besides its settings: the fields of
 /// [`web::AppState`].
 const MEMORY: &[(&str, &str)] = &[
-    ("again", RELOAD),
     ("base_url", NOTHING),
     ("files", ADDRESS),
     ("limiter", ADDRESS),
@@ -116,7 +113,6 @@ const COOKIE_NAMES: &[(&str, &str)] = &[("yl_pass", COOKIES), ("yl_reveal", COOK
 
 /// What scripts keep in the browser, without the link's name where one follows.
 const BROWSER: &[(&str, &str)] = &[
-    ("yuiolink:again", RELOAD),
     ("yuiolink:history", HISTORY),
     ("yuiolink:history:open", HISTORY),
     ("yuiolink:history:persist", HISTORY),
@@ -239,8 +235,7 @@ fn the_times_in_the_terms_are_the_codes() {
     assert_eq!(config::DEFAULT_MAX_TTL_SECS, WEEK_SECS);
     const { assert!(config::DEFAULT_REAP_SECS <= 120) };
     says("The longest time, and the sweep", WEEK);
-    assert_eq!((again::SECS, token::TTL_SECS), (600, 600));
-    says("A reload", RELOAD);
+    assert_eq!(token::TTL_SECS, 600);
     says("The cookies", COOKIES);
     // Of a one-time file too (`db::consume_link`).
     says("A one-time file", ONCE);

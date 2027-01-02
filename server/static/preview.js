@@ -36,7 +36,7 @@
     /** A single click waits this long, so a double-click can cancel it. */
     const TOGGLE_DELAY_MS = 180;
 
-    // Also when it comes after the page, for contents that again.js put there.
+    // Also when it comes after the page, for contents that pin.js put there.
     const ready = (start) => {
         if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
         else queueMicrotask(start);

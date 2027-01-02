@@ -17,7 +17,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::body::Bytes;
 use axum::extract::{Form, FromRequest, Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
@@ -36,7 +35,7 @@ use crate::db::{self, LinkDetail, NewLink};
 use crate::ratelimit::RateLimiter;
 use crate::uploads::{self, FileInfo};
 use crate::views::{self, Interstitial, RevealedTarget, RevealedView, Target};
-use crate::{again, card, error::AppError, files, invites, token, urlview};
+use crate::{card, error::AppError, files, invites, token, urlview};
 
 /// Cap on stored content (~64 KB) — enough for a long URL or a Text snippet,
 /// small enough to keep a single ephemeral row cheap.
@@ -60,8 +59,6 @@ pub struct AppState {
     pub networks: Arc<Networks>,
     /// Where shared files are kept (see [`crate::files`]).
     pub files: files::Store,
-    /// The keys of one-time links that a reload shows again (see [`crate::again`]).
-    pub again: again::Keys,
 }
 
 /// The message every over-limit create surface answers 429 with.
@@ -105,7 +102,7 @@ pub fn router(state: AppState) -> Router {
         .route("/static/preview.js", get(preview_js))
         .route("/static/photo.js", get(photo_js))
         .route("/static/arriving.js", get(arriving_js))
-        .route("/static/again.js", get(again_js))
+        .route("/static/pin.js", get(pin_js))
         .route("/static/variations.json", get(variations_json))
         .route("/static/joining.json", get(joining_json))
         .route("/static/details.json", get(details_json))
@@ -134,8 +131,6 @@ pub fn router(state: AppState) -> Router {
         // on the preview page. It was a POST that 303'd, which CSP
         // `form-action 'self'` blocks at the redirect hop in Chrome and Safari.
         .route("/{name}/reveal", post(reveal))
-        .route("/{name}/again", post(show_again))
-        .route("/{name}/forget", post(forget))
         .route("/{name}/progress", get(uploads::progress))
         .route("/{name}/{address}", get(uploads::serve))
         .route("/{name}/card.png", get(card_image))
@@ -750,7 +745,7 @@ pub async fn resolve(
     // `/:name` URL. That view redacts the content from the server on this first
     // render, so a second visit within the token's window reads as 410 Gone.
     if holds_reveal(&state, &headers, &name) {
-        return revealed_view(&state, &headers, &name).await;
+        return revealed_view(&state, &name).await;
     }
     let live = match db::get_link_live(&state.pool, &name).await {
         Ok(v) => v,
@@ -879,14 +874,7 @@ async fn tombstone_or_missing(state: &AppState, name: &str) -> Response {
 /// to its token-gated revealed view. The use is spent here; the destination or
 /// content itself is deleted from the server when the revealed GET actually
 /// renders it, so refresh/back after that first render reads as 410 Gone.
-///
-/// The form asks for a reload to work for a while (`again=1`, see [`crate::again`]).
-/// The cookie carries that to the page.
-pub async fn reveal(
-    State(state): State<AppState>,
-    Path(name): Path<String>,
-    body: Bytes,
-) -> Response {
+pub async fn reveal(State(state): State<AppState>, Path(name): Path<String>) -> Response {
     match db::get_link_live(&state.pool, &name).await {
         // Its page says that there is nothing to reveal yet, and spends nothing.
         Ok(Some(d)) if d.arriving_size.is_some() => {
@@ -904,9 +892,8 @@ pub async fn reveal(
             // Carry the reveal capability in a short-lived, path-scoped cookie rather
             // than the URL, so the revealed page has a clean address and the token
             // never lands in browser history, referrers, or server logs.
-            let asked = if again::asked(&body) { ASKED } else { "" };
             let cookie = format!(
-                "yl_reveal={t}{asked}; Path=/{}; Max-Age={}; HttpOnly; SameSite=Lax{}",
+                "yl_reveal={t}; Path=/{}; Max-Age={}; HttpOnly; SameSite=Lax{}",
                 d.name,
                 token::TTL_SECS,
                 cookie_secure(&state),
@@ -923,17 +910,11 @@ pub async fn reveal(
     }
 }
 
-/// Ends the reveal cookie of a browser that asked for reloads to work.
-const ASKED: &str = ".again";
-
 /// Whether this browser spent the use of the one-time link `name`, and lately
 /// enough (see [`token`]).
 pub fn holds_reveal(state: &AppState, headers: &HeaderMap, name: &str) -> bool {
     cookie(headers, "yl_reveal")
-        .and_then(|c| {
-            let t = c.strip_suffix(ASKED).unwrap_or(&c);
-            token::verify(&state.secret, t, now_unix())
-        })
+        .and_then(|t| token::verify(&state.secret, &t, now_unix()))
         .is_some_and(|n| n.eq_ignore_ascii_case(name))
 }
 
@@ -945,49 +926,12 @@ fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
         .map(|(_, v)| v.trim().to_string())
 }
 
-/// `POST /:name/again` — the page of a revealed one-time link once more. The tab that
-/// revealed it sends the copy it kept (`locked`), which only the key here opens.
-pub async fn show_again(
-    State(state): State<AppState>,
-    Path(name): Path<String>,
-    body: Bytes,
-) -> Response {
-    let opened = locked(&body).and_then(|copy| state.again.unlock(&name, &copy, now_unix()));
-    let Some(opened) = opened else {
-        return tombstone_or_missing(&state, &name).await;
-    };
-    let again = views::Again {
-        until: opened.until,
-        locked: None,
-    };
-    match revealed_markup(&state, &name, &opened.kind, &opened.content, Some(again)) {
-        Some(page) => Html(page.into_string()).into_response(),
-        None => AppError::NotFound.into_response(),
-    }
-}
-
-/// `POST /:name/forget` — Delete Now: the key goes, and with it what the tab's copy
-/// (`locked`) says.
-pub async fn forget(State(state): State<AppState>, body: Bytes) -> StatusCode {
-    if let Some(copy) = locked(&body) {
-        state.again.forget(&copy);
-    }
-    StatusCode::NO_CONTENT
-}
-
-/// The copy a tab sends back.
-fn locked(body: &[u8]) -> Option<String> {
-    let (_, copy) = url::form_urlencoded::parse(body).find(|(k, _)| k == "locked")?;
-    Some(copy.into_owned())
-}
-
 /// The page of a revealed one-time link. `None` for a kind that has none.
 fn revealed_markup(
     state: &AppState,
     name: &str,
     kind: &str,
     content: &str,
-    again: Option<views::Again>,
 ) -> Option<maud::Markup> {
     let uri;
     let target = match kind {
@@ -1005,7 +949,6 @@ fn revealed_markup(
         base_host: views::host_from_base(&state.base_url),
         name,
         target,
-        again,
     }))
 }
 
@@ -1014,7 +957,7 @@ fn revealed_markup(
 /// `yl_reveal` capability; this is the one render that actually shows the
 /// destination or content, so a repeat visit (refresh, back-button, or a second
 /// tab with the same cookie) finds it already redacted and reads as 410 Gone.
-async fn revealed_view(state: &AppState, headers: &HeaderMap, name: &str) -> Response {
+async fn revealed_view(state: &AppState, name: &str) -> Response {
     // A file is fetched after its page, so it cannot go with this render as text
     // does. Its page and its bytes stay for this browser until the reveal token
     // ends, and then the file is deleted.
@@ -1041,18 +984,7 @@ async fn revealed_view(state: &AppState, headers: &HeaderMap, name: &str) -> Res
         Ok(None) => return tombstone_or_missing(state, name).await,
         Err(e) => return AppError::internal(e).into_response(),
     };
-    // No link outlives its expiry, and neither do its reloads.
-    let secs = again::SECS.min(views::seconds_until(&d.expires_at));
-    let asked = cookie(headers, "yl_reveal").is_some_and(|c| c.ends_with(ASKED));
-    let until = now_unix() + secs;
-    let again = (asked && secs > 0)
-        .then(|| state.again.lock(&d.name, until, &d.kind, &d.content))
-        .flatten()
-        .map(|locked| views::Again {
-            until,
-            locked: Some(locked),
-        });
-    let Some(markup) = revealed_markup(state, &d.name, &d.kind, &d.content, again) else {
+    let Some(markup) = revealed_markup(state, &d.name, &d.kind, &d.content) else {
         return AppError::NotFound.into_response();
     };
     let mut resp = Html(markup.into_string()).into_response();
@@ -1907,8 +1839,6 @@ pub async fn api_delete_link(
         if let Err(e) = files::sweep(&state.pool, &state.files).await {
             tracing::error!(error = %e, "file sweep failed");
         }
-        // And whoever opened it cannot open it again.
-        state.again.forget_link(&name);
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(ApiError::NotFound)
@@ -2022,7 +1952,7 @@ static_asset!(app_css, "app.css", "text/css; charset=utf-8");
 static_asset!(app_js, "app.js", "text/javascript; charset=utf-8");
 static_asset!(text_js, "text.js", "text/javascript; charset=utf-8");
 static_asset!(preview_js, "preview.js", "text/javascript; charset=utf-8");
-static_asset!(again_js, "again.js", "text/javascript; charset=utf-8");
+static_asset!(pin_js, "pin.js", "text/javascript; charset=utf-8");
 static_asset!(arriving_js, "arriving.js", "text/javascript; charset=utf-8");
 // Built by tools/photo-reader; app.js loads it with the first photo chosen.
 static_asset!(photo_js, "photo.js", "text/javascript; charset=utf-8");
@@ -2235,7 +2165,6 @@ pub mod tests {
                 trusted: crate::access::parse_networks("192.0.2.0/24").unwrap(),
                 proxies: crate::access::parse_networks("127.0.0.1").unwrap(),
             }),
-            again: again::Keys::default(),
             files: files::tests::test_store(200_000, 500_000),
         }
     }
@@ -2319,16 +2248,6 @@ pub mod tests {
         assert_eq!(s, StatusCode::METHOD_NOT_ALLOWED);
     }
 
-    /// The form's post, with what it asks of a reload.
-    fn reveal_for(name: &str, again: &str) -> Request<Body> {
-        Request::builder()
-            .method("POST")
-            .uri(format!("/{name}/reveal"))
-            .header("content-type", "application/x-www-form-urlencoded")
-            .body(Body::from(format!("again={again}")))
-            .unwrap()
-    }
-
     /// The same browser asking for `path`, with every cookie it was given.
     fn with_cookies(method: &str, path: &str, cookies: &str, body: String) -> Request<Body> {
         Request::builder()
@@ -2345,12 +2264,6 @@ pub mod tests {
         all.collect::<Vec<_>>().join("; ")
     }
 
-    /// The locked copy a revealed page carries.
-    fn locked_in(page: &str) -> Option<String> {
-        let (_, rest) = page.split_once("data-locked=\"")?;
-        Some(rest.split('"').next()?.to_owned())
-    }
-
     async fn once_text(st: &AppState, content: &str) -> String {
         let link = NewLink {
             kind: "text",
@@ -2361,108 +2274,36 @@ pub mod tests {
         made.unwrap().name
     }
 
-    /// Reveals a one-time link in a browser with script: its page, and the cookies left.
-    async fn reveal_asking(st: &AppState, name: &str) -> (String, String) {
-        let (_, h, _) = send(st, reveal_for(name, "1")).await;
-        let look = with_cookies("GET", &format!("/{name}"), &cookies_of(&h), String::new());
-        let (s, h, page) = send(st, look).await;
-        assert_eq!(s, StatusCode::OK);
-        (page, cookies_of(&h))
-    }
-
-    fn post_copy(path: String, body: String) -> Request<Body> {
-        with_cookies("POST", &path, "", body)
-    }
-
+    /// Nothing on either side can show it again: the server has no contents and no key,
+    /// and the browser is left with no cookie and nothing to send back.
     #[tokio::test]
-    async fn a_reload_shows_a_one_time_text_again_while_asked_to() {
+    async fn a_revealed_text_is_shown_once_and_no_way_back_is_left() {
         let st = test_state().await;
-        let name = once_text(&st, "under the blue pot").await;
-
-        // The first look deletes it from the database, as ever, and carries the copy.
-        // The one cookie is taken back with it, so the browser is left with none.
-        let (page, cookies) = reveal_asking(&st, &name).await;
-        assert!(page.contains("under the blue pot"));
-        assert_eq!(cookies, "yl_reveal=");
-        let locked = locked_in(&page).expect("the page carries a locked copy");
-        let left = db::get_link_any(&st.pool, &name).await.unwrap().unwrap();
-        assert_eq!(left.content, "");
-
-        // The address says that it is gone, to anyone. The tab sends the copy back.
-        let (s, _, page) = send(&st, get(&format!("/{name}"))).await;
-        assert_eq!(s, StatusCode::GONE);
-        assert!(page.contains("again.js") && !page.contains("blue pot"));
-        let again = |body: String| post_copy(format!("/{name}/again"), body);
-        let body = format!("locked={locked}");
-        let (s, h, page) = send(&st, again(body.clone())).await;
-        assert_eq!(s, StatusCode::OK);
-        assert!(page.contains("under the blue pot") && locked_in(&page).is_none());
-        assert_eq!(cookies_of(&h), "");
-
-        // The key's id alone opens nothing, nor does the copy under another.
-        let (id, rest) = locked.split_once('.').unwrap();
-        for wrong in [format!("{id}.yl1.AAAA.AAAA"), format!("guessed.{rest}")] {
-            let (s, _, page) = send(&st, again(format!("locked={wrong}"))).await;
-            assert_eq!(s, StatusCode::GONE);
-            assert!(!page.contains("blue pot"));
-        }
-
-        // Delete Now.
-        let (s, _, _) = send(&st, post_copy(format!("/{name}/forget"), body.clone())).await;
-        assert_eq!(s, StatusCode::NO_CONTENT);
-        assert_eq!(send(&st, again(body)).await.0, StatusCode::GONE);
-    }
-
-    #[tokio::test]
-    async fn a_reload_shows_nothing_unless_asked_to() {
-        let st = test_state().await;
-        for asked in ["", "0", "3600"] {
+        // Also when a page from before this asks for a reload to work.
+        for body in ["", "again=1"] {
             let name = once_text(&st, "under the blue pot").await;
-            let (_, h, _) = send(&st, reveal_for(&name, asked)).await;
+            let ask = with_cookies("POST", &format!("/{name}/reveal"), "", body.into());
+            let (_, h, _) = send(&st, ask).await;
             let cookies = cookies_of(&h);
             let look = || with_cookies("GET", &format!("/{name}"), &cookies, String::new());
-            let (_, _, page) = send(&st, look()).await;
-            assert!(page.contains("blue pot") && locked_in(&page).is_none());
-            assert!(page.contains("bring it back"));
-            assert_eq!(send(&st, look()).await.0, StatusCode::GONE);
+            let (s, h, page) = send(&st, look()).await;
+            assert_eq!(s, StatusCode::OK);
+            assert!(page.contains("blue pot") && page.contains("bring it back"));
+            // No copy for the tab to keep.
+            assert!(
+                page.contains(r#"<div class="pv-revealed" id="revealed">"#),
+                "{page}"
+            );
+            assert_eq!(cookies_of(&h), "yl_reveal=");
+            let left = db::get_link_any(&st.pool, &name).await.unwrap().unwrap();
+            assert_eq!(left.content, "");
+
+            let (s, _, page) = send(&st, look()).await;
+            assert_eq!(s, StatusCode::GONE);
+            assert!(page.contains("pin.js") && !page.contains("blue pot"));
+            let again = with_cookies("POST", &format!("/{name}/again"), &cookies, String::new());
+            assert_eq!(send(&st, again).await.0, StatusCode::METHOD_NOT_ALLOWED);
         }
-    }
-
-    #[tokio::test]
-    async fn a_reload_works_no_longer_than_the_link_would_have() {
-        let st = test_state().await;
-        let link = NewLink {
-            ttl_seconds: 120,
-            ..redirect("https://example.com/", Some(1))
-        };
-        let made = db::insert_link(&st.pool, link, &db::EMPTY_OCCUPANCY).await;
-        let name = made.unwrap().name;
-        let (page, _) = reveal_asking(&st, &name).await;
-        let locked = locked_in(&page).unwrap();
-        let opened = st.again.unlock(&name, &locked, now_unix()).unwrap();
-        assert!(opened.until <= now_unix() + 121, "{}", opened.until);
-    }
-
-    #[tokio::test]
-    async fn withdrawing_a_link_ends_its_reloads() {
-        let st = test_state().await;
-        let link = NewLink {
-            creator_token: Some("mine"),
-            ..redirect("https://example.com/", Some(1))
-        };
-        let made = db::insert_link(&st.pool, link, &db::EMPTY_OCCUPANCY).await;
-        let name = made.unwrap().name;
-        let (page, _) = reveal_asking(&st, &name).await;
-        let locked = locked_in(&page).unwrap();
-        let withdraw = Request::builder()
-            .method("DELETE")
-            .uri(format!("/api/v0/links/{name}"))
-            .header("authorization", "Bearer mine")
-            .body(Body::empty())
-            .unwrap();
-        assert_eq!(send(&st, withdraw).await.0, StatusCode::NO_CONTENT);
-        let again = post_copy(format!("/{name}/again"), format!("locked={locked}"));
-        assert_eq!(send(&st, again).await.0, StatusCode::GONE);
     }
 
     #[tokio::test]

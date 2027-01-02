@@ -23,6 +23,6 @@ the release itself refuse a version without one.
 
 | Release | Terms | What was read, and what came of it |
 |---|---|---|
-| v0.19.3 | 2027-01-02T013000Z | The Quality bar, and JPEG XL, which is cleaned, shown and deleted as a HEIC photo is. Nothing is kept, shown, sent or deleted in another way, so the terms stand. |
+| v0.20.0 | 2027-01-02T143000Z | No reload of a one-time link, the Quality bar, JPEG XL, and images that cannot be cleaned. New terms: the sentences on the reload and its key are gone with the code, and a one-time text or address is said to be shown once. The backups sentence still holds, also for a one-time link that nobody had opened. A JPEG XL is cleaned, shown and deleted as a HEIC photo is. An image that cannot be cleaned is now refused, so less is kept than before. |
 | v0.19.2 | 2027-01-02T013000Z | The reload of a one-time link, the pin's note, and Quality. The cookie for reloads is gone from the code and the terms: the tab's copy names its key itself. The address to report a link to is there now. The sentences on reloads and pins still say what is done. |
 | v0.19.1 | 2027-01-01T220000Z | All of the code against all of the terms, for the first time. New terms: showing a one-time link again, pins, the third cookie, and what the version before left out (keywords, daily counts, when a link was made, the key's fingerprint, all that is in a backup). One fault in the code: deleting a link left its text or address in the database until it expired, so now it goes at once. |

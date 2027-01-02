@@ -1665,9 +1665,11 @@ html.js .attach input:focus-visible + label {
 /* How much of a picture's quality to keep: the time's bar, what it means, and a
    piece of the picture as it then is. */
 .quality { margin: 12px auto 0; max-width: 440px; }
-.quality-says { display: flex; justify-content: space-between; align-items: baseline; margin: 0 14px 5px; }
+.quality-says { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 0 14px 5px; }
 .quality-says b { font-size: 17px; font-weight: 600; }
 .quality-says span { font-size: 14px; font-variant-numeric: tabular-nums; }
+.quality-size { white-space: nowrap; }
+@media (max-width: 374px) { .quality-than { display: none; } }
 
 /* From pale to full, as the picture does; what is not taken lies under a veil. The
    right end, set apart, is the original. */
@@ -1694,7 +1696,8 @@ html.js .attach input:focus-visible + label {
 
 .quality-end {
     position: absolute;
-    inset: 0 0 0 calc(var(--handle) + var(--end) * (100% - var(--handle)) + 3px);
+    /* Over the end of 100 percent, so that the fill then goes up to the line. */
+    inset: 0 0 0 calc(var(--handle) + var(--end) * (100% - var(--handle)) - 1px);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1703,8 +1706,21 @@ html.js .attach input:focus-visible + label {
     font-size: 13px;
     font-weight: 600;
     color: var(--text);
+    cursor: pointer;
+}
+
+.quality .whole .quality-end { cursor: default; }
+
+/* Where it is as large as the original. */
+.quality-even {
+    position: absolute;
+    inset: 0 auto 0 calc(var(--handle) + var(--even) * (100% - var(--handle)) - 1px);
+    border-left: 2px dotted var(--text);
+    opacity: 0.55;
     pointer-events: none;
 }
+
+.quality-even[hidden] { display: none; }
 
 /* A few of its steps, to press, each under where the handle then is. */
 .quality-marks { position: relative; display: block; height: 30px; margin-bottom: 4px; }
@@ -3259,17 +3275,16 @@ main .pv-idn .pv-idn-head {
     margin-top: 9px;
 }
 
-html.js .no-script { display: none; }
+/* What takes script to do. */
+html:not(.js) .pv-pin-hint { display: none; }
 
-/* A small button under the note, which needs script. */
+/* Small buttons under the note (pin.js). */
 .pv-revealed-do {
     display: flex;
     justify-content: center;
     gap: 8px;
     margin-top: 8px;
 }
-
-html:not(.js) .pv-revealed-do { display: none; }
 
 .pv-revealed-do button {
     padding: 6px 13px;
@@ -3282,8 +3297,6 @@ html:not(.js) .pv-revealed-do { display: none; }
     cursor: pointer;
 }
 
-.pv-revealed-do button[hidden] { display: none; }
-
 /* While pinned it says something else, in the same place: the one not said keeps
    its room, or the page would move under the finger that pins. */
 html.js .pv-revealed-says { display: grid; align-items: center; }
@@ -3292,7 +3305,6 @@ html.js .pv-revealed-says > p { grid-area: 1 / 1; }
 html:not(.js) .pv-revealed-says > .unsaid { display: none; }
 .pv-revealed-do button:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
 .pv-revealed-do button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-#revealed-forget { color: var(--danger); }
 
 /* What became of a one-time link's contents, under them. */
 main .pv-revealed p {

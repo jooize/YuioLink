@@ -30,7 +30,7 @@ use crate::db;
 use crate::details;
 use crate::error::AppError;
 use crate::files::{
-    self, Fidelity, FileError, Image, Location, Naming, NotShown, Received, Receiving, Said,
+    self, Fidelity, FileError, Image, Location, Naming, NotCleaned, Received, Receiving, Said,
     Underway, Which, disposition, human_size,
 };
 use crate::holds::{self, Holds, Warning};
@@ -103,6 +103,21 @@ impl UploadError {
                 "`view` and `redrawn` take a picture that browsers draw, `view` for a HEIC \
                  or JPEG XL picture or with `redrawn`."
                     .into(),
+            ),
+            // The form knows it by its status (app.js, `NOT_CLEANED`).
+            UploadError::File(FileError::NotCleaned(why)) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                match why {
+                    NotCleaned::TooLarge => format!(
+                        "This image is over {}, too large to remove its hidden details here, so it \
+                         was not shared.",
+                        human_size(files::IMAGE_MAX)
+                    ),
+                    NotCleaned::Unreadable => {
+                        "The hidden details in this image could not be removed, so it was not shared."
+                            .to_owned()
+                    }
+                } + " To send it with them, share it as the original file.",
             ),
             UploadError::File(FileError::MoreThanSaid) => (
                 StatusCode::PAYLOAD_TOO_LARGE,
@@ -340,10 +355,6 @@ pub struct FileInfo {
     /// may be in it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub details: Option<&'static str>,
-    /// Only on creation, for an image that was to be shown and is a file instead:
-    /// `too_large` or `unreadable`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub not_shown: Option<NotShown>,
     /// Where its bytes are, and its cleaned copy's: addresses that show this file
     /// or nothing, also after the link's name goes to someone else.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -416,7 +427,6 @@ impl FileInfo {
             width: f.pixels.map(|(w, _)| w),
             height: f.pixels.map(|(_, h)| h),
             details: Some(f.details.as_str()),
-            not_shown: f.not_shown,
             path: Some(segment(&f.id, f.cleaned)),
             clean_path: f.copy.map(|(kind, _)| segment(&f.id, Some(kind))),
             view_path: f.view.map(|(kind, _)| segment(&f.id, Some(kind))),
@@ -533,7 +543,6 @@ impl FileInfo {
                 path: Some(format!("/{}/{segment}", d.name)),
                 clean_path: beside(&d.copy_type),
                 view_path: beside(&d.view_type),
-                not_shown: None,
                 details: cleaned.is_none().then_some("kept"),
                 name,
                 size: d.file_size?.max(0) as u64,
@@ -1428,7 +1437,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_heic_is_cleaned_and_saved_and_what_cannot_be_is_a_file() {
+    async fn a_heic_is_cleaned_and_saved() {
         let st = test_state().await;
         let heic = crate::heif::tests::phone_heic(b"heic", b"hvc1", &[]);
         let j = share(&st, &[], "IMG 2.HEIC", &heic).await.json();
@@ -1439,15 +1448,52 @@ mod tests {
         let f = from(&st, STRANGER, get(path)).await;
         assert_eq!(f.header("content-type"), "application/octet-stream");
         assert!(!f.body.windows(3).any(|w| w == b"GPS"));
+    }
 
-        // An image that cannot be taken apart is no image here.
-        let j = share(&st, &[], "cut.jpg", &fixtures::phone_jpeg(1)[..60])
+    #[tokio::test]
+    async fn an_image_too_large_to_clean_is_refused_too() {
+        let mut st = test_state().await;
+        st.files = files::tests::test_store(40_000_000, 90_000_000);
+        let mut large = fixtures::phone_jpeg(1);
+        large.resize(usize::try_from(files::IMAGE_MAX).unwrap() + 1, 0);
+        let refused = from(&st, TRUSTED, form(API, &[], &[("a.jpg", &large)])).await;
+        assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(refused.text().contains("over 32 MB"), "{}", refused.text());
+        let kept = share(&st, &[("original", "true")], "a.jpg", &large).await;
+        assert_eq!(kept.json()["file"]["details"], "kept");
+    }
+
+    /// Nobody's hidden details are shared for want of a way to take them out: only
+    /// when the sender says so.
+    #[tokio::test]
+    async fn an_image_that_cannot_be_cleaned_is_refused_unless_its_sender_says_so() {
+        let st = test_state().await;
+        let cut = &fixtures::phone_jpeg(1)[..60];
+        let refused = from(&st, TRUSTED, form(API, &[], &[("cut.jpg", cut)])).await;
+        assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(
+            refused.text().contains("was not shared"),
+            "{}",
+            refused.text()
+        );
+        assert!(files::tests::files_in(&st.files).is_empty());
+
+        let j = share(&st, &[("original", "true")], "cut.jpg", cut)
             .await
             .json();
         assert_eq!(j["file"]["details"], "kept");
         assert_eq!(j["file"]["name"], "cut.jpg");
-        assert_eq!(j["file"]["not_shown"], "unreadable");
         assert!(j["file"].get("image").is_none());
+
+        // For a link that waits: nothing of it is shown, and its sender can still say so.
+        let ask = announce(serde_json::json!({ "size": cut.len() }));
+        let made = from(&st, TRUSTED, ask).await.json();
+        let res = from(&st, TRUSTED, put(&made, &[], "cut.jpg", cut)).await;
+        assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(said(&st, &made).await["state"], "cut_off");
+        let original = [("original", "true")];
+        let res = from(&st, TRUSTED, put(&made, &original, "cut.jpg", cut)).await;
+        assert_eq!(res.status, StatusCode::OK, "{}", res.text());
     }
 
     #[tokio::test]

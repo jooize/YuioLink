@@ -37,13 +37,10 @@ const attach = (name, content) => async (on) => {
     await on.shown(".attached-name");
 };
 const quality = then(click(".attached-as:not(.attached-place)"), click(".setting-item", "Quality"), (on) => on.shown(".quality canvas"));
-// Reveals a one-time link as script does it, so that a reload shows it again.
 const revealed = then(click("form button[type=submit]"), (on) => on.shown("#revealed-pin"));
 const pin = click("#revealed-pin");
 const toHistory = then((on) => on.go("/"), (on) => on.shown(".history-well.text.covered"));
-// As another tab finds it, which does not have the locked copy.
-const elsewhere = async (on) => {
-    sessionStorage.removeItem(`yuiolink:again:${on.path().slice(1).toLowerCase()}`);
+const reloaded = async (on) => {
     on.reload();
     await on.shown(".error-code");
 };
@@ -102,7 +99,6 @@ export const GROUPS = [
         { name: "Phone", as: "stranger", open: redirect("tel:+46701740605") },
         { name: "One-Time, before", as: "stranger", open: redirect(LONG, once) },
         { name: "One-Time, revealed", as: "stranger", open: reveal(redirect(LONG, once)) },
-        { name: "One-Time, revealed: 10 minutes", as: "stranger", open: redirect(LONG, once), steps: revealed },
         { name: "One-Time, revealed and pinned", as: "stranger", open: redirect(LONG, once), steps: then(revealed, pin) },
     ]],
     ["Texts", [
@@ -112,10 +108,10 @@ export const GROUPS = [
         { name: "One-Time, before", as: "stranger", open: words(KEY, once) },
         { name: "One-Time, before, without JavaScript", as: "stranger", script: false, open: words(KEY, once) },
         { name: "One-Time, revealed without JavaScript", as: "stranger", script: false, open: reveal(words(KEY, once)) },
-        { name: "One-Time, revealed: 10 minutes", as: "stranger", open: words(KEY, once), steps: revealed },
+        { name: "One-Time, revealed", as: "stranger", open: words(KEY, once), steps: revealed },
         { name: "One-Time, revealed and pinned", as: "stranger", open: words(KEY, once), steps: then(revealed, pin) },
         { name: "One-Time, pinned: in the history", as: "stranger", open: words(KEY, once), steps: then(revealed, pin, toHistory) },
-        { name: "One-Time, reloaded in another tab", as: "stranger", open: words(KEY, once), steps: then(revealed, elsewhere) },
+        { name: "One-Time, reloaded", as: "stranger", open: words(KEY, once), steps: then(revealed, reloaded) },
     ]],
     ["Files and images", [
         { name: "Image", as: "stranger", open: () => photo() },

@@ -294,35 +294,25 @@ the site.
 
 ### After a reload
 
-A revealed one-time redirect or text can be shown again in two ways
-(`server/src/again.rs`, `server/static/again.js`):
+A revealed one-time redirect or text is shown once. Nothing is kept that could show it
+again: the row is redacted before its page is sent, and the browser is given no copy, key
+or cookie for it. So whoever runs the server cannot have it back from the reader's tab
+either, by changing the server or the scripts it sends.
 
-| How | What is kept, and where |
-|---|---|
-| A reload, for ten minutes | The tab keeps a locked copy (`sessionStorage`, AES-256-GCM). The server keeps its key, in memory, for that long and never past the link's expiry. |
-| Pinned, by the button in the corner | The browser keeps the page itself, readable (`localStorage`), until it is unpinned. |
+Until v0.20.0 a reload worked for ten minutes: the tab kept a locked copy and the server its
+key. Neither had the contents alone, but a changed server, or a changed script, could put
+the two together. No cache avoids that. Whatever a browser shows again on a reload, be it from
+its cache, a service worker or its storage, a script from the same site can read as well,
+and it is the server that says which script comes with the reload.
 
-The row is redacted at the first render in every case. The form sends `again=1`, which
-script turns on, and the reveal cookie says so to the render (it ends in `.again`). That
-makes the key and carries the locked copy for the tab: `<the key's id>.<the copy>`. A
-reload gets the 410 page like anyone else, and `again.js` on it posts the tab's copy to
-`/:name/again` and is given the whole page again, drawn by the same code.
+What the reader can do is **pin** it, by the button in the corner (`server/static/pin.js`). The
+browser then keeps the page itself, readable, in `localStorage`, until it is unpinned.
 
-- **No cookie for it.** A cookie would have the link's name in its path, and a browser
-  may leave an expired one on its disk for as long as it likes. What the tab keeps goes
-  with the tab. It is padded to 1 KB, 2 KB and so on, so it does not say how long the
-  text was. Its name in the storage is the link's, which the history has too.
-
-- **What it protects.** Neither side has the contents alone. What the browser leaves on
-  its disk cannot be read once the key is gone: when its time is up, on Delete Now
-  (`POST /:name/forget`), when its creator withdraws the link, and when the server
-  restarts.
-- **What it does not.** During that time anyone at that tab can see it again. A browser
-  may also write the open page itself to disk, as it could before. A pin is readable by
-  whoever uses that browser. On a reload the server has the contents again, for as long
-  as it takes to draw the page, and writes them nowhere.
-- **Without script** nothing can keep the copy, so it is gone after the first look. The
-  page says so before it is revealed.
+- **What a pin does not protect from.** Whoever uses that browser can read it, and so could a
+  changed script of this site, for as long as it is pinned. That is the reader's choice.
+- **Before an unopened link is opened** its contents are in the database, and so in the
+  nightly backups, which stay for up to seven nights. Opening it does not reach those.
+- **Without script** there is no pin. The page says before the reveal that it is shown once.
 - **Pins are in the front page's history**, by the time they were pinned, each with a pin
   for its mark and covered at first. They show whether or not the history is saved, and
   Clear All leaves them.

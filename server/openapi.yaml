@@ -7,7 +7,7 @@ info:
   # OpenAPI Specification version or the API implementation version)", so it is
   # not kept in lockstep with the crate version -- bump it when this file
   # changes, and leave it alone across releases that do not touch it.
-  version: "0.10.0"
+  version: "0.11.0"
   summary: Wieldy Ephemeral Links
   description: |
     Redirects, text snippets and files that always expire — never permanent.
@@ -179,7 +179,8 @@ paths:
                   default: false
                   description: >-
                     Keep an image as the file it was sent as, with its hidden
-                    details. A cleaned copy is offered beside it.
+                    details. A cleaned copy is offered beside it, where it can be
+                    made. Without this, an image that cannot be cleaned is refused.
               additionalProperties: false
       responses:
         "201":
@@ -210,6 +211,15 @@ paths:
                 $ref: "#/components/schemas/Error"
         "413":
           description: The file is over the size limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: >-
+            The hidden details in this image could not be removed, since it is over
+            32 MB or not understood. Nothing of it is kept. Send `original=true` to
+            share it with them.
           content:
             application/json:
               schema:
@@ -346,6 +356,15 @@ paths:
                 $ref: "#/components/schemas/Error"
         "413":
           description: More arrived than was announced, or the file is over the size limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: >-
+            The hidden details in this image could not be removed, since it is over
+            32 MB or not understood. Nothing of it is kept. Send `original=true` to
+            share it with them.
           content:
             application/json:
               schema:
@@ -689,12 +708,6 @@ components:
             Whether the place, time and camera details in it were `removed`,
             may still be there (`kept`, for every file), or were not found
             (`none`). When a link is read, only `kept` is said.
-        not_shown:
-          type: string
-          enum: [too_large, unreadable]
-          description: >-
-            Only on creation, for an image kept as a file because it could not
-            be cleaned: over 32 MB, or not understood.
         path:
           type: string
           description: >-

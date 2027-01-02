@@ -888,7 +888,7 @@
     const WIDTH_MAX = 720;
     let memHistory = [];
     let persistEnabled = false;
-    // What a one-time link showed and its reader pinned (again.js), as rows of the same
+    // What a one-time link showed and its reader pinned (pin.js), as rows of the same
     // list. Kept whether or not the history is saved, since each was asked for.
     const PINS_KEY = "yuiolink:pins";
     let pinned = [];
@@ -1381,7 +1381,7 @@
         return out;
     };
     // --- what is pinned, as rows ---
-    // again.js keeps a page as [tag, whether it is a drawing, attributes, ...children].
+    // pin.js keeps a page as [tag, whether it is a drawing, attributes, ...children].
     // A row shows one part of it, turned into the server's tree.
     const pinPart = (nodes, is) => {
         for (const n of nodes) {
@@ -3046,15 +3046,17 @@
         };
         // By touch the whole bar is the control: iOS only lets a range input's own
         // thumb be dragged. The fill starts as wide as its handle needs.
-        // `stepAt` says which step is at a part of the bar, where they are not evenly apart.
+        // `stepAt` says which step is at a part of the bar, where they are not evenly apart:
+        // by where the handle then is, and by the pointer itself.
         const dragBar = (bar, slider, set, stepAt) => {
             const follow = (event) => {
                 const box = bar.getBoundingClientRect();
                 const handle = Number.parseFloat(getComputedStyle(bar).getPropertyValue("--handle"));
                 const part = (event.clientX - box.left - handle + 8) / (box.width - handle);
+                const under = (event.clientX - box.left - handle) / (box.width - handle);
                 const [least, most] = [Number(slider.min), Number(slider.max)];
                 const at = Math.min(1, Math.max(0, part));
-                set(stepAt ? stepAt(at) : least + Math.round(at * (most - least)));
+                set(stepAt ? stepAt(at, under) : least + Math.round(at * (most - least)));
             };
             bar.addEventListener("pointerdown", (event) => {
                 if (event.button !== 0) return;
@@ -3499,13 +3501,27 @@
             const beside = Object.entries(tag?.attributes ?? {}).filter(([of]) => of !== "lang").map(([of, is]) => `${of}: ${typeof is === "string" ? is : JSON.stringify(is)}`);
             return beside.length ? `${text} (${beside.join("; ")})` : text;
         };
+        // Whether a JPEG XL has compressed notes that this browser cannot unpack, as no
+        // Chrome could in January 2027. It is a row of boxes, each with its length and kind.
+        const isPacked = async (file) => {
+            try { new DecompressionStream("brotli"); return false; } catch { /* then look for some */ }
+            for (let at = 0; at + 8 <= file.size;) {
+                const head = new DataView(await file.slice(at, at + 16).arrayBuffer());
+                if (head.getUint32(4) === 0x62726f62) return true; // brob
+                const size = head.getUint32(0);
+                const length = size === 1 && head.byteLength === 16 ? Number(head.getBigUint64(8)) : size;
+                if (length < 8) return false; // the last one, to the end
+                at += length;
+            }
+            return false;
+        };
         const readDetails = async (file) => {
             photoReader ??= import(fileInput.dataset.reader).catch((e) => { photoReader = null; throw e; });
             const names = canKeep ? null : fetch(fileInput.dataset.canKeep)
                 .then((r) => (r.ok ? r.json() : null)).then((list) => { canKeep = list && new Set(list); }).catch(() => {});
             const tags = await (await photoReader).read(file);
             await names;
-            const found = { caption: "", location: "", keywords: [], says: [] };
+            const found = { caption: "", location: "", keywords: [], says: [], unread: isJxl(file) && await isPacked(file) };
 
             // XMP, where a caption is in full and may be in several languages,
             // then IPTC, then Exif.
@@ -3577,11 +3593,11 @@
             return blob?.type === type && blob.size > (type === "image/jpeg" ? 1000 : 0) ? blob : null;
         };
         const prepare = async (file) => {
-            const out = { file, jpeg: null, small: null, picture: null, still: null, caption: "", location: "", keywords: [], says: [] };
+            const out = { file, jpeg: null, small: null, picture: null, still: null, caption: "", location: "", keywords: [], says: [], unread: false };
             if (!cleanable(file)) return out;
             try {
                 Object.assign(out, await readDetails(file));
-            } catch { /* gone, or not readable after all */ }
+            } catch { out.unread = true; }
             if (typeof createImageBitmap !== "function") return out;
             try {
                 const picture = await createImageBitmap(file);
@@ -3605,18 +3621,18 @@
         // Some stand under the bar, to press: those that differ to the eye (docs/FILES.md
         // has the measurements). `redrawn` is the last one made: { of, quality, blob }.
         const QUALITY_TOP = 101;
-        const QUALITY_MARKS = [50, 70, 85, 95, 99];
+        const QUALITY_MARKS = [50, 70, 85, 95, 99, 100];
         // Where on the bar: a percent has more room where it changes the size more, so 90
-        // to 100 has a third of it. In between, in proportion.
-        const QUALITY_SCALE = [[1, 0], [50, 0.1], [70, 0.2], [85, 0.33], [90, 0.42], [95, 0.58], [100, 0.74], [QUALITY_TOP, 1]];
+        // to 100 has a third of it, and 99 and 100 stand apart. In between, in proportion.
+        const QUALITY_SCALE = [[1, 0], [50, 0.08], [70, 0.185], [85, 0.3], [90, 0.375], [95, 0.51], [99, 0.632], [100, 0.74], [QUALITY_TOP, 1]];
         const between = (x, from, to) => {
             const i = Math.max(1, QUALITY_SCALE.findIndex((stop) => x <= stop[from]));
             const [a, b] = [QUALITY_SCALE[i - 1], QUALITY_SCALE[i]];
             return a[to] + (x - a[from]) / (b[from] - a[from]) * (b[to] - a[to]);
         };
         const qualityPart = (at) => between(at, 0, 1);
-        // Just past 100 is the original already, as its piece of the bar starts there.
-        const qualityAt = (part) => (part > 0.79 ? QUALITY_TOP : Math.min(100, Math.round(between(part, 1, 0))));
+        // All of the original's piece of the bar is the original, and nothing else is.
+        const qualityAt = (part, under) => (under >= qualityPart(100) ? QUALITY_TOP : Math.min(100, Math.round(between(part, 1, 0))));
         const qualityBox = document.getElementById("quality");
         let quality = QUALITY_TOP;
         let redrawn = null;
@@ -3664,6 +3680,13 @@
         fileNote = () => {
             const file = chosenFile();
             if (!file || (ready?.file !== file && cleanable(file))) return "";
+            // Nobody is to take a short list, or none, for all there is.
+            const unread = !ready?.unread || !cleanable(file) ? ""
+                : originalBox.checked ? "This browser can\u2019t read them all."
+                    : "This file may have hidden details that this browser can\u2019t read. They will be removed.";
+            return [aboutFile(file), unread].filter(Boolean).join(" ");
+        };
+        const aboutFile = (file) => {
             const place = !canLocate() ? ""
                 : located ? "The link\u2019s page will say where this photo was taken."
                     : "This photo says where it was taken. That will be removed, unless you turn Location on.";
@@ -3879,7 +3902,7 @@
             const say = () => {
                 const on = rows.filter((row) => row.on?.()).length;
                 const off = rows.length - on;
-                line.replaceChildren(asSent ? `${count(rows.length)} go${rows.length === 1 ? "es" : ""} along`
+                line.replaceChildren(asSent ? `At least ${count(rows.length)} go${rows.length === 1 ? "es" : ""} along`
                     : on === 0 ? `${count(off)} will be removed`
                         : off === 0 ? `${count(on)} will be shared`
                             : `${count(off)} will be removed, ${on} shared`, chevronIcon());
@@ -3973,7 +3996,7 @@
             if (!asSent && rows.some((row) => !row.on)) {
                 const note = document.createElement("p");
                 note.className = "details-note";
-                note.textContent = takesDetails()
+                note.textContent = takesDetails() && !canKeep ? "What can be kept could not be loaded, so what has no switch will be removed." : takesDetails()
                     ? "Without a switch: empty, or only about how this file is stored."
                     : "Share the photo as a File to keep everything.";
                 table.append(note);
@@ -4266,8 +4289,11 @@
         // from its middle, each of its pixels as it is: what the quality does cannot be
         // judged on a small picture. It starts where a JPEG's blocks of 16 pixels do,
         // so that it looks just as it will in the whole.
-        const surfaceOf = async (file) => {
-            if (surface?.of === file) return surface;
+        const surfaceOf = (file) => {
+            if (surface?.of !== file) surface = { of: file, made: surfaceFor(file) };
+            return surface.made;
+        };
+        const surfaceFor = async (file) => {
             const picture = await createImageBitmap(file);
             const { width, height } = picture;
             const [canvas, pen] = inP3(width, height);
@@ -4291,19 +4317,49 @@
                 }
                 tiles = all;
             }
-            surface = { of: file, canvas, piece, tiles, x, y, w, h, fit };
-            return surface;
+            return { of: file, canvas, piece, tiles, x, y, w, h, fit };
         };
-        const sample = async ({ of, canvas, piece, tiles }, at, type) => {
-            const look = await createImageBitmap(await saved(piece, type, at));
-            let size = null;
-            if (tiles) {
-                // What a picture of nothing takes is there once, however large it is.
-                const [all, none] = [await saved(tiles, type, at), await saved(inP3(16, 16)[0], type, at)];
-                size = none.size + (all.size - none.size) * canvas.width * canvas.height / (tiles.width * tiles.height);
-            }
+        // How large the whole would be, by its tiles; a small picture is saved as it is.
+        const sizeAt = async ({ canvas, tiles }, at, type) => {
+            if (!tiles) return (await saved(canvas, type, at)).size;
+            // What a picture of nothing takes is there once, however large it is.
+            const [all, none] = [await saved(tiles, type, at), await saved(inP3(16, 16)[0], type, at)];
+            return none.size + (all.size - none.size) * canvas.width * canvas.height / (tiles.width * tiles.height);
+        };
+        const sample = async (from, at, type) => {
+            const { of } = from;
+            const look = await createImageBitmap(await saved(from.piece, type, at));
+            const size = from.tiles ? await sizeAt(from, at, type) : null;
             sampled?.look.close();
             sampled = { of, quality: at, look, size };
+        };
+        // The least quality at which it is no longer smaller than the original, past 100
+        // when it always is. By halves, so that seven tries find it, and told by the same
+        // small parts as the size. Saved as a whole, it can turn out a step beside it.
+        let even = null; // { of, at }
+        const findEven = async (of, type) => {
+            const from = await surfaceOf(of);
+            let [least, most] = [1, QUALITY_TOP];
+            while (least < most) {
+                while (moving()) await new Promise((done) => { setTimeout(done, 30); });
+                if (ready?.file !== of) return;
+                const at = Math.floor((least + most) / 2);
+                if (await sizeAt(from, at, type) >= of.size) most = at;
+                else least = at + 1;
+            }
+            if (even?.of !== of) return;
+            even.at = least;
+            paintQuality();
+        };
+        const evenAt = () => (ready && even?.of === ready.file ? even.at : null);
+        const settleEven = (of, at, size) => {
+            if (!even?.at || even.of !== of) return;
+            even.at = size >= of.size ? Math.min(even.at, at) : Math.max(even.at, at + 1);
+        };
+        const besideOriginal = () => {
+            const size = redraws() && (redrawnNow()?.size ?? sampledLast()?.size);
+            const part = size ? size / ready.file.size : 0;
+            return Math.abs(part - 1) <= 0.03 ? ["the same", " as the original"] : part > 1 ? ["larger", " than the original"] : null;
         };
         // The last one, which may be a step behind a quick hand.
         const sampledLast = () => (redraws() && sampled?.of === ready.file ? sampled : null);
@@ -4319,7 +4375,7 @@
                         await new Promise((done) => { setTimeout(done, 30); });
                     } else {
                         const blob = await saved(from.canvas, type, at);
-                        if (ready?.file === of) redrawn = { of, quality: at, blob };
+                        if (ready?.file === of) { redrawn = { of, quality: at, blob }; settleEven(of, at, blob.size); }
                     }
                 }
             })().catch(() => {
@@ -4354,11 +4410,12 @@
                 ? "Color is at full sharpness here, which helps thin colored text. For a photo, 99% is much smaller and looks alike."
                 : redraws()
                 ? `Saved again as a ${type}. Only the picture itself is kept${along.size || located ? ", and the details you turned on" : ""}.`
-                : "The image itself is left as it is.";
+                : `The image itself is left as it is.${evenAt() === 1 ? " Saving it again would only make it larger."
+                    : evenAt() < QUALITY_TOP && evenAt() ? " From the dotted line on, saving it again makes it no smaller." : ""}`;
         };
         const paintQuality = () => {
             if (!qualityBox) return;
-            if (!canRedraw()) { qualityBox.hidden = true; qualityBox.replaceChildren(); surface = sampled = null; return; }
+            if (!canRedraw()) { qualityBox.hidden = true; qualityBox.replaceChildren(); surface = sampled = even = null; return; }
             if (qualityBox.hidden) return;
             if (!qualityBox.firstChild) {
                 const bar = span("ttl-bar", "");
@@ -4367,7 +4424,7 @@
                 const says = span("quality-says", "");
                 says.setAttribute("aria-hidden", "true");
                 says.append(document.createElement("b"), span("quality-size", ""));
-                bar.append(slider, span("ttl-fill", ""), span("quality-end", "Original"));
+                bar.append(slider, span("ttl-fill", ""), span("quality-even", ""), span("quality-end", "Original"));
                 bar.style.setProperty("--end", String(qualityPart(100)));
                 const line = document.createElement("p");
                 line.className = "quality-line";
@@ -4391,14 +4448,22 @@
                 for (const end of ["pointerup", "pointercancel"]) bar.addEventListener(end, () => { movedAt = -Infinity; });
             }
             const slider = qualityBox.querySelector("input");
-            const size = sizeNow();
+            const [size, beside] = [sizeNow(), besideOriginal()];
+            if (even?.of !== ready.file) {
+                even = { of: ready.file, at: null };
+                findEven(ready.file, ready.still).catch(() => { /* then there is no line */ });
+            }
+            const line = qualityBox.querySelector(".quality-even");
+            line.hidden = !evenAt() || evenAt() === 1 || evenAt() === QUALITY_TOP;
+            if (!line.hidden) line.style.setProperty("--even", String(qualityPart(evenAt())));
             slider.value = String(quality);
-            slider.setAttribute("aria-valuetext", `${qualitySays()}, ${size}`);
+            slider.setAttribute("aria-valuetext", [qualitySays(), size, beside?.join("")].filter(Boolean).join(", "));
             qualityBox.querySelector(".ttl-bar").style.setProperty("--part", String(qualityPart(quality)));
             qualityBox.querySelector(".ttl-bar").classList.toggle("whole", quality === QUALITY_TOP);
             for (const mark of qualityBox.querySelectorAll(".quality-marks button")) mark.classList.toggle("on", Number(mark.value) === quality);
             qualityBox.querySelector("b").textContent = qualitySays();
-            qualityBox.querySelector(".quality-size").textContent = size;
+            // On a narrow phone without its end, or it would take a second line (app.css).
+            qualityBox.querySelector(".quality-size").replaceChildren(size, ...(beside ? [`, ${beside[0]}`, span("quality-than", beside[1])] : []));
             sayQuality();
             paintPiece().catch(() => { /* only a look at it */ });
         };
@@ -4453,7 +4518,7 @@
                 ready = preparing = null;
                 originalBox.checked = false;
                 attached.replaceChildren();
-                redrawn = surface = sampled = null;
+                redrawn = surface = sampled = even = null;
                 paintQuality();
                 paintDetails();
                 updateSubmitLabel();
@@ -4466,7 +4531,7 @@
             along = new Set();
             newEnd = null;
             quality = QUALITY_TOP;
-            redrawn = surface = sampled = null;
+            redrawn = surface = sampled = even = null;
             if (qualityBox) { qualityBox.hidden = true; qualityBox.replaceChildren(); }
             const away = document.createElement("button");
             away.type = "button";
@@ -4522,6 +4587,17 @@
         //
         // XMLHttpRequest, since fetch cannot say how much of it has been sent. `view`
         // is the picture its page shows for a photo few browsers draw.
+        const NOT_CLEANED = 422; // uploads.rs
+        // Once more, or as the original file for an image that could not be cleaned,
+        // which takes its sender's word. Its details then all go, so none is picked.
+        const sendAgain = (up) => {
+            if (up.refused) {
+                for (const of of ["keep", "keywords", "location"]) delete up.fields[of];
+                up.fields.original = "true";
+            }
+            sendFile(up);
+        };
+        const againSays = (up) => (up.refused ? "Share as Original File" : "Try Again");
         const sendFile = (up) => {
             const body = new FormData();
             for (const [k, v] of Object.entries(up.fields)) body.append(k, v);
@@ -4529,7 +4605,7 @@
             body.append("file", up.file, `file${endIn(up.file.name)}`);
             if (up.view) body.append("view", up.view, "view.jpeg");
             const xhr = new XMLHttpRequest();
-            Object.assign(up, { xhr, part: 0, trouble: "" });
+            Object.assign(up, { xhr, part: 0, trouble: "", refused: false });
             xhr.open("PUT", `${API_BASE}/api/v0/files/${encodeURIComponent(up.entry.name)}`);
             xhr.setRequestHeader("Authorization", `Bearer ${up.entry.token}`);
             xhr.responseType = "json";
@@ -4549,6 +4625,7 @@
                     tombstone(up.entry, "deleted");
                     return;
                 }
+                up.refused = xhr.status === NOT_CLEANED;
                 failed(xhr.response?.error || "Could not share the file.");
             });
             xhr.addEventListener("error", () => failed("The upload was cut off."));
@@ -4581,15 +4658,16 @@
                 again = document.createElement("button");
                 again.type = "button";
                 again.className = "redo-btn";
-                again.textContent = "Try Again";
                 line.replaceChildren(bar, words, again);
             }
             bar.value = up.part;
             bar.hidden = again.hidden = false;
-            again.onclick = () => sendFile(up);
+            again.textContent = againSays(up);
+            again.onclick = () => sendAgain(up);
             if (up.trouble) bar.hidden = true;
             else again.hidden = true;
-            const say = up.trouble ? `${up.trouble} People see that at the link for now.`
+            const say = up.refused ? up.trouble
+                : up.trouble ? `${up.trouble} People see that at the link for now.`
                 : up.part >= 1 ? "Finishing\u2026"
                     : "The link works already. It shows people how far the file is.";
             // Read out when it changes, so not at every percent.
@@ -4598,7 +4676,7 @@
         uploadSize = (it) => {
             const up = uploads.get(it.id);
             if (!up) return it.size ? humanSize(it.size) : "";
-            if (up.trouble) return "Cut off";
+            if (up.trouble) return up.refused ? "Not shared" : "Cut off";
             return up.part < 1 ? `${Math.floor(up.part * 100)}% of ${humanSize(up.whole)}` : "Finishing\u2026";
         };
         uploadRetry = (it) => {
@@ -4607,12 +4685,12 @@
             const again = document.createElement("button");
             again.type = "button";
             again.className = "redo-btn history-retry";
-            again.textContent = "Try Again";
-            again.setAttribute("aria-label", `Try Again, ${up.entry.name}`);
+            again.textContent = againSays(up);
+            again.setAttribute("aria-label", `${againSays(up)}, ${up.entry.name}`);
             again.addEventListener("click", () => {
                 // It goes away with the click, and the focus with it.
                 again.closest(".history-item")?.querySelector(".history-dots")?.focus({ preventScroll: true });
-                sendFile(up);
+                sendAgain(up);
             });
             return again;
         };
@@ -4641,12 +4719,9 @@
             paintFile(file);
             const lost = (file.not_kept ?? []).map((name) => inWords(name.replace(/^(iptc|xmp):/, "")));
             const missing = lost.length ? `Could not be copied, and so removed: ${lost.join(", ")}.` : "";
-            // The same words as views.rs `not_shown_note` and `warned_note`.
-            const note = file.not_shown
-                ? `${file.not_shown === "too_large" ? `This image is over ${fileInput.dataset.imageLimit}, too large to clean here` : "This image could not be cleaned"}, so it was shared as the original file, with hidden details, such as where it was taken.`
-                : "";
+            // The same words as views.rs `warned_note`.
             const warned = { program: "Whoever opens the link is told that it appears to be a program.", misnamed: "Its name does not match what is in it, and whoever opens the link is told so." }[file.warning];
-            const notes = [resultNoteEl.textContent, note, missing, warned].filter(Boolean);
+            const notes = [resultNoteEl.textContent, missing, warned].filter(Boolean);
             resultNoteEl.textContent = notes.join(" ");
             resultNoteEl.hidden = !notes.length;
         };
@@ -4662,7 +4737,8 @@
             if (sending || chosenFile() !== file) return;
             if (!await settleName()) { if (!asking) nameInput()?.focus(); return; }
             if (sending || chosenFile() !== file) return;
-            const original = originalBox.checked;
+            // Also one too large to clean, as the form says before it is sent (fileNote).
+            const original = originalBox.checked || (isPicture(file) && !cleanable(file));
             const fields = { original: String(original) };
             if (redraws() && !redrawnNow()) await redraw();
             if (sending || chosenFile() !== file) return;

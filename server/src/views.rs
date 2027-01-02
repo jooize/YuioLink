@@ -56,7 +56,7 @@ fn asset_stamp() -> &'static str {
             include_str!("../static/preview.js"),
             include_str!("../static/photo.js"),
             include_str!("../static/arriving.js"),
-            include_str!("../static/again.js"),
+            include_str!("../static/pin.js"),
             crate::variation::client_table(),
             crate::joining::client_table(),
             crate::details::client_table(),
@@ -89,7 +89,7 @@ fn asset_stamp() -> &'static str {
 /// only while Local History is on) goes on the root before the window is drawn,
 /// so the page never lays out at the default width first.
 ///
-/// What is pinned (again.js) stands in the same list, saved history or not, and is
+/// What is pinned (pin.js) stands in the same list, saved history or not, and is
 /// counted as covered rows, which is how it starts.
 ///
 /// The keys and the shape are app.js's (`HISTORY_KEY` and friends); this is the
@@ -203,7 +203,7 @@ pub(crate) fn document_short(title: &str, body: Markup, scripts: Markup) -> Mark
 fn document_link(title: &str, head_extra: Markup, body: Markup, scripts: Markup) -> Markup {
     // First, since it copies what a later script changes. It is on all of them
     // because a name is used again, and an older link's may have been pinned.
-    let scripts = html! { (script_tag("/static/again.js")) (scripts) };
+    let scripts = html! { (script_tag("/static/pin.js")) (scripts) };
     document_shell(title, head_extra, false, true, body, None, scripts)
 }
 
@@ -1117,14 +1117,10 @@ pub fn result_page(link: &CreatedLink, redo: Option<&ResultRedo>) -> Markup {
     let crowded = (max_uses.is_none() && !secret && words > 1).then(|| {
         format!("Short names are in high demand right now, so this link uses {words} words.")
     });
-    let details = file.and_then(|f| f.not_shown).map(not_shown_note);
     let warned = file
         .and_then(|f| f.warning)
         .map(|w| warned_note(w).to_owned());
-    let notes: Vec<String> = [refusal, details, warned, crowded]
-        .into_iter()
-        .flatten()
-        .collect();
+    let notes: Vec<String> = [refusal, warned, crowded].into_iter().flatten().collect();
     let note = (!notes.is_empty()).then(|| notes.join(" "));
     let trimmed = content.trim();
     let snippet: String = trimmed.chars().take(1000).collect();
@@ -1488,22 +1484,6 @@ fn file_warning(f: &FileInfo) -> Option<String> {
     }
 }
 
-/// What it says instead when an image had to become a file.
-fn not_shown_note(why: files::NotShown) -> String {
-    match why {
-        files::NotShown::TooLarge => format!(
-            "This image is over {}, too large to clean here, so it was shared as the original \
-             file, with hidden details, such as where it was taken.",
-            files::human_size(files::IMAGE_MAX)
-        ),
-        files::NotShown::Unreadable => {
-            "This image could not be cleaned, so it was shared as the original file, with \
-             hidden details, such as where it was taken."
-                .to_owned()
-        }
-    }
-}
-
 /// A file's page: an unlimited link's, or a one-time link's for the browser that
 /// just revealed it.
 pub struct FileView<'a> {
@@ -1776,15 +1756,10 @@ fn blind_reveal_block(i: &Interstitial) -> Markup {
         span.pv-blind { (line) }
         form.pv-form method="post" action=(format!("/{}/reveal", i.name)) {
             button class=(REVEAL_BTN) type="submit" { (button) }
-            // Asks for a reload to work for a while, which takes script: again.js
-            // enables it. A file has its own ten minutes.
-            @if !matches!(i.target, Target::File) {
-                input #again-ask type="hidden" name="again" value="1" disabled;
-            }
         }
-        // Without script nothing can be kept, so say it while there is time.
+        // While there is time to have something to copy it to.
         @if !matches!(i.target, Target::File) {
-            p.pv-meta.no-script { "It is shown once. Copy what you need before you leave the page." }
+            p.pv-meta { "It is shown once. Copy what you need before you leave the page." }
         }
         div.pv-badge-wrap { span.pv-badge.once { "Opens Once" } }
         p.pv-meta { "Expires in " (humanize_expires_in(i.expires_at)) }
@@ -3938,19 +3913,10 @@ pub struct RevealedView<'a> {
     pub base_host: &'a str,
     pub name: &'a str,
     pub target: RevealedTarget<'a>,
-    pub again: Option<Again>,
-}
-
-/// That a reload shows a revealed link again (see [`crate::again`]).
-pub struct Again {
-    /// Until when, in Unix seconds.
-    pub until: i64,
-    /// The locked copy for the tab to keep; `None` when it has it already.
-    pub locked: Option<String>,
 }
 
 /// In the corner opposite the way home: keeps what a one-time link showed in this
-/// browser, readable, until it is pressed again (`again.js`). Its needle points down
+/// browser, readable, until it is pressed again (`pin.js`). Its needle points down
 /// and to the left, and it is filled while something is pinned.
 fn pin_chip() -> Markup {
     html! {
@@ -3972,7 +3938,7 @@ fn pin_chip() -> Markup {
 /// refresh or revisit won't show it again — the page says so up front.
 pub fn revealed_page(r: RevealedView) -> Markup {
     let back = html! { (home_chip("/", "Create New Link")) (pin_chip()) };
-    let note = revealed_note(r.again.as_ref());
+    let note = revealed_note();
     match r.target {
         RevealedTarget::Redirect { uri, href } => {
             // The same render-time allowlist check the interstitial makes. This
@@ -4015,40 +3981,24 @@ pub fn revealed_page(r: RevealedView) -> Markup {
     }
 }
 
-/// What became of a one-time link's contents, under them, and whether a reload
-/// shows them again. `again.js` keeps it true as time goes; its buttons need script.
-/// What it says while pinned lies under it, unseen, so that pinning moves nothing.
-fn revealed_note(again: Option<&Again>) -> Markup {
-    let left = again.map(|a| (a.until - now_unix()).max(0));
+/// What became of a one-time link's contents, under them. The copy went to this page
+/// and the row was redacted before the page was sent, so a reload cannot bring it back.
+/// (A nightly backup may hold it, as the terms say.) What it says while pinned lies
+/// under it, unseen, so that pinning moves nothing (`pin.js`).
+fn revealed_note() -> Markup {
     html! {
-        div.pv-revealed #revealed data-until=[again.map(|a| a.until)]
-            data-locked=[again.and_then(|a| a.locked.as_deref())] {
+        div.pv-revealed #revealed {
             div.pv-revealed-says {
                 p #revealed-say {
-                    "Deleted from the server. "
-                    @if let Some(left) = left {
-                        "Reloading shows it again for " (humanize_left(left)) "."
-                    } @else {
-                        "Reloading won\u{2019}t bring it back."
-                    }
+                    "Deleted from the server. Reloading won\u{2019}t bring it back."
+                    span.pv-pin-hint { " Copy it, or pin it, to keep it." }
                 }
                 p.unsaid #revealed-pinned {
                     "This browser keeps a readable copy until you unpin it. "
                     "Safari clears it after a week without use."
                 }
             }
-            div.pv-revealed-do {
-                button #revealed-forget type="button" hidden[again.is_none()] { "Delete Now" }
-            }
         }
-    }
-}
-
-/// How much longer a reload works, as `again.js` says it too.
-fn humanize_left(secs: i64) -> String {
-    match (secs + 59) / 60 {
-        0 | 1 => "one more minute".to_owned(),
-        n => format!("{n} more minutes"),
     }
 }
 
@@ -4661,7 +4611,7 @@ pub fn gone_page(expires_at: Option<&str>) -> Markup {
         }
         a.btn.btn-block href="/" { "Create a New Link" }
     };
-    document_short("YuioLink — Link Gone", body, script_tag("/static/again.js"))
+    document_short("YuioLink — Link Gone", body, script_tag("/static/pin.js"))
 }
 
 /// 404 Not Found: nothing here — expired, recycled, or never existed. Framed as
@@ -4678,7 +4628,7 @@ pub fn not_found_page() -> Markup {
     document_short(
         "YuioLink — Link Not Found",
         body,
-        script_tag("/static/again.js"),
+        script_tag("/static/pin.js"),
     )
 }
 
@@ -4742,11 +4692,11 @@ pub fn help_page(base_url: &str) -> Markup {
                 "The recipient sees a preview first and chooses to reveal, so a chat unfurler "
                 "or a prefetch cannot burn it on the way. If they find it already spent, "
                 "someone else opened it first — which is worth knowing. "
-                "For ten minutes, a reload shows it again in the same browser tab: the tab keeps a "
-                "locked copy, and the server only the key to it. To keep it longer, pin it with "
+                "Text or an address is shown once, and a reload won\u{2019}t bring it back. To keep "
+                "it, copy it, or pin it with "
                 "the button in the corner. A readable copy then stays in that browser, listed on the "
                 "front page, until it is unpinned. Safari clears it after a week without use. "
-                "Without JavaScript the link is shown once."
+                "A file can be opened for ten minutes, by the browser that revealed it."
             }
         }
 

@@ -167,10 +167,10 @@ mod tests {
     /// listed here would escape the sink check below, so the list is checked
     /// against the directory too.
     const SCRIPTS: [(&str, &str); 6] = [
-        ("again.js", include_str!("../static/again.js")),
         ("app.js", include_str!("../static/app.js")),
         ("arriving.js", include_str!("../static/arriving.js")),
         ("photo.js", include_str!("../static/photo.js")),
+        ("pin.js", include_str!("../static/pin.js")),
         ("preview.js", include_str!("../static/preview.js")),
         ("text.js", include_str!("../static/text.js")),
     ];

@@ -714,7 +714,7 @@
         document.fonts?.addEventListener?.("loadingdone", place);
     };
 
-    // Also when it comes after the page, for contents that again.js put there.
+    // Also when it comes after the page, for contents that pin.js put there.
     const ready = (start) => {
         if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
         else queueMicrotask(start);

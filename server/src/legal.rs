@@ -39,6 +39,7 @@ pub const VERSIONS: &[TermsEntry] = &[
     ("2026-12-30T190000Z", terms_2026_12_30),
     ("2027-01-01T220000Z", terms_2027_01_01),
     ("2027-01-02T013000Z", terms_2027_01_02),
+    ("2027-01-02T143000Z", terms_2027_01_02_once),
 ];
 
 /// One entry of [`VERSIONS`]: the id and the function that renders that text.
@@ -591,8 +592,6 @@ fn terms_2027_01_01() -> Markup {
 
 /// The fifth version: [`terms_2027_01_01`] with an address to report a link to, and
 /// without the cookie for reloads, which the tab's own copy does without.
-///
-/// `terms_check.rs` has the sentence here that covers each thing the code keeps.
 fn terms_2027_01_02() -> Markup {
     html! {
         p.help-p {
@@ -630,6 +629,117 @@ fn terms_2027_01_02() -> Markup {
             "Delete Now ends it at once. If you pin what you see, a readable copy stays in "
             "your browser until you unpin it, or the browser clears it, as Safari does after "
             "a week in which you don't use this site."
+        }
+        p.help-p {
+            strong { "Deleted means removed, not destroyed." }
+            " We don't wipe the disk, and whoever opened your link may have kept a "
+            "copy. A backup made each night copies what we keep on disk, except the files "
+            "themselves, and stays for up to seven more nights. That includes a one-time link "
+            "nobody had opened yet. Don't share what you couldn't bear to have get out."
+        }
+        p.help-p {
+            "A public link has a short name that anyone can guess. For anything private, "
+            "make it secret or one-time."
+        }
+
+        h3.help-h #stored { "What we keep" }
+        p.help-p {
+            "There are no accounts, no ads and no tracking. We keep what you share, when "
+            "you made the link and when it ends, whether it has been opened if it works "
+            "once, and a fingerprint of the key your browser deletes it with. "
+            "For a file we keep its size, type and checksum, the name it was given, and the "
+            "caption, keywords, location and other details you chose to share. We also note "
+            "whether its sender was invited."
+        }
+        p.help-p {
+            "If you were invited to share files, we keep who the invite was for, until when "
+            "it lasts, a fingerprint of the cookie in each browser that accepted it, and "
+            "which files came with it."
+        }
+        p.help-p {
+            "We count how many links are made, shown and opened each day. The "
+            a href="/stats" { "counts" }
+            " don't say which links, or whose."
+        }
+        p.help-p {
+            "Your network address is used to stop abuse. It is held in memory for that, with "
+            "the names of links to files you shared without an invite, "
+            "and may be in the server's logs for a short time. We do all this only to keep "
+            "the service working, which the law calls a legitimate interest. The company "
+            "we rent the server from stores the data for us. Nobody else gets it."
+        }
+        p.help-p {
+            "Your link history stays in your browser. It is saved there, with how you left "
+            "the page, only if you turn that on. There are two cookies. One lets you "
+            "see a one-time link you have revealed, and lasts for ten minutes at most. One "
+            "remembers that you were invited."
+        }
+
+        h3.help-h #rights { "Your rights" }
+        p.help-p {
+            "You can ask what we have about you, and ask us to correct or delete it, or "
+            "object to our keeping it: "
+            span.ph { "operator contact — to be published" }
+            ". We usually can't tell whose a link is, so send its name. If you think we "
+            "handle your data badly, you can complain to the data protection authority "
+            "where you live. In Sweden that is IMY."
+        }
+
+        h3.help-h #warranty { "No promises" }
+        p.help-p {
+            "This is free, and it comes as it is. It may break, change or close. Keep "
+            "your own copy of anything you care about. As far as the law allows, we are "
+            "not responsible for what you lose by using it, or for what others share. "
+            "Swedish law applies, and you keep every right the law gives you where you live."
+        }
+
+        h3.help-h #changes { "Changes" }
+        p.help-p {
+            "When this page changes, the new version gets a date. The old ones stay "
+            "readable, listed below."
+        }
+    }
+}
+
+/// The sixth version: [`terms_2027_01_02`], where a reload no longer shows a one-time
+/// link again, since nothing is kept that could.
+///
+/// `terms_check.rs` has the sentence here that covers each thing the code keeps.
+fn terms_2027_01_02_once() -> Markup {
+    html! {
+        p.help-p {
+            "YuioLink is a free hobby project, run by jooize in Sweden. By creating a "
+            "link you agree to what is on this page."
+        }
+
+        h3.help-h #use { "Be decent" }
+        p.help-p {
+            "Don't share anything illegal, harmful or not yours to share: no scams, "
+            "malware, spam or harassment, and nobody's private things. We may remove "
+            "any link, and stop anyone from sharing, at any time."
+        }
+        p.help-p {
+            "To report a link, send its name and what is wrong with it to "
+            a href="mailto:abuse@yuio.link" { "abuse@yuio.link" }
+            ". A person reads it."
+        }
+
+        h3.help-h #retention { "Everything ends" }
+        p.help-p {
+            "Every link stops working "
+            strong { "within seven days" }
+            ". Then we delete what it held, usually within minutes. You can delete a link "
+            "sooner, from the browser you made it in."
+        }
+        p.help-p {
+            "What a one-time link held is deleted when it is first shown. A file is "
+            "deleted ten minutes after that, so that it can be downloaded."
+        }
+        p.help-p {
+            "So a one-time text or address is shown once, and reloading the page won't bring "
+            "it back. If you pin what you see, a readable copy stays in your browser until you "
+            "unpin it, or the browser clears it, as Safari does after a week in which you don't "
+            "use this site."
         }
         p.help-p {
             strong { "Deleted means removed, not destroyed." }
@@ -1036,6 +1146,10 @@ mod tests {
         (
             "2027-01-02T013000Z",
             "14113356dc14c0e60b87b0c8dad42ab055cf362016247d6dd65975975a97cb19",
+        ),
+        (
+            "2027-01-02T143000Z",
+            "b20b97d3f25cd22d3e39a4297c1469cd021c7303461158ea8bebbef46be53a0b",
         ),
     ];
 

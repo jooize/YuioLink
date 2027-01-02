@@ -100,7 +100,7 @@ give the pass up.
 | A harmful download | Nothing. The page says that files are not checked. | The recipient has to trust the sender. |
 | A name that shows one extension and has another | Hidden and control characters are taken out on arrival, and the shown name is the saved one. A sender can change the extension, after a question in the form, and the page says when the contents are something else (next row). | Letters that look like others. |
 | A name that says something else than the file holds | The first bytes are compared with the extension, and the page says when they disagree, or when it appears to be a program (`server/src/holds.rs`). | Only common types are known, and only by how they begin. It is silent when unsure. This is no check for harm. |
-| An image telling where it was taken, or by whom | Its name goes unless the sender picks it. JPEG, PNG, WebP, GIF, HEIC, AVIF and JPEG XL keep a list of what stays (picture, color, which way up), and all else goes, with anything appended after the picture. An image this cannot be done to becomes a file. | What the picture itself shows, and a caption or place the sender chose to share. |
+| An image telling where it was taken, or by whom | Its name goes unless the sender picks it. JPEG, PNG, WebP, GIF, HEIC, AVIF and JPEG XL keep a list of what stays (picture, color, which way up), and all else goes, with anything appended after the picture. An image this cannot be done to is refused (422), unless its sender asks for the original. | What the picture itself shows, and a caption or place the sender chose to share. |
 | A file telling more than its sender knows | It is kept as it was sent, and both the sender and the recipient are told so. | Whatever is in it: a document's author, a video's place. |
 | An address that comes to show something else | A link's name is used again once it has expired, so nothing on another site may lean on it. A file's own address holds a random part made for it, and shows that file or nothing. | |
 | A file outliving its link | Deleted at the next sweep (a minute) after it expires, or at once when its creator deletes it. Never in the database, so never in its backups. Its name, caption and place are in the database until then, and in the nightly backups for a week. | Copies people saved. A disk's own snapshots, if the host takes them. |
@@ -133,6 +133,12 @@ Camera **raw** files are files, kept as they were sent.
 Everything else is a **file**. So is an image sent with `original=true`, which
 the form's menu calls File. A cleaned copy is then kept beside it, and its
 page offers both.
+
+An image that cannot be cleaned, since it is over 32 MB or not understood, is never
+shared with its hidden details for want of a way to remove them. It is refused, and
+nothing of it is kept, until its sender asks for the original. The form knows a large
+one beforehand, says so, and then asks for the original itself. For one the server does
+not understand, the button that tries again becomes Share as Original File.
 
 A file's page says whether it has the **original**, since a recipient cannot tell:
 
@@ -188,6 +194,11 @@ can come along have a switch:
   `server/src/notes.rs`), so a request writes nothing of its own into a file. They go
   into every format but GIF, and IPTC only into a JPEG.
 
+The form says so where it cannot read all of them: when a file's notes are packed in a
+way this browser cannot unpack, or its reader did not load or gave up on the file. And
+of an image that goes as a File it says "at least", since other programs may find more
+in it than ExifReader does.
+
 The button **Details**, beside the one for the place, sets many at once: none, the
 camera and its settings, or all. Turning the place off also turns off every other
 detail that names one, such as a city.
@@ -201,7 +212,8 @@ keep their place in the block, since they often point into themselves by it.
 In a HEIC or AVIF nothing may move, so the chosen details are added at its end and
 its table of places points there (`server/src/heif.rs`). In a JPEG XL they are boxes of
 their own after the picture. Its details are most often compressed, and Chrome cannot
-read those, so there the form does not list them. They are removed all the same.
+read those, so there the form does not list them, and says so (`isPacked` in app.js). They
+are removed all the same.
 
 A detail that was named and could not be copied after all is removed, and the answer
 names it (`file.not_kept`). That is one over 65 KB with the rest of its block, or
@@ -237,10 +249,10 @@ much is left of a pattern of one step up or down in 256, added to each pixel.
 | 100% | 100% | 94 | 98% | 100% | 93 | 97% |
 
 So the steps to press are 50, 70, 85 and 95, each of which looks different from the next
-in at least one of them, and 99, the most that is worth its size. Up to 99% both browsers
+in at least one of them, 99, the most that is worth its size for a photo, and 100. Up to 99% both browsers
 keep color at half the width and height, and at 100% in full, which is most of the jump
 in size. So 100% helps little but thin colored lines and letters, as in a screenshot, and
-it is only reached by the bar itself. It is not the original, which is the bar's right end.
+the form says so there. It is not the original, which is the bar's right end.
 
 Safari's numbers mean other things than Chrome's: its 60% looks like 85% in Chrome, and
 below 10% it goes no lower.
@@ -254,6 +266,11 @@ save left. The same twelve photos, first saved as a JPEG by Chrome and then agai
 | 90% | 1.2 | 1.6 | 2.7 |
 | 95% | 1.0 | 1.3 | 2.1 |
 | 99% | 0.6 | 1.0 | 1.5 |
+
+So a dotted line on the bar marks the least quality at which the new picture would be no
+smaller than the original, and past it the size says "larger than the original". It is
+found when the bar opens, by halves, from tiles of the picture (`findEven` in app.js), and
+corrected by a step when a whole one is saved beside it.
 
 Only the new picture is sent (`redrawn=true`). When some of the hidden details are to
 stay, the photo they are copied from goes along, as the `file` with the new one as

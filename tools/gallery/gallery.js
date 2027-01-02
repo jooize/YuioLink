@@ -7,7 +7,7 @@ import { visit, visitor, restore } from "./make.js";
 const START = 560; // a frame's height before its page is known
 const MOST = 1500; // a longer page scrolls in its frame
 const PATIENCE = 10000;
-const PINS = "yuiolink:pins"; // again.js
+const PINS = "yuiolink:pins"; // pin.js
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
