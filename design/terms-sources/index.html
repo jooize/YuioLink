@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terms with the code beside them</title><style>
+:root { color-scheme: light dark; --bg: light-dark(#e4e8fb, #14151f); --card: light-dark(#edf1fe, #262a42); --well: light-dark(#fff, #1b1e30);
+  --text: light-dark(#1d1d1f, #f2f2f7); --dim: light-dark(#5d5f6b, #a9abba); --link: light-dark(#0062d8, #5aa9ff); --line: light-dark(#cdd4ee, #3b4060); }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 28px 18px 60px; background: var(--bg); color: var(--text); font: 15px/1.55 -apple-system, system-ui, sans-serif; }
+a { color: var(--link); text-decoration: none; } a:hover { text-decoration: underline; }
+.intro, .both { max-width: 1180px; margin: 0 auto; }
+.intro h1 { font-size: 24px; margin: 0 0 6px; } .intro p { max-width: 720px; margin: 6px 0; }
+.both { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; margin-top: 22px; align-items: start; }
+@media (max-width: 900px) { .both { grid-template-columns: minmax(0, 1fr); } }
+.view > p { margin: 0 4px 8px; font-weight: 600; } .view > p span { font-weight: 400; color: var(--dim); }
+.sheet { background: var(--card); border-radius: 26px; padding: 24px 26px; }
+.sheet h2 { font-size: 17px; margin: 24px 0 4px; } .sheet p { margin: 8px 0; }
+.ref { font-size: 11px; line-height: 0; vertical-align: 5px; margin-left: 2px; padding: 1px 4px; border-radius: 7px; background: light-dark(#d9e0fb, #3a4169); font-weight: 600; }
+.ulist ul { list-style: none; padding: 0; margin: 0; } .ulist li p { margin: 0; padding: 6px 0 6px 30px; position: relative; border-top: 1px solid var(--line); }
+.ulist .n { position: absolute; left: 0; width: 22px; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+.ulist code { display: block; font: 12px/1.4 ui-monospace, monospace; color: var(--dim); overflow-wrap: anywhere; }
+:target { color: var(--text) !important; font-weight: 700; }
+pre { margin: 0; background: var(--well); border-radius: 18px; padding: 22px; font: 12px/1.6 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style></head><body>
+<div class="intro"><h1>The terms, with the code beside them</h1>
+<p>One file, written in AsciiDoc. On the left is what it becomes at /legal. On the right is the file itself, which is also what the fingerprint is made of.</p>
+<p>The links go to the code of v0.19.2, so they open once that release is pushed.</p></div>
+<div class="both">
+<section class="view"><p>The page <span>/legal</span></p><div class="sheet"><div id="preamble">
+<div class="sectionbody">
+<div class="paragraph">
+<p>YuioLink is a free hobby project, run by jooize in Sweden.
+By creating a link you agree to what is on this page.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_be_decent">Be decent</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Don&#8217;t share anything illegal, harmful or not yours to share: no scams, malware, spam or harassment, and nobody&#8217;s private things.
+We may remove any link, and stop anyone from sharing, at any time.</p>
+</div>
+<div class="paragraph">
+<p>To report a link, send its name and what is wrong with it to <a href="mailto:abuse@yuio.link">abuse@yuio.link</a>.
+A person reads it.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_everything_ends">Everything ends</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Every link stops working <strong>within seven days</strong>.<a class="ref" id="from-week" href="#week" title="Where the code does this">1</a>
+Then we delete what it held, usually within minutes.<a class="ref" id="from-sweep" href="#sweep" title="Where the code does this">2</a>
+You can delete a link sooner, from the browser you made it in.<a class="ref" id="from-delete" href="#delete" title="Where the code does this">3</a></p>
+</div>
+<div class="paragraph">
+<p>What a one-time link held is deleted when it is first shown.<a class="ref" id="from-once" href="#once" title="Where the code does this">4</a>
+A file is deleted ten minutes after that, so that it can be downloaded.<a class="ref" id="from-file" href="#file" title="Where the code does this">5</a></p>
+</div>
+<div class="paragraph">
+<p>Reloading the page shows a one-time text or address again for up to ten minutes.<a class="ref" id="from-reload" href="#reload" title="Where the code does this">6</a>
+For that, your browser tab keeps a locked copy, and we keep the key to it, in memory only.<a class="ref" id="from-key" href="#key" title="Where the code does this">7</a>
+Neither can be read without the other.
+Delete Now ends it at once.
+If you pin what you see, a readable copy stays in your browser until you unpin it, or the browser clears it, as Safari does after a week in which you don&#8217;t use this site.<a class="ref" id="from-pin" href="#pin" title="Where the code does this">8</a></p>
+</div>
+<div class="paragraph">
+<p><strong>Deleted means removed, not destroyed.</strong>
+We don&#8217;t wipe the disk, and whoever opened your link may have kept a copy.
+A backup made each night copies what we keep on disk, except the files themselves, and stays for up to seven more nights.<a class="ref" id="from-backup" href="#backup" title="Where the code does this">9</a>
+That includes a one-time link nobody had opened yet.
+Don&#8217;t share what you couldn&#8217;t bear to have get out.</p>
+</div>
+<div class="paragraph">
+<p>A public link has a short name that anyone can guess.
+For anything private, make it secret or one-time.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_we_keep">What we keep</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>There are no accounts, no ads and no tracking.
+We keep what you share, when you made the link and when it ends, whether it has been opened if it works once, and a fingerprint of the key your browser deletes it with.<a class="ref" id="from-links" href="#links" title="Where the code does this">10</a>
+For a file we keep its size, type and checksum, the name it was given, and the caption, keywords, location and other details you chose to share.
+We also note whether its sender was invited.</p>
+</div>
+<div class="paragraph">
+<p>If you were invited to share files, we keep who the invite was for, until when it lasts, a fingerprint of the cookie in each browser that accepted it, and which files came with it.<a class="ref" id="from-invites" href="#invites" title="Where the code does this">11</a></p>
+</div>
+<div class="paragraph">
+<p>We count how many links are made, shown and opened each day.
+The counts don&#8217;t say which links, or whose.<a class="ref" id="from-counts" href="#counts" title="Where the code does this">12</a></p>
+</div>
+<div class="paragraph">
+<p>Your network address is used to stop abuse.
+It is held in memory for that, with the names of links to files you shared without an invite, and may be in the server&#8217;s logs for a short time.<a class="ref" id="from-address" href="#address" title="Where the code does this">13</a>
+We do all this only to keep the service working, which the law calls a legitimate interest.
+The company we rent the server from stores the data for us.
+Nobody else gets it.</p>
+</div>
+<div class="paragraph">
+<p>Your link history stays in your browser.
+It is saved there, with how you left the page, only if you turn that on.<a class="ref" id="from-history" href="#history" title="Where the code does this">14</a>
+There are two cookies.
+One lets you see a one-time link you have revealed, and lasts for ten minutes at most.<a class="ref" id="from-reveal" href="#reveal" title="Where the code does this">15</a>
+One remembers that you were invited.<a class="ref" id="from-pass" href="#pass" title="Where the code does this">16</a></p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_your_rights">Your rights</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>You can ask what we have about you, and ask us to correct or delete it, or object to our keeping it: operator contact, to be published.
+We usually can&#8217;t tell whose a link is, so send its name.
+If you think we handle your data badly, you can complain to the data protection authority where you live.
+In Sweden that is IMY.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_no_promises">No promises</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>This is free, and it comes as it is.
+It may break, change or close.
+Keep your own copy of anything you care about.
+As far as the law allows, we are not responsible for what you lose by using it, or for what others share.
+Swedish law applies, and you keep every right the law gives you where you live.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_changes">Changes</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>When this page changes, the new version gets a date.
+The old ones stay readable.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_in_the_code">In the code</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Where the code does what is said above, as it was when these terms began.</p>
+</div>
+<div class="ulist bibliography">
+<ul class="bibliography">
+<li>
+<p><span class="n" id="week">1</span> <a href="https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/config.rs#L16">The longest time a link can have</a> <code>server/src/config.rs, line 16</code></p>
+</li>
+<li>
+<p><span class="n" id="sweep">2</span> <a href="https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/db.rs#L435">Deleting what has ended, every minute</a> <code>server/src/db.rs, line 435</code></p>
+</li>
+<li>
+<p><span class="n" id="delete">3</span> <a href="https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/db.rs#L406">Deleting a link</a> <code>server/src/db.rs, line 406</code></p>
+</li>
+<li>
+<p><span class="n" id="once">4</span> <a href="https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/db.rs#L215">Showing a one-time link and deleting what it held</a> <code>server/src/db.rs, line 215</code></p>
+</li>
+<li>
+<p><span class="n" id="file">5</span> <a href="https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/db.rs#L247">A one-time file&#8217;s ten minutes</a> <code>server/src/db.rs, line 247</code></p>
+</li>
+<li>
+<p><span class="n" id="reload">6</span> <a href="https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/again.rs#L25">The ten minutes</a> <code>server/src/again.rs, line 25</code></p>
+</li>
+<li>
+<p><span class="n" id="key">7</span> <a href="https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/again.rs#L61">Locking the copy, and keeping its key</a> <code>server/src/again.rs, line 61</code></p>
+</li>
+<li>
+<p><span class="n" id="pin">8</span> <a href="https://github.com/jooize/YuioLink/blob/v0.19.2/server/static/again.js#L30">Pinning and unpinning</a> <code>server/static/again.js, line 30</code></p>
+</li>
+<li>
+<p><span class="n" id="backup">9</span> <a href="https://github.com/jooize/YuioLink/blob/v0.19.2/deploy/yuiolink-backup.bash#L19">The nightly backup</a> <code>deploy/yuiolink-backup.bash, line 19</code></p>
+</li>
+<li>
+<p><span class="n" id="links">10</span> <a href="https://github.com/jooize/YuioLink/blob/v0.19.2/server/migrations/0009_files.sql#L10">The table of links</a> <code>server/migrations/0009_files.sql, line 10</code></p>
+</li>
+<li>
+<p><span class="n" id="invites">11</span> <a href="https://github.com/jooize/YuioLink/blob/v0.19.2/server/migrations/0009_files.sql#L74">The table of invites</a> <code>server/migrations/0009_files.sql, line 74</code></p>
+</li>
+<li>
+<p><span class="n" id="counts">12</span> <a href="https://github.com/jooize/YuioLink/blob/v0.19.2/server/migrations/0005_stats.sql#L13">The table of counts</a> <code>server/migrations/0005_stats.sql, line 13</code></p>
+</li>
+<li>
+<p><span class="n" id="address">13</span> <a href="https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/ratelimit.rs#L28">Counting by network address</a> <code>server/src/ratelimit.rs, line 28</code></p>
+</li>
+<li>
+<p><span class="n" id="history">14</span> <a href="https://github.com/jooize/YuioLink/blob/v0.19.2/server/static/app.js#L881">Saving the history</a> <code>server/static/app.js, line 881</code></p>
+</li>
+<li>
+<p><span class="n" id="reveal">15</span> <a href="https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/web.rs#L909">The cookie of a revealed link</a> <code>server/src/web.rs, line 909</code></p>
+</li>
+<li>
+<p><span class="n" id="pass">16</span> <a href="https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/invites.rs#L67">The cookie of an invite</a> <code>server/src/invites.rs, line 67</code></p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+</div></section>
+<section class="view"><p>The file <span>/legal/2027-01-02T013000Z.txt</span></p><pre>= YuioLink Terms
+
+// The version these follow, by its SHA-256:
+// 88a55a65bd27f3ba21ff8fe36166b88cd722c9ce09f8ce892413d9d48a431d45
+
+YuioLink is a free hobby project, run by jooize in Sweden.
+By creating a link you agree to what is on this page.
+
+== Be decent
+
+Don't share anything illegal, harmful or not yours to share: no scams, malware, spam or harassment, and nobody's private things.
+We may remove any link, and stop anyone from sharing, at any time.
+
+To report a link, send its name and what is wrong with it to abuse@yuio.link.
+A person reads it.
+
+== Everything ends
+
+Every link stops working *within seven days*. &lt;&lt;week&gt;&gt;
+Then we delete what it held, usually within minutes. &lt;&lt;sweep&gt;&gt;
+You can delete a link sooner, from the browser you made it in. &lt;&lt;delete&gt;&gt;
+
+What a one-time link held is deleted when it is first shown. &lt;&lt;once&gt;&gt;
+A file is deleted ten minutes after that, so that it can be downloaded. &lt;&lt;file&gt;&gt;
+
+Reloading the page shows a one-time text or address again for up to ten minutes. &lt;&lt;reload&gt;&gt;
+For that, your browser tab keeps a locked copy, and we keep the key to it, in memory only. &lt;&lt;key&gt;&gt;
+Neither can be read without the other.
+Delete Now ends it at once.
+If you pin what you see, a readable copy stays in your browser until you unpin it, or the browser clears it, as Safari does after a week in which you don't use this site. &lt;&lt;pin&gt;&gt;
+
+*Deleted means removed, not destroyed.*
+We don't wipe the disk, and whoever opened your link may have kept a copy.
+A backup made each night copies what we keep on disk, except the files themselves, and stays for up to seven more nights. &lt;&lt;backup&gt;&gt;
+That includes a one-time link nobody had opened yet.
+Don't share what you couldn't bear to have get out.
+
+A public link has a short name that anyone can guess.
+For anything private, make it secret or one-time.
+
+== What we keep
+
+There are no accounts, no ads and no tracking.
+We keep what you share, when you made the link and when it ends, whether it has been opened if it works once, and a fingerprint of the key your browser deletes it with. &lt;&lt;links&gt;&gt;
+For a file we keep its size, type and checksum, the name it was given, and the caption, keywords, location and other details you chose to share.
+We also note whether its sender was invited.
+
+If you were invited to share files, we keep who the invite was for, until when it lasts, a fingerprint of the cookie in each browser that accepted it, and which files came with it. &lt;&lt;invites&gt;&gt;
+
+We count how many links are made, shown and opened each day.
+The counts don't say which links, or whose. &lt;&lt;counts&gt;&gt;
+
+Your network address is used to stop abuse.
+It is held in memory for that, with the names of links to files you shared without an invite, and may be in the server's logs for a short time. &lt;&lt;address&gt;&gt;
+We do all this only to keep the service working, which the law calls a legitimate interest.
+The company we rent the server from stores the data for us.
+Nobody else gets it.
+
+Your link history stays in your browser.
+It is saved there, with how you left the page, only if you turn that on. &lt;&lt;history&gt;&gt;
+There are two cookies.
+One lets you see a one-time link you have revealed, and lasts for ten minutes at most. &lt;&lt;reveal&gt;&gt;
+One remembers that you were invited. &lt;&lt;pass&gt;&gt;
+
+== Your rights
+
+You can ask what we have about you, and ask us to correct or delete it, or object to our keeping it: operator contact, to be published.
+We usually can't tell whose a link is, so send its name.
+If you think we handle your data badly, you can complain to the data protection authority where you live.
+In Sweden that is IMY.
+
+== No promises
+
+This is free, and it comes as it is.
+It may break, change or close.
+Keep your own copy of anything you care about.
+As far as the law allows, we are not responsible for what you lose by using it, or for what others share.
+Swedish law applies, and you keep every right the law gives you where you live.
+
+== Changes
+
+When this page changes, the new version gets a date.
+The old ones stay readable.
+
+[bibliography]
+== In the code
+
+Where the code does what is said above, as it was when these terms began.
+
+* [[[week,1]]] The longest time a link can have:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/config.rs#L16
+* [[[sweep,2]]] Deleting what has ended, every minute:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/db.rs#L435
+* [[[delete,3]]] Deleting a link:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/db.rs#L406
+* [[[once,4]]] Showing a one-time link and deleting what it held:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/db.rs#L215
+* [[[file,5]]] A one-time file's ten minutes:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/db.rs#L247
+* [[[reload,6]]] The ten minutes:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/again.rs#L25
+* [[[key,7]]] Locking the copy, and keeping its key:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/again.rs#L61
+* [[[pin,8]]] Pinning and unpinning:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/static/again.js#L30
+* [[[backup,9]]] The nightly backup:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/deploy/yuiolink-backup.bash#L19
+* [[[links,10]]] The table of links:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/migrations/0009_files.sql#L10
+* [[[invites,11]]] The table of invites:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/migrations/0009_files.sql#L74
+* [[[counts,12]]] The table of counts:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/migrations/0005_stats.sql#L13
+* [[[address,13]]] Counting by network address:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/ratelimit.rs#L28
+* [[[history,14]]] Saving the history:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/static/app.js#L881
+* [[[reveal,15]]] The cookie of a revealed link:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/web.rs#L909
+* [[[pass,16]]] The cookie of an invite:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/invites.rs#L67
+</pre></section>
+</div></body></html>

@@ -1,0 +1,121 @@
+= YuioLink Terms
+
+// The version these follow, by its SHA-256:
+// 88a55a65bd27f3ba21ff8fe36166b88cd722c9ce09f8ce892413d9d48a431d45
+
+YuioLink is a free hobby project, run by jooize in Sweden.
+By creating a link you agree to what is on this page.
+
+== Be decent
+
+Don't share anything illegal, harmful or not yours to share: no scams, malware, spam or harassment, and nobody's private things.
+We may remove any link, and stop anyone from sharing, at any time.
+
+To report a link, send its name and what is wrong with it to abuse@yuio.link.
+A person reads it.
+
+== Everything ends
+
+Every link stops working *within seven days*. <<week>>
+Then we delete what it held, usually within minutes. <<sweep>>
+You can delete a link sooner, from the browser you made it in. <<delete>>
+
+What a one-time link held is deleted when it is first shown. <<once>>
+A file is deleted ten minutes after that, so that it can be downloaded. <<file>>
+
+Reloading the page shows a one-time text or address again for up to ten minutes. <<reload>>
+For that, your browser tab keeps a locked copy, and we keep the key to it, in memory only. <<key>>
+Neither can be read without the other.
+Delete Now ends it at once.
+If you pin what you see, a readable copy stays in your browser until you unpin it, or the browser clears it, as Safari does after a week in which you don't use this site. <<pin>>
+
+*Deleted means removed, not destroyed.*
+We don't wipe the disk, and whoever opened your link may have kept a copy.
+A backup made each night copies what we keep on disk, except the files themselves, and stays for up to seven more nights. <<backup>>
+That includes a one-time link nobody had opened yet.
+Don't share what you couldn't bear to have get out.
+
+A public link has a short name that anyone can guess.
+For anything private, make it secret or one-time.
+
+== What we keep
+
+There are no accounts, no ads and no tracking.
+We keep what you share, when you made the link and when it ends, whether it has been opened if it works once, and a fingerprint of the key your browser deletes it with. <<links>>
+For a file we keep its size, type and checksum, the name it was given, and the caption, keywords, location and other details you chose to share.
+We also note whether its sender was invited.
+
+If you were invited to share files, we keep who the invite was for, until when it lasts, a fingerprint of the cookie in each browser that accepted it, and which files came with it. <<invites>>
+
+We count how many links are made, shown and opened each day.
+The counts don't say which links, or whose. <<counts>>
+
+Your network address is used to stop abuse.
+It is held in memory for that, with the names of links to files you shared without an invite, and may be in the server's logs for a short time. <<address>>
+We do all this only to keep the service working, which the law calls a legitimate interest.
+The company we rent the server from stores the data for us.
+Nobody else gets it.
+
+Your link history stays in your browser.
+It is saved there, with how you left the page, only if you turn that on. <<history>>
+There are two cookies.
+One lets you see a one-time link you have revealed, and lasts for ten minutes at most. <<reveal>>
+One remembers that you were invited. <<pass>>
+
+== Your rights
+
+You can ask what we have about you, and ask us to correct or delete it, or object to our keeping it: operator contact, to be published.
+We usually can't tell whose a link is, so send its name.
+If you think we handle your data badly, you can complain to the data protection authority where you live.
+In Sweden that is IMY.
+
+== No promises
+
+This is free, and it comes as it is.
+It may break, change or close.
+Keep your own copy of anything you care about.
+As far as the law allows, we are not responsible for what you lose by using it, or for what others share.
+Swedish law applies, and you keep every right the law gives you where you live.
+
+== Changes
+
+When this page changes, the new version gets a date.
+The old ones stay readable.
+
+[bibliography]
+== In the code
+
+Where the code does what is said above, as it was when these terms began.
+
+* [[[week,1]]] The longest time a link can have:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/config.rs#L16
+* [[[sweep,2]]] Deleting what has ended, every minute:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/db.rs#L435
+* [[[delete,3]]] Deleting a link:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/db.rs#L406
+* [[[once,4]]] Showing a one-time link and deleting what it held:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/db.rs#L215
+* [[[file,5]]] A one-time file's ten minutes:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/db.rs#L247
+* [[[reload,6]]] The ten minutes:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/again.rs#L25
+* [[[key,7]]] Locking the copy, and keeping its key:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/again.rs#L61
+* [[[pin,8]]] Pinning and unpinning:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/static/again.js#L30
+* [[[backup,9]]] The nightly backup:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/deploy/yuiolink-backup.bash#L19
+* [[[links,10]]] The table of links:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/migrations/0009_files.sql#L10
+* [[[invites,11]]] The table of invites:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/migrations/0009_files.sql#L74
+* [[[counts,12]]] The table of counts:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/migrations/0005_stats.sql#L13
+* [[[address,13]]] Counting by network address:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/ratelimit.rs#L28
+* [[[history,14]]] Saving the history:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/static/app.js#L881
+* [[[reveal,15]]] The cookie of a revealed link:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/web.rs#L909
+* [[[pass,16]]] The cookie of an invite:
+  https://github.com/jooize/YuioLink/blob/v0.19.2/server/src/invites.rs#L67
