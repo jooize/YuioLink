@@ -988,6 +988,8 @@ html.js .attach > input {
     position: absolute;
     inset: 0;
     width: 100%;
+    /* Or what Safari writes beside the button, unseen, widens a narrow page. */
+    overflow: hidden;
     opacity: 0;
     pointer-events: none;
 }
