@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The quality bar, three ways</title><style>
+:root { color-scheme: light dark; --bg: light-dark(#e4e8fb, #10121c); --sheet: light-dark(#edf1fe, #272b43); --text: light-dark(#1d1d1f, #f5f5f7); --dim: light-dark(#5d5f6b, #a9abba);
+  --line: light-dark(oklch(0.62 0.11 275), oklch(0.66 0.11 275)); --base: light-dark(#fff, #353a54); --soft: light-dark(oklch(0.915 0.045 275), #434a72); --full: color-mix(in srgb, var(--line) 66%, var(--base)); }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 28px 16px 60px; background: var(--bg); color: var(--text); font: 15px/1.5 -apple-system, system-ui, sans-serif; }
+main { max-width: 1160px; margin: 0 auto; } h1 { font-size: 24px; margin: 0 0 6px; } main > p { max-width: 700px; margin: 6px 0; }
+.ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; margin-top: 20px; }
+.way { background: var(--sheet); border-radius: 26px; padding: 20px 22px; } .way h2 { font-size: 17px; margin: 0 0 2px; } .way > p { margin: 0 0 16px; color: var(--dim); font-size: 13.5px; min-height: 5.9em; }
+.pick { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 9px; background: var(--soft); margin-left: 6px; }
+.says { display: flex; justify-content: space-between; align-items: baseline; margin: 0 14px 5px; } .says b { font-size: 17px; } .says span { font-size: 14px; font-variant-numeric: tabular-nums; }
+.row { display: flex; gap: 8px; align-items: center; } .row > button { flex: none; width: 44px; height: 44px; border: 0; border-radius: 22px; background: var(--soft); color: var(--text); font: 600 22px/1 inherit; font-family: inherit; cursor: pointer; }
+.bar { --h: 20px; --at: calc(var(--h) + var(--part) * (100% - var(--h))); flex: 1; position: relative; height: 44px; border-radius: 22px; overflow: hidden; background: var(--soft); cursor: ew-resize; touch-action: pan-y; user-select: none; -webkit-user-select: none; outline-offset: 2px; }
+.bar canvas, .fill { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fill { background: linear-gradient(90deg, color-mix(in srgb, var(--line) 38%, var(--base)), var(--full) 78%); clip-path: inset(0 calc(100% - var(--at)) 0 0); }
+.grip { position: absolute; top: 11px; bottom: 11px; left: calc(var(--at) - 12px); width: 4px; border-radius: 2px; background: var(--text); opacity: .7; }
+.strip .grip { top: 0; bottom: 0; left: calc(var(--at) - 11px); width: 3px; opacity: 1; border-radius: 0; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .35); }
+.strip .veil { position: absolute; inset: 0 0 0 calc(var(--at) - 9px); background: color-mix(in srgb, var(--sheet) 62%, transparent); }
+.end { position: absolute; inset: 0 0 0 calc(var(--h) + var(--end) * (100% - var(--h)) + 3px); display: flex; align-items: center; justify-content: center; padding-right: 5px; border-left: 2px solid var(--base); font-size: 13px; font-weight: 600; pointer-events: none; }
+.strip .end { background: var(--soft); } .whole .grip { opacity: 0; } .whole .veil { display: none; } .strip.whole .end { background: var(--full); }
+.marks { position: relative; height: 30px; margin-bottom: 10px; } .marks button { position: absolute; left: calc(20px + var(--part) * (100% - 20px) - 10px); transform: translateX(-50%); min-width: 28px; padding: 6px 4px; border: 0; border-radius: 99px; background: none; color: var(--dim); font: 600 13px/18px -apple-system, system-ui, sans-serif; cursor: pointer; }
+.marks button.on { background: var(--soft); color: var(--text); } .stepped .marks { margin: 0 52px 10px; } .stepped .end { padding-right: 3px; font-size: 12px; }
+.way > canvas { display: block; width: 100%; height: 170px; border-radius: 14px; }
+label.file { display: inline-block; margin-top: 8px; padding: 8px 14px; border-radius: 99px; background: var(--soft); font-weight: 600; cursor: pointer; } label.file:focus-within { outline: 2px solid var(--line); } input[type=file] { position: absolute; opacity: 0; width: 1px; }
+</style></head><body><main>
+<h1>The quality bar, three ways</h1>
+<p>Drag each bar. All three go by 1% and end in Original, and they save the picture for real in your browser, so the sizes are true.</p>
+<p>The drawn picture hides flaws that a photo shows, so try one of yours. It stays on this page and is sent nowhere.</p>
+<label class="file">Choose a Photo<input type="file" accept="image/*"></label>
+<div class="ways" id="ways"></div>
+</main><script>
+"use strict";
+const TOP = 101;
+const STRETCHED = [[1, 0], [50, .1], [70, .2], [85, .33], [90, .42], [95, .58], [100, .74], [TOP, 1]];
+const EVEN = [[1, 0], [100, .68], [TOP, 1]];
+const WAYS = [
+  { name: "A. Stretched", pick: true, scale: STRETCHED, say: "A third of the bar is for 90 to 100, since that is where the size changes most. The color deepens with the quality. This one is in the form in the gallery." },
+  { name: "B. The picture itself", cls: "strip", scale: STRETCHED, say: "The same scale, but the bar is a strip of your picture, coarse on the left and sharp on the right. It shows what the bar does without words, and it is busier. The coarseness is exaggerated." },
+  { name: "C. Even, with buttons", cls: "stepped", scale: EVEN, step: true, say: "Every percent has the same room, so 90 to 100 is narrow. The buttons at the sides go one percent at a time." },
+];
+const between = (s, x, f, t) => { const i = Math.max(1, s.findIndex((p) => x <= p[f])), a = s[i - 1], b = s[i]; return a[t] + (x - a[f]) / (b[f] - a[f]) * (b[t] - a[t]); };
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+const human = (n) => (n < 1e6 ? `${(n / 1000).toPrecision(n < 1e4 ? 2 : 3)} KB` : `${(n / 1e6).toPrecision(2)} MB`);
+let surface, original = 0; const all = [];
+const way = (w) => {
+  const box = el("section", `way ${w.cls ?? ""}`), h = el("h2", "", w.name); if (w.pick) h.append(el("span", "pick", "my pick"));
+  const says = el("div", "says"), b = el("b"), size = el("span"); says.append(b, size);
+  const bar = el("div", `bar ${w.cls ?? ""}`), strip = el("canvas"), row = el("div", "row"), marks = el("div", "marks"), piece = el("canvas");
+  bar.tabIndex = 0; bar.setAttribute("role", "slider"); bar.setAttribute("aria-label", "Quality"); bar.setAttribute("aria-valuemin", "1"); bar.setAttribute("aria-valuemax", String(TOP));
+  if (w.cls === "strip") bar.append(strip, el("div", "veil")); else bar.append(el("div", "fill"));
+  bar.append(el("div", "grip"), el("div", "end", "Original")); bar.style.setProperty("--end", between(w.scale, 100, 0, 1));
+  let q = 85, turn = 0;
+  const show = async () => {
+    const word = q === TOP ? "Original" : `${q}%`; b.textContent = word; bar.style.setProperty("--part", between(w.scale, q, 0, 1)); bar.classList.toggle("whole", q === TOP);
+    bar.setAttribute("aria-valuenow", String(q)); bar.setAttribute("aria-valuetext", word); for (const m of marks.children) m.classList.toggle("on", Number(m.value) === q);
+    const mine = ++turn; let from = surface, bytes = original;
+    if (q !== TOP) { const blob = await new Promise((d) => surface.toBlob(d, "image/jpeg", q / 100)); if (mine !== turn) return; bytes = blob.size; from = await createImageBitmap(blob); if (mine !== turn) return; }
+    size.textContent = human(bytes); const r = devicePixelRatio || 1; piece.width = piece.clientWidth * r; piece.height = piece.clientHeight * r;
+    const fit = Math.max(1, piece.width / from.width, piece.height / from.height); piece.getContext("2d").drawImage(from, (piece.width - from.width * fit) / 2, (piece.height - from.height * fit) / 2, from.width * fit, from.height * fit);
+  };
+  const set = (to) => { q = Math.min(TOP, Math.max(1, to)); show(); };
+  for (const at of w.scale === EVEN ? [25, 50, 75, 100] : [50, 70, 85, 95, 100]) { const m = el("button", "", String(at)); m.value = at; m.style.setProperty("--part", between(w.scale, at, 0, 1)); m.onclick = () => set(at); marks.append(m); }
+  const follow = (e) => { const r = bar.getBoundingClientRect(), part = Math.min(1, Math.max(0, (e.clientX - r.left - 12) / (r.width - 20))); set(part > between(w.scale, 100, 0, 1) + .05 ? TOP : Math.min(100, Math.round(between(w.scale, part, 1, 0)))); };
+  bar.onpointerdown = (e) => { e.preventDefault(); bar.setPointerCapture(e.pointerId); bar.focus({ preventScroll: true, focusVisible: false }); follow(e); }; bar.onpointermove = (e) => { if (bar.hasPointerCapture(e.pointerId)) follow(e); };
+  bar.onkeydown = (e) => { const to = { ArrowRight: q + 1, ArrowUp: q + 1, ArrowLeft: q - 1, ArrowDown: q - 1, Home: 1, End: TOP }[e.key]; if (to !== undefined) { e.preventDefault(); set(to); } };
+  if (w.step) { const less = el("button", "", "\u2212"), more = el("button", "", "+"); less.ariaLabel = "Less"; more.ariaLabel = "More"; less.onclick = () => set(q - 1); more.onclick = () => set(q + 1); row.append(less, bar, more); } else row.append(bar);
+  box.append(h, el("p", "", w.say), says, row, marks, piece); document.getElementById("ways").append(box);
+  all.push(() => { if (w.cls === "strip") drawStrip(strip, bar); show(); });
+};
+// Coarse blocks on the left, one pixel a block toward the divider.
+const drawStrip = (strip, bar) => {
+  const r = devicePixelRatio || 1, W = strip.width = Math.round(bar.clientWidth * r), H = strip.height = Math.round(bar.clientHeight * r), pen = strip.getContext("2d");
+  const sw = Math.min(surface.width, surface.height * W / H), sh = sw * H / W, sx = (surface.width - sw) / 2, sy = (surface.height - sh) * .45;
+  const small = el("canvas"); let x = 0;
+  while (x < W) {
+    const block = Math.max(1, Math.round(13 * r * (1 - x / (W * .72)))), cols = block > 1 ? 2 : W - x, w = cols * block; small.width = cols; small.height = Math.ceil(H / block);
+    const p = small.getContext("2d"); p.imageSmoothingQuality = "high"; p.drawImage(surface, sx + x * sw / W, sy, w * sw / W, small.height * block * sh / H, 0, 0, cols, small.height);
+    pen.imageSmoothingEnabled = false; pen.drawImage(small, x, 0, w, small.height * block); x += w;
+  }
+};
+const use = async (blob) => { const b = await createImageBitmap(blob); surface = Object.assign(el("canvas"), { width: b.width, height: b.height }); surface.getContext("2d", { colorSpace: "display-p3" }).drawImage(b, 0, 0); original = blob.size; for (const f of all) f(); };
+WAYS.forEach(way);
+document.querySelector("input[type=file]").onchange = (e) => { if (e.target.files[0]) use(e.target.files[0]).catch(() => alert("This browser cannot read that picture.")); };
+addEventListener("resize", () => { if (surface) for (const f of all) f(); });
+// Drawn here, so that the page needs no other file: hills, water, leaves and grain.
+(() => {
+  const c = Object.assign(el("canvas"), { width: 1600, height: 1100 }), p = c.getContext("2d"); let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const sky = p.createLinearGradient(0, 0, 0, 620); sky.addColorStop(0, "#8fa6e0"); sky.addColorStop(.6, "#f3c9b0"); sky.addColorStop(1, "#ffdf9e"); p.fillStyle = sky; p.fillRect(0, 0, 1600, 620);
+  for (const [y, tone, wild] of [[430, "#7b83ad", 50], [500, "#4f6285", 70], [560, "#2f4a55", 40]]) { p.fillStyle = tone; p.beginPath(); p.moveTo(0, 620); for (let x = 0; x <= 1600; x += 4) p.lineTo(x, y + Math.sin(x / 190 + y) * wild + Math.sin(x / 47 + y) * wild / 4 + rnd() * 5); p.lineTo(1600, 620); p.fill(); }
+  const sea = p.createLinearGradient(0, 620, 0, 1100); sea.addColorStop(0, "#f0c39a"); sea.addColorStop(.3, "#7f93bd"); sea.addColorStop(1, "#243b5c"); p.fillStyle = sea; p.fillRect(0, 620, 1600, 480);
+  for (let i = 0; i < 5200; i++) { const y = 622 + rnd() ** 1.5 * 470, w = 5 + (y - 620) / 9 * rnd(); p.fillStyle = `hsl(${rnd() < .5 ? 30 : 220} 60% ${rnd() * 60 + 25}% / .28)`; p.fillRect(rnd() * 1600, y, w, 1 + (y - 620) / 240); }
+  for (let i = 0; i < 9000; i++) { const a = rnd() * 6.3, r = rnd() ** .6, x = 1180 + Math.cos(a) * r * 420, y = 330 + Math.sin(a) * r * 250; p.fillStyle = `hsl(${80 + rnd() * 60} ${35 + rnd() * 40}% ${14 + rnd() * 42}%)`; p.beginPath(); p.ellipse(x, y, 3 + rnd() * 7, 2 + rnd() * 2.5, rnd() * 3, 0, 7); p.fill(); }
+  p.fillStyle = "#c62828"; p.font = "600 34px Georgia, serif"; p.fillText("Sandhamn", 640, 540);
+  const d = p.getImageData(0, 0, 1600, 1100); for (let i = 0; i < d.data.length; i += 4) { const g = (rnd() - .5) * 12; d.data[i] += g; d.data[i + 1] += g; d.data[i + 2] += g; } p.putImageData(d, 0, 0);
+  c.toBlob((blob) => use(blob), "image/jpeg", .98);
+})();
+</script></body></html>

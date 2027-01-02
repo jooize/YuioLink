@@ -226,8 +226,8 @@ much is left of a pattern of one step up or down in 256, added to each pixel.
 | 100% | 100% | 94 | 98% | 100% | 93 | 97% |
 
 So the steps to press are 50, 70, 85 and 95: each looks different from the next in at
-least one of them, and above 95 the size grows and the picture hardly does. 100% is not
-the original either. Up to 99% both browsers keep color at half the width and height, and
+least one of them, and above 95 the size grows and the picture hardly does. 100 stands
+there too, as the last before Original, the bar's right end. 100% is not the original. Up to 99% both browsers keep color at half the width and height, and
 at 100% in full, which is most of the jump in size. Safari's numbers mean other things
 than Chrome's: its 60% looks like 85% in Chrome, and below 10% it goes no lower.
 

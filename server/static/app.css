@@ -1665,35 +1665,69 @@ html.js .attach input:focus-visible + label {
 /* How much of a picture's quality to keep: the time's bar, what it means, and a
    piece of the picture as it then is. */
 .quality { margin: 12px auto 0; max-width: 440px; }
-/* Its handle starts past the number. */
-.quality { --handle: 74px; }
-.quality .ttl-bar { --handle: inherit; display: block; height: 46px; border-radius: 23px; }
-.quality .ttl-fill::after { top: 13px; bottom: 13px; }
-.quality .ttl-says b { font-size: 15px; }
-/* The size, out of the handle's way: on the left once that is past the middle. */
-.quality .ttl-says.past { justify-content: flex-start; gap: 10px; }
+.quality-says { display: flex; justify-content: space-between; align-items: baseline; margin: 0 14px 5px; }
+.quality-says b { font-size: 17px; font-weight: 600; }
+.quality-says span { font-size: 14px; font-variant-numeric: tabular-nums; }
 
-/* A few of its steps, to press. Side by side and not under the handle: the useful
-   ones are too close on the bar for a finger. */
-.quality-marks { display: flex; gap: 4px; margin: 6px 0 8px; }
+/* From pale to full, as the picture does; what is not taken lies under a veil. The
+   right end, set apart, is the original. */
+.quality { --handle: 20px; }
+.quality .ttl-bar {
+    --handle: inherit;
+    --full: color-mix(in srgb, var(--composer-line) 66%, var(--composer));
+    display: block;
+    height: 44px;
+    border-radius: 22px;
+}
+.quality .ttl-fill {
+    right: 0;
+    width: auto;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--composer-line) 38%, var(--composer)), var(--full) 78%);
+    clip-path: inset(0 calc(100% - var(--at)) 0 0);
+    transition: clip-path 0.12s ease-out;
+}
+.quality .ttl-fill::after { top: 11px; right: calc(100% - var(--at) + 8px); bottom: 11px; width: 4px; opacity: 0.7; }
+/* Filled to its end, it needs no handle, which would stand in the word. */
+.quality .whole .ttl-fill::after { opacity: 0; }
+
+.quality-end {
+    position: absolute;
+    inset: 0 0 0 calc(var(--handle) + var(--end) * (100% - var(--handle)) + 3px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding-right: 5px;
+    border-left: 2px solid var(--composer);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    pointer-events: none;
+}
+
+/* A few of its steps, to press, each under where the handle then is. */
+.quality-marks { position: relative; display: block; height: 30px; margin-bottom: 4px; }
 
 .quality-marks button {
-    flex: 1 1 auto;
+    position: absolute;
+    top: 0;
+    left: calc(var(--handle) + var(--part) * (100% - var(--handle)) - 10px);
+    min-width: 28px;
     padding: 6px 4px;
     border: 0;
     border-radius: 999px;
-    background: var(--soft);
+    background: none;
     font: inherit;
-    font-size: 12.5px;
+    font-size: 13px;
     font-weight: 600;
     line-height: 18px;
     font-variant-numeric: tabular-nums;
-    color: var(--text);
+    color: var(--text-secondary);
+    transform: translateX(-50%);
     cursor: pointer;
 }
 
-.quality-marks button:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
-.quality-marks button.on { background: color-mix(in srgb, var(--composer-line) 46%, var(--composer)); }
+.quality-marks button:hover { color: var(--text); }
+.quality-marks button.on { color: var(--text); background: var(--soft); }
 
 main .quality-line {
     max-width: none;

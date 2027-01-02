@@ -3046,13 +3046,15 @@
         };
         // By touch the whole bar is the control: iOS only lets a range input's own
         // thumb be dragged. The fill starts as wide as its handle needs.
-        const dragBar = (bar, slider, set) => {
+        // `stepAt` says which step is at a part of the bar, where they are not evenly apart.
+        const dragBar = (bar, slider, set, stepAt) => {
             const follow = (event) => {
                 const box = bar.getBoundingClientRect();
                 const handle = Number.parseFloat(getComputedStyle(bar).getPropertyValue("--handle"));
                 const part = (event.clientX - box.left - handle + 8) / (box.width - handle);
                 const [least, most] = [Number(slider.min), Number(slider.max)];
-                set(least + Math.round(Math.min(1, Math.max(0, part)) * (most - least)));
+                const at = Math.min(1, Math.max(0, part));
+                set(stepAt ? stepAt(at) : least + Math.round(at * (most - least)));
             };
             bar.addEventListener("pointerdown", (event) => {
                 if (event.button !== 0) return;
@@ -3592,11 +3594,22 @@
 
         // How much of a picture's quality to keep. Original leaves it as it is; less
         // draws it again here, which also leaves behind whatever else is in the file,
-        // known or not. Past 100 percent is the original. Some stand under the bar, to
-        // press: those that differ to the eye (docs/FILES.md has the measurements).
-        // `redrawn` is the last one made: { of, quality, blob }.
+        // known or not. Past 100 percent is the original, the right end of the bar.
+        // Some stand under the bar, to press: those that differ to the eye (docs/FILES.md
+        // has the measurements). `redrawn` is the last one made: { of, quality, blob }.
         const QUALITY_TOP = 101;
-        const QUALITY_MARKS = [50, 70, 85, 95, QUALITY_TOP];
+        const QUALITY_MARKS = [50, 70, 85, 95, 100];
+        // Where on the bar: a percent has more room where it changes the size more, so 90
+        // to 100 has a third of it. In between, in proportion.
+        const QUALITY_SCALE = [[1, 0], [50, 0.1], [70, 0.2], [85, 0.33], [90, 0.42], [95, 0.58], [100, 0.74], [QUALITY_TOP, 1]];
+        const between = (x, from, to) => {
+            const i = Math.max(1, QUALITY_SCALE.findIndex((stop) => x <= stop[from]));
+            const [a, b] = [QUALITY_SCALE[i - 1], QUALITY_SCALE[i]];
+            return a[to] + (x - a[from]) / (b[from] - a[from]) * (b[to] - a[to]);
+        };
+        const qualityPart = (at) => between(at, 0, 1);
+        // Just past 100 is the original already, as its piece of the bar starts there.
+        const qualityAt = (part) => (part > 0.79 ? QUALITY_TOP : Math.min(100, Math.round(between(part, 1, 0))));
         const qualityBox = document.getElementById("quality");
         let quality = QUALITY_TOP;
         let redrawn = null;
@@ -4272,10 +4285,11 @@
                 const bar = span("ttl-bar", "");
                 const slider = Object.assign(document.createElement("input"), { type: "range", min: "1", max: String(QUALITY_TOP), step: "1", className: "ttl-slider" });
                 slider.setAttribute("aria-label", "Quality");
-                const says = span("ttl-says", "");
+                const says = span("quality-says", "");
                 says.setAttribute("aria-hidden", "true");
                 says.append(document.createElement("b"), span("quality-size", ""));
-                bar.append(slider, span("ttl-fill", ""), says);
+                bar.append(slider, span("ttl-fill", ""), span("quality-end", "Original"));
+                bar.style.setProperty("--end", String(qualityPart(100)));
                 const line = document.createElement("p");
                 line.className = "quality-line";
                 const piece = document.createElement("canvas");
@@ -4286,22 +4300,23 @@
                 const marks = span("quality-marks", "");
                 marks.setAttribute("aria-hidden", "true");
                 for (const at of QUALITY_MARKS) {
-                    const mark = Object.assign(document.createElement("button"), { type: "button", tabIndex: -1, value: at, textContent: qualitySays(at) });
+                    const mark = Object.assign(document.createElement("button"), { type: "button", tabIndex: -1, value: at, textContent: String(at) });
+                    mark.style.setProperty("--part", String(qualityPart(at)));
                     mark.addEventListener("click", () => set(at));
                     marks.append(mark);
                 }
-                qualityBox.append(bar, marks, line, piece);
+                qualityBox.append(says, bar, marks, line, piece);
                 slider.addEventListener("input", () => set(Number(slider.value)));
-                dragBar(bar, slider, set);
+                dragBar(bar, slider, set, qualityAt);
             }
             const slider = qualityBox.querySelector("input");
             const size = sizeNow();
             slider.value = String(quality);
             slider.setAttribute("aria-valuetext", `${qualitySays()}, ${size}`);
-            qualityBox.querySelector(".ttl-bar").style.setProperty("--part", String((quality - 1) / (QUALITY_TOP - 1)));
+            qualityBox.querySelector(".ttl-bar").style.setProperty("--part", String(qualityPart(quality)));
+            qualityBox.querySelector(".ttl-bar").classList.toggle("whole", quality === QUALITY_TOP);
             for (const mark of qualityBox.querySelectorAll(".quality-marks button")) mark.classList.toggle("on", Number(mark.value) === quality);
             qualityBox.querySelector("b").textContent = qualitySays();
-            qualityBox.querySelector(".ttl-says").classList.toggle("past", quality > 50);
             qualityBox.querySelector(".quality-size").textContent = size;
             sayQuality();
             paintPiece().catch(() => { /* only a look at it */ });
