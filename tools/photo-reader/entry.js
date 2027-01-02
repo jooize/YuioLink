@@ -3,11 +3,11 @@
 // (readDetails).
 import { DOMParser, onErrorStopParsing } from "@xmldom/xmldom";
 import { createReader } from "exifreader/core";
-import { avif, heic, jpeg, png, webp } from "exifreader/formats";
+import { avif, heic, jpeg, jxl, png, webp } from "exifreader/formats";
 import { exif, gps, iptc, xmp } from "exifreader/groups";
 
 const reader = createReader({
-    formats: [avif, heic, jpeg, png, webp],
+    formats: [avif, heic, jpeg, jxl, png, webp],
     // All of these, since the form lists everything that is found.
     groups: [exif, gps, iptc, xmp],
     // Not the browser's own parser: that one takes no plain string under the

@@ -88,6 +88,8 @@ ipnet = "2"
 # container-level access to JPEG, PNG and WebP, to drop what a camera wrote
 # (place, time, device) without re-encoding the picture.
 imagesize = "0.13"
+# The notes in a JPEG XL are most often compressed with Brotli. Only reads it.
+brotli-decompressor = "6"
 img-parts = "0.4"
 # The XMP in an image, to copy the details its sender chose. Already in the lock
 # through usvg. It refuses a document type, so no entity can grow.

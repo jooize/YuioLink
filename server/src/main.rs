@@ -12,6 +12,7 @@ mod heif;
 mod holds;
 mod invites;
 mod joining;
+mod jxl;
 mod legal;
 mod licenses;
 mod notes;

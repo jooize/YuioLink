@@ -3476,7 +3476,10 @@
         const originalBox = document.getElementById("original");
         const HEIC = /^image\/hei[cf]$/;
         const isHeic = (file) => HEIC.test(file.type) || /\.hei[cf]$/i.test(file.name);
-        const isPicture = (file) => isHeic(file) || /^image\/(png|jpeg|gif|webp|avif)$/.test(file.type);
+        const isJxl = (file) => file.type === "image/jxl" || /\.jxl$/i.test(file.name);
+        // Those that some browsers do not draw go with a picture that all do.
+        const needsView = (file) => isHeic(file) || isJxl(file);
+        const isPicture = (file) => needsView(file) || /^image\/(png|jpeg|gif|webp|avif)$/.test(file.type);
         const cleanable = (file) => isPicture(file) && file.size <= Number(fileInput.dataset.imageMax);
         // What a photo says of itself that its sender may want to pass on: a caption
         // (written on the phone, say) and where it was taken. The server takes both
@@ -3552,16 +3555,16 @@
         };
 
         // The chosen file made ready: { file, jpeg, small, picture, caption, location }.
-        // `jpeg` is made of a HEIC photo, where the browser can read it, for its
+        // `jpeg` is made of a HEIC or JPEG XL, where the browser can read it, for its
         // page to show, since few others can; `small` is the same as a preview, for
         // one that goes as a file; `picture` is its small picture here; the others
         // are what it says of itself (readDetails).
         let ready = null;
-        const goesAsImage = () => !!ready && !originalBox.checked && cleanable(ready.file) && (!isHeic(ready.file) || !!ready.jpeg || redraws());
+        const goesAsImage = () => !!ready && !originalBox.checked && cleanable(ready.file) && (!needsView(ready.file) || !!ready.jpeg || redraws());
         // Drawn the right way up and in its own wide color, at a quality where the
         // difference does not show. Drawing it leaves behind all but the picture.
         const PREVIEW_SIDE = 1024;
-        const jpegOf = async (picture, side = Infinity) => {
+        const jpegOf = async (picture, type, side = Infinity) => {
             const scale = Math.min(1, side / Math.max(picture.width, picture.height));
             const canvas = document.createElement("canvas");
             canvas.width = Math.round(picture.width * scale);
@@ -3569,9 +3572,9 @@
             const pen = canvas.getContext("2d", { colorSpace: "display-p3" });
             pen.imageSmoothingQuality = "high";
             pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
-            const blob = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.92));
+            const blob = await new Promise((done) => canvas.toBlob(done, type, 0.92));
             // Too large a canvas gives nothing, or an empty picture.
-            return blob?.type === "image/jpeg" && blob.size > 1000 ? blob : null;
+            return blob?.type === type && blob.size > (type === "image/jpeg" ? 1000 : 0) ? blob : null;
         };
         const prepare = async (file) => {
             const out = { file, jpeg: null, small: null, picture: null, still: null, caption: "", location: "", keywords: [], says: [] };
@@ -3584,9 +3587,11 @@
                 const picture = await createImageBitmap(file);
                 out.picture = thumbCanvas(picture);
                 out.still = await asStill(file, picture);
-                if (isHeic(file)) {
-                    out.jpeg = await jpegOf(picture);
-                    out.small = await jpegOf(picture, PREVIEW_SIDE);
+                if (needsView(file)) {
+                    // A JPEG has no see-through parts, which would turn black.
+                    const type = !seeThrough(picture) ? "image/jpeg" : await writesWebP() ? "image/webp" : "image/png";
+                    out.jpeg = await jpegOf(picture, type);
+                    out.small = await jpegOf(picture, type, PREVIEW_SIDE);
                 }
                 picture.close();
             } catch { /* not an image this browser reads */ }
@@ -3620,9 +3625,20 @@
         const canRedraw = () => !!ready?.still && !originalBox.checked && cleanable(ready.file);
         const redraws = () => canRedraw() && quality < QUALITY_TOP;
         const redrawnNow = () => (redraws() && redrawn?.of === ready.file && redrawn.quality === quality ? redrawn.blob : null);
-        // Whether it moves, by the mark near its start: APNG, WebP or AVIF.
+        // Whether it moves, by the mark near its start: APNG, WebP or AVIF. A JPEG XL
+        // is asked about, which Safari cannot answer, but it shows none that moves.
         const moves = async (file) => {
             if (file.type === "image/gif") return true;
+            if (isJxl(file)) {
+                if (typeof ImageDecoder !== "function") return false;
+                const decoder = new ImageDecoder({ data: await file.arrayBuffer(), type: "image/jxl" });
+                try {
+                    await decoder.tracks.ready;
+                    return decoder.tracks.selectedTrack.animated;
+                } finally {
+                    decoder.close();
+                }
+            }
             // Only ASCII is looked at: this decoder reads 0x80 to 0x9F as other characters.
             const head = new TextDecoder("latin1").decode(await file.slice(0, 65536).arrayBuffer());
             return head.startsWith("VP8X", 12) ? (head.charCodeAt(20) & 2) !== 0
@@ -3653,13 +3669,13 @@
                     : "This photo says where it was taken. That will be removed, unless you turn Location on.";
             if (goesAsImage()) return place;
             if (isPicture(file) && !cleanable(file)) return `This image is over ${fileInput.dataset.imageLimit}, too large to clean here. It will be shared as the original file, with hidden details, such as where it was taken.`;
-            if (cleanable(file) && !originalBox.checked) return `This browser can\u2019t turn a HEIC photo into a JPEG, so it will be a file to download, without its hidden details.${place && ` ${place}`}`;
+            if (cleanable(file) && !originalBox.checked) return `This browser can\u2019t turn a ${isJxl(file) ? "JPEG XL image" : "HEIC photo"} into a JPEG, so it will be a file to download, without its hidden details.${place && ` ${place}`}`;
             return cleanable(file)
                 ? "Shared as the original file, with hidden details, such as where it was taken."
                 : ""; // a file goes as it is, which needs no saying
         };
-        // A HEIC photo no browser here reads is a file either way: cleaned, or not.
-        const onlyCleaned = () => isHeic(chosenFile()) && !ready?.jpeg;
+        // One this browser cannot read is a file either way: cleaned, or not.
+        const onlyCleaned = () => needsView(chosenFile()) && !ready?.jpeg;
         // Image is the picture as it is; Quality opens the bar that makes it less.
         const atQuality = () => canRedraw() && (redraws() || !qualityBox.hidden);
         const setQuality = (open) => {
@@ -4019,7 +4035,7 @@
         // The extension it has by what it goes as, and under a random name.
         const typeEnd = (file) => staysOriginal(file) ? endIn(file.name)
             : redraws() ? TYPE_ENDS[ready.still]
-            : isHeic(file) ? ".heic" : TYPE_ENDS[file.type];
+            : isHeic(file) ? ".heic" : isJxl(file) ? ".jxl" : TYPE_ENDS[file.type];
         // Its own way of writing the same one stays: .JPG.
         const endOf = (file) => sameEnd(endIn(file.name), typeEnd(file)) ? endIn(file.name) : typeEnd(file);
         const ownName = (file) => file.name.slice(0, file.name.length - endIn(file.name).length) + endOf(file);
@@ -4335,7 +4351,7 @@
             if (!line) return;
             const type = ready.still === "image/webp" ? "WebP" : "JPEG";
             line.textContent = redraws() && quality === 100 && type === "JPEG"
-                ? "Saved again as a JPEG, with color at full sharpness. That helps thin colored text. A photo looks the same at 99%, which is much smaller."
+                ? "Color is at full sharpness here, which helps thin colored text. For a photo, 99% is much smaller and looks alike."
                 : redraws()
                 ? `Saved again as a ${type}. Only the picture itself is kept${along.size || located ? ", and the details you turned on" : ""}.`
                 : "The image itself is left as it is.";
@@ -4419,7 +4435,7 @@
             const input = nameInput();
             const typed = endIn(input.value);
             if (!named) setName(staysOriginal(file) ? ownName(file) : "", false);
-            else if (input.value && input !== document.activeElement && newEnd === null && [endIn(file.name), TYPE_ENDS[file.type], ".jpeg", ".heic", ".webp"].includes(typed) && !sameEnd(typed, endOf(file))) setName(input.value.slice(0, -typed.length) + endOf(file));
+            else if (input.value && input !== document.activeElement && newEnd === null && [endIn(file.name), TYPE_ENDS[file.type], ".jpeg", ".heic", ".jxl", ".webp"].includes(typed) && !sameEnd(typed, endOf(file))) setName(input.value.slice(0, -typed.length) + endOf(file));
             else setName(input.value);
             const image = !staysOriginal(file);
             const thumb = attached.querySelector(".attached-thumb");

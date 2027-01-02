@@ -100,8 +100,8 @@ impl UploadError {
             }
             UploadError::File(FileError::NoView) => (
                 StatusCode::BAD_REQUEST,
-                "`view` and `redrawn` take a picture that browsers draw, `view` for a HEIC photo \
-                 or with `redrawn`."
+                "`view` and `redrawn` take a picture that browsers draw, `view` for a HEIC \
+                 or JPEG XL picture or with `redrawn`."
                     .into(),
             ),
             UploadError::File(FileError::MoreThanSaid) => (
@@ -1486,6 +1486,36 @@ mod tests {
         let words = form(API, &[redrawn], &[("a.jpg", b"only words")]);
         assert_eq!(from(&st, TRUSTED, words).await.status, 400);
         assert_eq!(files::tests::files_in(&st.files).len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_jpeg_xl_is_cleaned_and_shown_by_the_picture_that_came_with_it() {
+        let st = test_state().await;
+        let sent: &[u8] = include_bytes!("../../tools/gallery/samples/photo.jxl");
+        let view = fixtures::phone_jpeg(1);
+        let send = async |fields: &[(&str, &str)], files: &[(&str, &[u8])]| {
+            from(&st, TRUSTED, form(API, fields, files)).await
+        };
+        let both = send(&[("name", "Lake")], &[("a.jxl", sent), (VIEW, &view)]).await;
+        let file = &both.json()["file"];
+        assert_eq!(
+            (&file["name"], &file["image"]),
+            (&"Lake.jxl".into(), &"image/jpeg".into())
+        );
+        assert!(file["view_path"].as_str().unwrap().ends_with(".jpeg"));
+        let own = from(&st, STRANGER, get(file["path"].as_str().unwrap())).await;
+        assert!(crate::jxl::exif(&own.body).is_none() && own.body.len() < sent.len());
+
+        // Alone it is a download. What is to stay is copied from where it is compressed.
+        let alone = send(&[("keep", "Make")], &[("a.jxl", sent)]).await;
+        let file = &alone.json()["file"];
+        assert!(file.get("image").is_none() && file["path"].as_str().unwrap().ends_with(".jxl"));
+        assert_eq!(
+            (&file["chosen"], file.get("not_kept")),
+            (&true.into(), None)
+        );
+        let own = from(&st, STRANGER, get(file["path"].as_str().unwrap())).await;
+        assert!(crate::jxl::exif(&own.body).is_some() && crate::jxl::xmp(&own.body).is_none());
     }
 
     #[tokio::test]

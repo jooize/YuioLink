@@ -4787,9 +4787,9 @@ pub fn help_page(base_url: &str) -> Markup {
             "it was sent, and has a checksum to compare a download with."
         }
         p.help-p {
-            "Few browsers show a HEIC photo. Where yours can, as Safari does, it makes a JPEG to "
-            "go with the photo, and the link\u{2019}s page shows that and offers both. "
-            "Elsewhere the photo is a file to download, still without its hidden details. An iPhone "
+            "Few browsers show a HEIC photo, and not all a JPEG XL. Where yours can, it makes a JPEG "
+            "to go with it, and the link\u{2019}s page shows that and offers both. "
+            "Elsewhere it is a file to download, still without its hidden details. An iPhone "
             "might do the same by itself when you pick a photo, before this site gets it, and "
             "then the site cannot tell. A one-time "
             "file can be opened for ten minutes by the browser that revealed it, and is then "

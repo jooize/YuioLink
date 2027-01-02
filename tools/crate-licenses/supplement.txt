@@ -18,6 +18,10 @@ Crate: siphasher 1.0.3
   Copyright 2016-2026 Frank Denis.
   COPYING in the package.
 
+Crate: brotli-decompressor 6.4.3
+  Copyright (c) 2016 Dropbox, Inc.
+  LICENSE in the package, which has the text of its other license, BSD-3-Clause.
+
 Crate: oncemutex 0.1.1
   Jonathan Reem, the author its Cargo.toml names. Neither the package nor
   https://github.com/reem/rust-once-mutex has a license file or a copyright

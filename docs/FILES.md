@@ -100,7 +100,7 @@ give the pass up.
 | A harmful download | Nothing. The page says that files are not checked. | The recipient has to trust the sender. |
 | A name that shows one extension and has another | Hidden and control characters are taken out on arrival, and the shown name is the saved one. A sender can change the extension, after a question in the form, and the page says when the contents are something else (next row). | Letters that look like others. |
 | A name that says something else than the file holds | The first bytes are compared with the extension, and the page says when they disagree, or when it appears to be a program (`server/src/holds.rs`). | Only common types are known, and only by how they begin. It is silent when unsure. This is no check for harm. |
-| An image telling where it was taken, or by whom | Its name goes unless the sender picks it. JPEG, PNG, WebP, GIF, HEIC and AVIF keep a list of what stays (picture, color, which way up), and all else goes, with anything appended after the picture. An image this cannot be done to becomes a file. | What the picture itself shows, and a caption or place the sender chose to share. |
+| An image telling where it was taken, or by whom | Its name goes unless the sender picks it. JPEG, PNG, WebP, GIF, HEIC, AVIF and JPEG XL keep a list of what stays (picture, color, which way up), and all else goes, with anything appended after the picture. An image this cannot be done to becomes a file. | What the picture itself shows, and a caption or place the sender chose to share. |
 | A file telling more than its sender knows | It is kept as it was sent, and both the sender and the recipient are told so. | Whatever is in it: a document's author, a video's place. |
 | An address that comes to show something else | A link's name is used again once it has expired, so nothing on another site may lean on it. A file's own address holds a random part made for it, and shows that file or nothing. | |
 | A file outliving its link | Deleted at the next sweep (a minute) after it expires, or at once when its creator deletes it. Never in the database, so never in its backups. Its name, caption and place are in the database until then, and in the nightly backups for a week. | Copies people saved. A disk's own snapshots, if the host takes them. |
@@ -121,6 +121,15 @@ cleaned and offered as a download. One that cannot be cleaned is not kept: its J
 is, alone. Shared as a File, a HEIC photo is kept as it was sent, and a small JPEG
 of it stands on its page.
 
+A **JPEG XL** image goes the same way, since not every browser draws it. In January
+2027 Chrome (155), Firefox (158) and Safari (17, without movement) do, and Edge does not
+([Can I use](https://caniuse.com/jpegxl)). One with see-through parts gets a WebP or PNG
+beside it instead of a JPEG, and of one that moves the page shows a still. What an old
+JPEG was turned into can hold the way back to that JPEG, and that goes too
+(`server/src/jxl.rs`).
+
+Camera **raw** files are files, kept as they were sent.
+
 Everything else is a **file**. So is an image sent with `original=true`, which
 the form's menu calls File. A cleaned copy is then kept beside it, and its
 page offers both.
@@ -131,7 +140,7 @@ A file's page says whether it has the **original**, since a recipient cannot tel
 |---|---|---|
 | `original` | Download Original, exactly as it was sent | Byte for byte what the sender's browser gave. An image that held no hidden details is one too. |
 | `cleaned` | Not the original: hidden details are removed | Without its hidden details. The picture is not re-encoded. |
-| `converted` | Not the original, which could not be cleaned: converted from it | The JPEG the sender's browser made of a HEIC photo, kept in its place. |
+| `converted` | Not the original, which could not be cleaned: converted from it | The JPEG the sender's browser made of a HEIC or JPEG XL, kept in its place. |
 | `redrawn` | Not the original: saved again, which can lose quality | The picture as the sender's browser drew it again, at a quality they chose. |
 
 What happens before the browser hands a file to the page stays unknown. An
@@ -190,7 +199,9 @@ own notes, which can hold a serial number: nobody here can say what is in them. 
 keep their place in the block, since they often point into themselves by it.
 
 In a HEIC or AVIF nothing may move, so the chosen details are added at its end and
-its table of places points there (`server/src/heif.rs`).
+its table of places points there (`server/src/heif.rs`). In a JPEG XL they are boxes of
+their own after the picture. Its details are most often compressed, and Chrome cannot
+read those, so there the form does not list them. They are removed all the same.
 
 A detail that was named and could not be copied after all is removed, and the answer
 names it (`file.not_kept`). That is one over 65 KB with the rest of its block, or

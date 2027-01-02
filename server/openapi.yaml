@@ -92,7 +92,7 @@ paths:
 
         An image (PNG, JPEG, GIF, WebP or AVIF, told by its bytes, up to 32 MB)
         loses its name and hidden details, and is served as what it is. HEIC
-        loses them too, and is offered as a download. Anything else is kept as
+        and JPEG XL lose them too, and are offered as a download. Anything else is kept as
         it was sent and served as `application/octet-stream`. The bytes are at
         `file.path`.
       requestBody:
@@ -149,8 +149,8 @@ paths:
                   type: string
                   format: binary
                   description: >-
-                    For a HEIC photo, after `file`: a JPEG made of it for its page
-                    to show, up to 32 MB. It is cleaned, and offered beside the
+                    For a HEIC or JPEG XL, after `file`: a JPEG made of it for its
+                    page to show, up to 32 MB. It is cleaned, and offered beside the
                     photo. If the photo cannot be cleaned, it is kept instead.
                     With `redrawn`, the picture to keep in the file's place.
                 redrawn:
@@ -706,7 +706,7 @@ components:
           description: The same for the cleaned copy of an image kept as sent.
         view_path:
           type: string
-          description: The same for the picture its page shows for a HEIC photo.
+          description: The same for the picture its page shows for a HEIC or JPEG XL.
         caption:
           type: string
         location:

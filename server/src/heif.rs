@@ -32,14 +32,14 @@ const PROPERTIES: [&[u8; 4]; 19] = [
 /// Properties that only describe: a caption, when it was made and changed.
 const NOTES: [&[u8; 4]; 5] = [b"udes", b"crtt", b"mdft", b"uuid", b"free"];
 
-struct Part {
-    kind: [u8; 4],
+pub(crate) struct Part {
+    pub(crate) kind: [u8; 4],
     /// Where its four-letter kind stands.
     kind_at: usize,
-    body: Range<usize>,
+    pub(crate) body: Range<usize>,
 }
 
-fn number(buf: &[u8], at: &mut usize, size: usize) -> Option<u64> {
+pub(crate) fn number(buf: &[u8], at: &mut usize, size: usize) -> Option<u64> {
     let end = at.checked_add(size)?;
     let n = buf
         .get(*at..end)?
@@ -50,7 +50,7 @@ fn number(buf: &[u8], at: &mut usize, size: usize) -> Option<u64> {
 }
 
 /// The boxes that fill `within`, or `None` when they do not fill it exactly.
-fn parts(buf: &[u8], within: Range<usize>) -> Option<Vec<Part>> {
+pub(crate) fn parts(buf: &[u8], within: Range<usize>) -> Option<Vec<Part>> {
     let mut out = Vec::new();
     let mut start = within.start;
     while start < within.end {

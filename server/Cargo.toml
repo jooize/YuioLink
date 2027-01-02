@@ -17,6 +17,7 @@ axum.workspace = true
 tokio-util.workspace = true
 ipnet.workspace = true
 imagesize.workspace = true
+brotli-decompressor.workspace = true
 img-parts.workspace = true
 roxmltree.workspace = true
 infer.workspace = true

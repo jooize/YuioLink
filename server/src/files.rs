@@ -49,7 +49,7 @@ use crate::anyone::Anyone;
 use crate::details::{self, Blocks, Chosen, Field, Notes, orientation};
 use crate::holds::Holds;
 use crate::notes;
-use crate::{db, heif};
+use crate::{db, heif, jxl};
 
 /// Uploads received at once. More wait their turn.
 const AT_ONCE: usize = 4;
@@ -83,22 +83,25 @@ pub enum Image {
     WebP,
     Avif,
     Heic,
+    Jxl,
 }
 
 impl Image {
-    const ALL: [Image; 6] = [
+    const ALL: [Image; 7] = [
         Image::Png,
         Image::Jpeg,
         Image::Gif,
         Image::WebP,
         Image::Avif,
         Image::Heic,
+        Image::Jxl,
     ];
 
     /// Whether a link's page shows it: every current browser draws these. Only
-    /// Safari draws HEIC, so it is there to save.
+    /// Safari draws HEIC, and JPEG XL is missing from Edge and from what is a year
+    /// old (2027-01), so those are there to save.
     pub fn is_shown(self) -> bool {
-        self != Image::Heic
+        !matches!(self, Image::Heic | Image::Jxl)
     }
 
     /// Told by the file's first bytes, never by its name or by what the sender
@@ -112,6 +115,7 @@ impl Image {
             ImageType::Webp => Some(Image::WebP),
             ImageType::Heif(Compression::Av1) => Some(Image::Avif),
             ImageType::Heif(Compression::Hevc) => Some(Image::Heic),
+            ImageType::Jxl => Some(Image::Jxl),
             _ => None,
         }
     }
@@ -124,6 +128,7 @@ impl Image {
             Image::WebP => "image/webp",
             Image::Avif => "image/avif",
             Image::Heic => "image/heic",
+            Image::Jxl => "image/jxl",
         }
     }
 
@@ -135,6 +140,7 @@ impl Image {
             Image::WebP => "WebP",
             Image::Avif => "AVIF",
             Image::Heic => "HEIC",
+            Image::Jxl => "JPEG XL",
         }
     }
 
@@ -146,6 +152,7 @@ impl Image {
             Image::WebP => "webp",
             Image::Avif => "avif",
             Image::Heic => "heic",
+            Image::Jxl => "jxl",
         }
     }
 
@@ -1108,6 +1115,7 @@ fn without_details(kind: Image, bytes: &Bytes) -> Option<Bytes> {
         Image::WebP => clean_webp(bytes.clone()),
         Image::Gif => clean_gif(bytes),
         Image::Avif | Image::Heic => heif::without_details(bytes).map(Bytes::from),
+        Image::Jxl => jxl::without_details(bytes).map(Bytes::from),
     }
 }
 
@@ -1289,6 +1297,10 @@ fn blocks_of(kind: Image, sent: &Bytes) -> Blocks {
             found.exif = heif::exif(sent).map(Bytes::from);
             found.xmp = heif::xmp(sent).map(Bytes::from);
         }
+        Image::Jxl => {
+            found.exif = jxl::exif(sent).map(Bytes::from);
+            found.xmp = jxl::xmp(sent).map(Bytes::from);
+        }
         Image::Gif => {}
     }
     found
@@ -1352,6 +1364,10 @@ fn with_details(kind: Image, clean: &Bytes, sent: &Bytes, notes: &Notes) -> Opti
         Image::Avif | Image::Heic => {
             let exif = (!notes.exif.is_empty()).then(|| details::write(None, &notes.exif));
             heif::with_details(clean, sent, exif.as_deref(), xmp.as_deref()).map(Bytes::from)
+        }
+        Image::Jxl => {
+            let exif = (!notes.exif.is_empty()).then(|| details::write(None, &notes.exif));
+            jxl::with_details(clean, exif.as_deref(), xmp.as_deref()).map(Bytes::from)
         }
         Image::Gif => None,
     }

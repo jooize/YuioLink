@@ -48,6 +48,7 @@ const elsewhere = async (on) => {
     await on.shown(".error-code");
 };
 const attachHeic = attach("Lake.heic", sample("photo.heic"));
+const attachJxl = attach("Lake.jxl", sample("photo.jxl"));
 const attachPhoto = then(attach("Lake.jpeg", sample("photo.jpeg")), (on) => on.shown(".attached-place"));
 
 export const GROUPS = [
@@ -72,6 +73,7 @@ export const GROUPS = [
         { name: "A photo: a lower quality", open: () => "/", steps: then(attachPhoto, quality, (on) => on.click(".quality-marks button", "85")) },
         { name: "A photo as a file: its hidden details", open: () => "/", steps: then(attachPhoto, click(".attached-as:not(.attached-place)"), click(".setting-item", "File"), click(".details-line")) },
         { name: "A HEIC photo", open: () => "/", steps: attachHeic },
+        { name: "A JPEG XL image", open: () => "/", steps: attachJxl },
         { name: "A file: its name", open: () => "/", steps: then(attach("Quarterly plan.pdf", bytes("%PDF-1.7 plan")), click(".attached-names")) },
     ]],
     ["A link just made", [
@@ -121,6 +123,7 @@ export const GROUPS = [
         { name: "Image with details its sender shared", as: "stranger", open: () => file("Lake.jpeg", sample("photo.jpeg"), { keep: "Make,Model,DateTimeOriginal", keywords: "lake\nmorning\nLake Mälaren", location: "59.3293,18.0686" }) },
         { name: "Photo shared as the original", as: "stranger", open: () => photo({ original: true }) },
         { name: "HEIC photo", as: "stranger", open: () => heic() },
+        { name: "JPEG XL image", as: "stranger", open: () => file("Lake.jxl", sample("photo.jxl"), {}, jpeg(sample("photo.png"))) },
         { name: "HEIC photo from a browser that cannot read it", as: "stranger", open: () => heic({}, null) },
         { name: "HEIC photo shared as the original", as: "stranger", open: () => heic({ original: true }) },
         { name: "File", as: "stranger", open: () => file("Quarterly plan.pdf", bytes("%PDF-1.7 plan"), { caption: "As we said on Monday." }) },

@@ -99,8 +99,8 @@ impl Holds {
     fn said(end: &str) -> Option<Self> {
         Some(match end {
             _ if RUN.contains(&end) => Holds::Program,
-            "jpg" | "jpeg" | "png" | "gif" | "webp" | "avif" | "heic" | "heif" | "tif" | "tiff"
-            | "bmp" => Holds::Picture,
+            "jpg" | "jpeg" | "png" | "gif" | "webp" | "avif" | "heic" | "heif" | "jxl" | "tif"
+            | "tiff" | "bmp" => Holds::Picture,
             "mp3" | "m4a" | "aac" | "wav" | "flac" | "ogg" | "opus" | "aiff" | "mp4" | "m4v"
             | "mov" | "avi" | "mkv" | "webm" => Holds::Recording,
             "pdf" => Holds::Pdf,
