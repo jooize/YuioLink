@@ -1693,7 +1693,7 @@ html.js .attach input:focus-visible + label {
 .quality-marks button:hover { color: var(--text); }
 
 /* No room for them all: 90% goes. */
-@media (max-width: 359px) {
+@media (max-width: 419px) {
     .quality-marks button:nth-child(3) { display: none; }
 }
 
