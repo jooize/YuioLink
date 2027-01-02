@@ -69,7 +69,7 @@ export const GROUPS = [
         { name: "A photo: its hidden details", open: () => "/", steps: then(attachPhoto, click(".details-line"), click(".details-more"), click(".details-switch[aria-label^='Share Keywords (']"), click(".details-switch[aria-label^='Share Model (']")) },
         { name: "A photo: its details at once", open: () => "/", steps: then(attachPhoto, click(".attached-details"), click(".setting-item", "Camera"), click(".attached-details")) },
         { name: "A photo: its quality", open: () => "/", steps: then(attachPhoto, quality) },
-        { name: "A photo: a lower quality", open: () => "/", steps: then(attachPhoto, quality, (on) => on.click(".quality-marks button", "80%")) },
+        { name: "A photo: a lower quality", open: () => "/", steps: then(attachPhoto, quality, (on) => on.click(".quality-marks button", "85")) },
         { name: "A photo as a file: its hidden details", open: () => "/", steps: then(attachPhoto, click(".attached-as:not(.attached-place)"), click(".setting-item", "File"), click(".details-line")) },
         { name: "A HEIC photo", open: () => "/", steps: attachHeic },
         { name: "A file: its name", open: () => "/", steps: then(attach("Quarterly plan.pdf", bytes("%PDF-1.7 plan")), click(".attached-names")) },

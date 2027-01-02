@@ -225,11 +225,24 @@ much is left of a pattern of one step up or down in 256, added to each pixel.
 | 99% | 61% | 92 | 98% | 39% | 89 | 87% |
 | 100% | 100% | 94 | 98% | 100% | 93 | 97% |
 
-So the steps to press are 50, 70, 85 and 95: each looks different from the next in at
-least one of them, and above 95 the size grows and the picture hardly does. 100 stands
-there too, as the last before Original, the bar's right end. 100% is not the original. Up to 99% both browsers keep color at half the width and height, and
-at 100% in full, which is most of the jump in size. Safari's numbers mean other things
-than Chrome's: its 60% looks like 85% in Chrome, and below 10% it goes no lower.
+So the steps to press are 50, 70, 85 and 95, each of which looks different from the next
+in at least one of them, and 99, the most that is worth its size. Up to 99% both browsers
+keep color at half the width and height, and at 100% in full, which is most of the jump
+in size. So 100% helps little but thin colored lines and letters, as in a screenshot, and
+it is only reached by the bar itself. It is not the original, which is the bar's right end.
+
+Safari's numbers mean other things than Chrome's: its 60% looks like 85% in Chrome, and
+below 10% it goes no lower.
+
+A high quality can take more than the original, since it also stores the flaws the first
+save left. The same twelve photos, first saved as a JPEG by Chrome and then again:
+
+| The original was saved at | again at 95% | at 99% | at 100% |
+|---|---|---|---|
+| 80% | 1.4 times its size | 2.0 | 3.5 |
+| 90% | 1.2 | 1.6 | 2.7 |
+| 95% | 1.0 | 1.3 | 2.1 |
+| 99% | 0.6 | 1.0 | 1.5 |
 
 Only the new picture is sent (`redrawn=true`). When some of the hidden details are to
 stay, the photo they are copied from goes along, as the `file` with the new one as

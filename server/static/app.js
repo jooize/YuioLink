@@ -3598,7 +3598,7 @@
         // Some stand under the bar, to press: those that differ to the eye (docs/FILES.md
         // has the measurements). `redrawn` is the last one made: { of, quality, blob }.
         const QUALITY_TOP = 101;
-        const QUALITY_MARKS = [50, 70, 85, 95, 100];
+        const QUALITY_MARKS = [50, 70, 85, 95, 99];
         // Where on the bar: a percent has more room where it changes the size more, so 90
         // to 100 has a third of it. In between, in proportion.
         const QUALITY_SCALE = [[1, 0], [50, 0.1], [70, 0.2], [85, 0.33], [90, 0.42], [95, 0.58], [100, 0.74], [QUALITY_TOP, 1]];

@@ -20,7 +20,7 @@ main { max-width: 1160px; margin: 0 auto; } h1 { font-size: 24px; margin: 0 0 6p
 .end { position: absolute; inset: 0 0 0 calc(var(--h) + var(--end) * (100% - var(--h)) + 3px); display: flex; align-items: center; justify-content: center; padding-right: 5px; border-left: 2px solid var(--base); font-size: 13px; font-weight: 600; pointer-events: none; }
 .strip .end { background: var(--soft); } .whole .grip { opacity: 0; } .whole .veil { display: none; } .strip.whole .end { background: var(--full); }
 .marks { position: relative; height: 30px; margin-bottom: 10px; } .marks button { position: absolute; left: calc(20px + var(--part) * (100% - 20px) - 10px); transform: translateX(-50%); min-width: 28px; padding: 6px 4px; border: 0; border-radius: 99px; background: none; color: var(--dim); font: 600 13px/18px -apple-system, system-ui, sans-serif; cursor: pointer; }
-.marks button.on { background: var(--soft); color: var(--text); } .stepped .marks { margin: 0 52px 10px; } .stepped .end { padding-right: 3px; font-size: 12px; }
+.marks button.on { background: var(--soft); color: var(--text); }
 .way > canvas { display: block; width: 100%; height: 170px; border-radius: 14px; }
 label.file { display: inline-block; margin-top: 8px; padding: 8px 14px; border-radius: 99px; background: var(--soft); font-weight: 600; cursor: pointer; } label.file:focus-within { outline: 2px solid var(--line); } input[type=file] { position: absolute; opacity: 0; width: 1px; }
 </style></head><body><main>
@@ -33,12 +33,7 @@ label.file { display: inline-block; margin-top: 8px; padding: 8px 14px; border-r
 "use strict";
 const TOP = 101;
 const STRETCHED = [[1, 0], [50, .1], [70, .2], [85, .33], [90, .42], [95, .58], [100, .74], [TOP, 1]];
-const EVEN = [[1, 0], [100, .68], [TOP, 1]];
-const WAYS = [
-  { name: "A. Stretched", pick: true, scale: STRETCHED, say: "A third of the bar is for 90 to 100, since that is where the size changes most. The color deepens with the quality. This one is in the form in the gallery." },
-  { name: "B. The picture itself", cls: "strip", scale: STRETCHED, say: "The same scale, but the bar is a strip of your picture, coarse on the left and sharp on the right. It shows what the bar does without words, and it is busier. The coarseness is exaggerated." },
-  { name: "C. Even, with buttons", cls: "stepped", scale: EVEN, step: true, say: "Every percent has the same room, so 90 to 100 is narrow. The buttons at the sides go one percent at a time." },
-];
+const MARKS = [50, 70, 85, 95, 99];
 const between = (s, x, f, t) => { const i = Math.max(1, s.findIndex((p) => x <= p[f])), a = s[i - 1], b = s[i]; return a[t] + (x - a[f]) / (b[f] - a[f]) * (b[t] - a[t]); };
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const human = (n) => (n < 1e6 ? `${(n / 1000).toPrecision(n < 1e4 ? 2 : 3)} KB` : `${(n / 1e6).toPrecision(2)} MB`);
@@ -49,10 +44,10 @@ const way = (w) => {
   const bar = el("div", `bar ${w.cls ?? ""}`), strip = el("canvas"), row = el("div", "row"), marks = el("div", "marks"), piece = el("canvas");
   bar.tabIndex = 0; bar.setAttribute("role", "slider"); bar.setAttribute("aria-label", "Quality"); bar.setAttribute("aria-valuemin", "1"); bar.setAttribute("aria-valuemax", String(TOP));
   if (w.cls === "strip") bar.append(strip, el("div", "veil")); else bar.append(el("div", "fill"));
-  bar.append(el("div", "grip"), el("div", "end", "Original")); bar.style.setProperty("--end", between(w.scale, 100, 0, 1));
+  bar.append(el("div", "grip"), el("div", "end", "Original")); bar.style.setProperty("--end", between(STRETCHED, 100, 0, 1));
   let q = 85, turn = 0;
   const show = async () => {
-    const word = q === TOP ? "Original" : `${q}%`; b.textContent = word; bar.style.setProperty("--part", between(w.scale, q, 0, 1)); bar.classList.toggle("whole", q === TOP);
+    const word = q === TOP ? "Original" : `${q}%`; b.textContent = word; bar.style.setProperty("--part", between(STRETCHED, q, 0, 1)); bar.classList.toggle("whole", q === TOP);
     bar.setAttribute("aria-valuenow", String(q)); bar.setAttribute("aria-valuetext", word); for (const m of marks.children) m.classList.toggle("on", Number(m.value) === q);
     const mine = ++turn; let from = surface, bytes = original;
     if (q !== TOP) { const blob = await new Promise((d) => surface.toBlob(d, "image/jpeg", q / 100)); if (mine !== turn) return; bytes = blob.size; from = await createImageBitmap(blob); if (mine !== turn) return; }
@@ -60,26 +55,40 @@ const way = (w) => {
     const fit = Math.max(1, piece.width / from.width, piece.height / from.height); piece.getContext("2d").drawImage(from, (piece.width - from.width * fit) / 2, (piece.height - from.height * fit) / 2, from.width * fit, from.height * fit);
   };
   const set = (to) => { q = Math.min(TOP, Math.max(1, to)); show(); };
-  for (const at of w.scale === EVEN ? [25, 50, 75, 100] : [50, 70, 85, 95, 100]) { const m = el("button", "", String(at)); m.value = at; m.style.setProperty("--part", between(w.scale, at, 0, 1)); m.onclick = () => set(at); marks.append(m); }
-  const follow = (e) => { const r = bar.getBoundingClientRect(), part = Math.min(1, Math.max(0, (e.clientX - r.left - 12) / (r.width - 20))); set(part > between(w.scale, 100, 0, 1) + .05 ? TOP : Math.min(100, Math.round(between(w.scale, part, 1, 0)))); };
+  for (const at of MARKS) { const m = el("button", "", String(at)); m.value = at; m.style.setProperty("--part", between(STRETCHED, at, 0, 1)); m.onclick = () => set(at); marks.append(m); }
+  const follow = (e) => { const r = bar.getBoundingClientRect(), part = Math.min(1, Math.max(0, (e.clientX - r.left - 12) / (r.width - 20))); set(part > between(STRETCHED, 100, 0, 1) + .05 ? TOP : Math.min(100, Math.round(between(STRETCHED, part, 1, 0)))); };
   bar.onpointerdown = (e) => { e.preventDefault(); bar.setPointerCapture(e.pointerId); bar.focus({ preventScroll: true, focusVisible: false }); follow(e); }; bar.onpointermove = (e) => { if (bar.hasPointerCapture(e.pointerId)) follow(e); };
   bar.onkeydown = (e) => { const to = { ArrowRight: q + 1, ArrowUp: q + 1, ArrowLeft: q - 1, ArrowDown: q - 1, Home: 1, End: TOP }[e.key]; if (to !== undefined) { e.preventDefault(); set(to); } };
-  if (w.step) { const less = el("button", "", "\u2212"), more = el("button", "", "+"); less.ariaLabel = "Less"; more.ariaLabel = "More"; less.onclick = () => set(q - 1); more.onclick = () => set(q + 1); row.append(less, bar, more); } else row.append(bar);
+  row.append(bar);
   box.append(h, el("p", "", w.say), says, row, marks, piece); document.getElementById("ways").append(box);
-  all.push(() => { if (w.cls === "strip") drawStrip(strip, bar); show(); });
+  all.push(() => { if (w.draw) w.draw(strip, bar); show(); });
 };
-// Coarse blocks on the left, one pixel a block toward the divider.
-const drawStrip = (strip, bar) => {
-  const r = devicePixelRatio || 1, W = strip.width = Math.round(bar.clientWidth * r), H = strip.height = Math.round(bar.clientHeight * r), pen = strip.getContext("2d");
-  const sw = Math.min(surface.width, surface.height * W / H), sh = sw * H / W, sx = (surface.width - sw) / 2, sy = (surface.height - sh) * .45;
-  const small = el("canvas"); let x = 0;
+// The picture cropped to the bar's shape, at the screen's own pixels.
+const stripOf = (bar) => {
+  const r = devicePixelRatio || 1, W = Math.round(bar.clientWidth * r), H = Math.round(bar.clientHeight * r), c = Object.assign(el("canvas"), { width: W, height: H }), pen = c.getContext("2d");
+  const sw = Math.min(surface.width, surface.height * W / H), sh = sw * H / W; pen.imageSmoothingQuality = "high"; pen.drawImage(surface, (surface.width - sw) / 2, (surface.height - sh) * .45, sw, sh, 0, 0, W, H); return c;
+};
+// Blocks of `from` CSS pixels on the left, one pixel a block from `until` of the way to the divider.
+const blocks = (from, until) => async (strip, bar) => {
+  const whole = stripOf(bar), r = devicePixelRatio || 1, W = strip.width = whole.width, H = strip.height = whole.height, pen = strip.getContext("2d"), small = el("canvas"); let x = 0;
   while (x < W) {
-    const block = Math.max(1, Math.round(13 * r * (1 - x / (W * .72)))), cols = block > 1 ? 2 : W - x, w = cols * block; small.width = cols; small.height = Math.ceil(H / block);
-    const p = small.getContext("2d"); p.imageSmoothingQuality = "high"; p.drawImage(surface, sx + x * sw / W, sy, w * sw / W, small.height * block * sh / H, 0, 0, cols, small.height);
+    const block = Math.max(1, Math.round(from * r * (1 - x / (W * .74 * until)))), cols = block > 1 ? 2 : W - x, w = cols * block; small.width = cols; small.height = Math.ceil(H / block);
+    const p = small.getContext("2d"); p.imageSmoothingQuality = "high"; p.drawImage(whole, x, 0, w, H, 0, 0, cols, H / block);
     pen.imageSmoothingEnabled = false; pen.drawImage(small, x, 0, w, small.height * block); x += w;
   }
 };
+// Saved for real: each piece of the strip at the quality `of` gives for its place.
+const saved = (of) => async (strip, bar) => {
+  const whole = stripOf(bar), W = whole.width, H = whole.height, drawn = Object.assign(el("canvas"), { width: W, height: H }), pen = drawn.getContext("2d"), end = W * .74; pen.drawImage(whole, 0, 0);
+  for (let x = 0; x < end; x += 16) { const at = await createImageBitmap(await new Promise((d) => whole.toBlob(d, "image/jpeg", of(x / W) / 100))); pen.drawImage(at, x, 0, 16, H, x, 0, 16, H); }
+  strip.width = W; strip.height = H; strip.getContext("2d").drawImage(drawn, 0, 0);
+};
 const use = async (blob) => { const b = await createImageBitmap(blob); surface = Object.assign(el("canvas"), { width: b.width, height: b.height }); surface.getContext("2d", { colorSpace: "display-p3" }).drawImage(b, 0, 0); original = blob.size; for (const f of all) f(); };
+const WAYS = [
+  { name: "A. Plain", pick: true, say: "The color deepens with the quality, and nothing competes with the piece of the picture under the bar, which shows what each percent really does. This one is in the form in the gallery." },
+  { name: "B1. The picture, softer", cls: "strip", draw: blocks(4, .6), say: "The strip with much smaller blocks, sharp from a little past 85. Still exaggerated: a real 50% looks better than this." },
+  { name: "B2. The picture, saved for real", cls: "strip", draw: saved((x) => between(STRETCHED, x, 1, 0)), say: "Nothing exaggerated: each place on the strip is saved at the quality it stands for. Only the far left looks bad, because that is how it is." },
+];
 WAYS.forEach(way);
 document.querySelector("input[type=file]").onchange = (e) => { if (e.target.files[0]) use(e.target.files[0]).catch(() => alert("This browser cannot read that picture.")); };
 addEventListener("resize", () => { if (surface) for (const f of all) f(); });
