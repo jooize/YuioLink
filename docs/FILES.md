@@ -201,11 +201,35 @@ Without script none of this is read, and only the caption can be given.
 
 The form's **Quality** is the other way to remove what is in a picture's file. At
 Original the picture itself is left as it is, and only what is written beside it goes.
-From 100% down to 40% the sender's browser draws it and saves it again as a JPEG, so
-nothing but what can be seen is left, known here or not. The form shows the new size and
+From 100% down to 1% the sender's browser draws it and saves it again as a JPEG, so
+nothing of the file is left but the picture, known here or not. The form shows the new size and
 a piece of the picture at full size. A picture with see-through parts is saved as WebP
 instead. Safari cannot write that, so there the choice is not offered, and nowhere for
 one that moves.
+
+What is in the picture stays, also what is too faint to see: the noise by which a
+camera's sensor can be told from another's, or an invisible watermark. 100% and 99%
+hide no more than each other.
+
+Measured 2027-01-02 with twelve of the Kodak test photos through each browser's own
+`toBlob`. Size is of what 100% takes. The score is SSIMULACRA2, whose authors call 50
+medium, 70 high, 80 not noticeable side by side and 90 visually lossless. Faint is how
+much is left of a pattern of one step up or down in 256, added to each pixel.
+
+| | Chrome: size | score | faint | Safari: size | score | faint |
+|---|---|---|---|---|---|---|
+| 50% | 10% | 62 | 28% | 15% | 75 | 42% |
+| 70% | 14% | 71 | 38% | 24% | 84 | 62% |
+| 85% | 21% | 80 | 52% | 33% | 88 | 76% |
+| 95% | 36% | 88 | 77% | 37% | 89 | 85% |
+| 99% | 61% | 92 | 98% | 39% | 89 | 87% |
+| 100% | 100% | 94 | 98% | 100% | 93 | 97% |
+
+So the steps to press are 50, 70, 85 and 95: each looks different from the next in at
+least one of them, and above 95 the size grows and the picture hardly does. 100% is not
+the original either. Up to 99% both browsers keep color at half the width and height, and
+at 100% in full, which is most of the jump in size. Safari's numbers mean other things
+than Chrome's: its 60% looks like 85% in Chrome, and below 10% it goes no lower.
 
 Only the new picture is sent (`redrawn=true`). When some of the hidden details are to
 stay, the photo they are copied from goes along, as the `file` with the new one as

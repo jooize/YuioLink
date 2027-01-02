@@ -1670,32 +1670,30 @@ html.js .attach input:focus-visible + label {
 .quality .ttl-bar { --handle: inherit; display: block; height: 46px; border-radius: 23px; }
 .quality .ttl-fill::after { top: 13px; bottom: 13px; }
 .quality .ttl-says b { font-size: 15px; }
+/* The size, out of the handle's way: on the left once that is past the middle. */
+.quality .ttl-says.past { justify-content: flex-start; gap: 10px; }
 
-/* A few of its steps, each under where the handle then is. */
-.quality-marks { position: relative; display: block; height: 24px; }
+/* A few of its steps, to press. Side by side and not under the handle: the useful
+   ones are too close on the bar for a finger. */
+.quality-marks { display: flex; gap: 4px; margin: 6px 0 8px; }
 
 .quality-marks button {
-    position: absolute;
-    top: 0;
-    left: calc(var(--handle) + var(--part) * (100% - var(--handle)) - 10px);
-    padding: 4px 5px;
+    flex: 1 1 auto;
+    padding: 6px 4px;
     border: 0;
-    background: none;
+    border-radius: 999px;
+    background: var(--soft);
     font: inherit;
-    font-size: 12px;
-    line-height: 16px;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 18px;
     font-variant-numeric: tabular-nums;
-    color: var(--text-secondary);
-    transform: translateX(-50%);
+    color: var(--text);
     cursor: pointer;
 }
 
-.quality-marks button:hover { color: var(--text); }
-
-/* No room for them all: 90% goes. */
-@media (max-width: 419px) {
-    .quality-marks button:nth-child(3) { display: none; }
-}
+.quality-marks button:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
+.quality-marks button.on { background: color-mix(in srgb, var(--composer-line) 46%, var(--composer)); }
 
 main .quality-line {
     max-width: none;

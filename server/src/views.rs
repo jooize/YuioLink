@@ -4780,7 +4780,7 @@ pub fn help_page(base_url: &str) -> Markup {
             "carries one, it stands in the form for you to change or remove. A line under the form "
             "says how many hidden details a photo has. It opens a list of them, where you can turn "
             "on the ones you want to share, such as the camera or the place. Quality makes an "
-            "image smaller: your browser saves it again as a JPEG, and only what you can see is "
+            "image smaller: your browser saves it again as a JPEG, and only the picture itself is "
             "left, besides what you turned on. A file\u{2019}s page "
             "says when it appears to be a program, or something else than its name says. "
             "That is not a check for harm. It also says whether you get the original, exactly as "

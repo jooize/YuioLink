@@ -3592,14 +3592,11 @@
 
         // How much of a picture's quality to keep. Original leaves it as it is; less
         // draws it again here, which also leaves behind whatever else is in the file,
-        // known or not. The bar goes from 40 percent, below which a photo is a mess, in
-        // steps that get finer toward 100, where the size changes the most, and as far
-        // apart on the bar as each other. Past 100 is the original. Some stand under the
-        // bar, to press. `redrawn` is the last one made: { of, quality, blob }.
+        // known or not. Past 100 percent is the original. Some stand under the bar, to
+        // press: those that differ to the eye (docs/FILES.md has the measurements).
+        // `redrawn` is the last one made: { of, quality, blob }.
         const QUALITY_TOP = 101;
-        const QUALITY_STEPS = [40, 50, 60, 70, 75, 80, 85, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, QUALITY_TOP];
-        const QUALITY_MARKS = [60, 80, 90, 95, 100];
-        const qualityPart = (at) => QUALITY_STEPS.indexOf(at) / (QUALITY_STEPS.length - 1);
+        const QUALITY_MARKS = [50, 70, 85, 95, QUALITY_TOP];
         const qualityBox = document.getElementById("quality");
         let quality = QUALITY_TOP;
         let redrawn = null;
@@ -4258,13 +4255,13 @@
             pen.drawImage(from, (w - from.width * fit) / 2, (h - from.height * fit) / 2, from.width * fit, from.height * fit);
             from.close?.();
         };
-        const qualitySays = () => (quality === QUALITY_TOP ? "Original" : `${quality}%`);
+        const qualitySays = (at = quality) => (at === QUALITY_TOP ? "Original" : `${at}%`);
         const sayQuality = () => {
             const line = qualityBox?.querySelector(".quality-line");
             if (!line) return;
             const type = ready.still === "image/webp" ? "WebP" : "JPEG";
             line.textContent = redraws()
-                ? `Saved again as a ${type}. Only what you can see is kept${along.size || located ? ", and the details you turned on" : ""}.`
+                ? `Saved again as a ${type}. Only the picture itself is kept${along.size || located ? ", and the details you turned on" : ""}.`
                 : "The image itself is left as it is.";
         };
         const paintQuality = () => {
@@ -4273,7 +4270,7 @@
             if (qualityBox.hidden) return;
             if (!qualityBox.firstChild) {
                 const bar = span("ttl-bar", "");
-                const slider = Object.assign(document.createElement("input"), { type: "range", min: "0", max: String(QUALITY_STEPS.length - 1), step: "1", className: "ttl-slider" });
+                const slider = Object.assign(document.createElement("input"), { type: "range", min: "1", max: String(QUALITY_TOP), step: "1", className: "ttl-slider" });
                 slider.setAttribute("aria-label", "Quality");
                 const says = span("ttl-says", "");
                 says.setAttribute("aria-hidden", "true");
@@ -4284,14 +4281,13 @@
                 const piece = document.createElement("canvas");
                 piece.setAttribute("role", "img");
                 piece.setAttribute("aria-label", "A piece of the picture, at full size");
-                const set = (to) => { quality = QUALITY_STEPS[to]; paintChosen(); };
+                const set = (to) => { quality = to; paintChosen(); };
                 // For the pointer: the keys have the bar itself.
                 const marks = span("quality-marks", "");
                 marks.setAttribute("aria-hidden", "true");
                 for (const at of QUALITY_MARKS) {
-                    const mark = Object.assign(document.createElement("button"), { type: "button", tabIndex: -1, textContent: `${at}%` });
-                    mark.style.setProperty("--part", String(qualityPart(at)));
-                    mark.addEventListener("click", () => set(QUALITY_STEPS.indexOf(at)));
+                    const mark = Object.assign(document.createElement("button"), { type: "button", tabIndex: -1, value: at, textContent: qualitySays(at) });
+                    mark.addEventListener("click", () => set(at));
                     marks.append(mark);
                 }
                 qualityBox.append(bar, marks, line, piece);
@@ -4300,10 +4296,12 @@
             }
             const slider = qualityBox.querySelector("input");
             const size = sizeNow();
-            slider.value = String(QUALITY_STEPS.indexOf(quality));
+            slider.value = String(quality);
             slider.setAttribute("aria-valuetext", `${qualitySays()}, ${size}`);
-            qualityBox.querySelector(".ttl-bar").style.setProperty("--part", String(qualityPart(quality)));
+            qualityBox.querySelector(".ttl-bar").style.setProperty("--part", String((quality - 1) / (QUALITY_TOP - 1)));
+            for (const mark of qualityBox.querySelectorAll(".quality-marks button")) mark.classList.toggle("on", Number(mark.value) === quality);
             qualityBox.querySelector("b").textContent = qualitySays();
+            qualityBox.querySelector(".ttl-says").classList.toggle("past", quality > 50);
             qualityBox.querySelector(".quality-size").textContent = size;
             sayQuality();
             paintPiece().catch(() => { /* only a look at it */ });

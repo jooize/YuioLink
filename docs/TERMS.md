@@ -13,7 +13,7 @@ such as who can now see it, or whether deleting really deletes. So before each r
 read the terms beside what it changes:
 
 ```
-git diff v0.19.1.. -- server/src server/static deploy
+git diff v0.19.2.. -- server/src server/static deploy
 ```
 
 Ask of each change: does it keep, show, send or delete something the terms describe
@@ -23,5 +23,6 @@ the release itself refuse a version without one.
 
 | Release | Terms | What was read, and what came of it |
 |---|---|---|
+| v0.19.3 | 2027-01-02T013000Z | The Quality bar's steps and words only. Nothing is kept, shown, sent or deleted in another way, so the terms stand. |
 | v0.19.2 | 2027-01-02T013000Z | The reload of a one-time link, the pin's note, and Quality. The cookie for reloads is gone from the code and the terms: the tab's copy names its key itself. The address to report a link to is there now. The sentences on reloads and pins still say what is done. |
 | v0.19.1 | 2027-01-01T220000Z | All of the code against all of the terms, for the first time. New terms: showing a one-time link again, pins, the third cookie, and what the version before left out (keywords, daily counts, when a link was made, the key's fingerprint, all that is in a backup). One fault in the code: deleting a link left its text or address in the database until it expired, so now it goes at once. |
