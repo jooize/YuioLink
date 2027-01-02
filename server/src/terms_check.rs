@@ -33,8 +33,8 @@ const PIN: &str = "If you pin what you see, a readable copy stays in your browse
     the browser clears it, as Safari does after a week in which you don't use this site.";
 const RELOAD: &str = "Reloading the page shows a one-time text or address again for up to ten minutes. \
     For that, your browser tab keeps a locked copy, and we keep the key to it, in memory only.";
-const COOKIES: &str = "There are three cookies. One lets you see a one-time link you have revealed, and \
-    one shows it again on a reload, both for ten minutes. One remembers that you were invited.";
+const COOKIES: &str = "There are two cookies. One lets you see a one-time link you have revealed, and \
+    lasts for ten minutes at most. One remembers that you were invited.";
 const ONCE: &str = "What a one-time link held is deleted when it is first shown. A file is deleted ten \
     minutes after that, so that it can be downloaded.";
 const WEEK: &str = "Every link stops working within seven days. Then we delete what it held, usually \
@@ -112,11 +112,7 @@ const MEMORY: &[(&str, &str)] = &[
     ("secret", NOTHING),
 ];
 
-const COOKIE_NAMES: &[(&str, &str)] = &[
-    ("yl_again", COOKIES),
-    ("yl_pass", COOKIES),
-    ("yl_reveal", COOKIES),
-];
+const COOKIE_NAMES: &[(&str, &str)] = &[("yl_pass", COOKIES), ("yl_reveal", COOKIES)];
 
 /// What scripts keep in the browser, without the link's name where one follows.
 const BROWSER: &[(&str, &str)] = &[
@@ -222,7 +218,7 @@ fn the_terms_name_what_a_browser_keeps() {
     // Each name above goes through one of these, so another is another name, or a way
     // to keep something that the names do not show.
     for (end, way, known) in [
-        (".rs", "SET_COOKIE", 4),
+        (".rs", "SET_COOKIE", 3),
         (".js", "setItem(", 2),
         (".js", "document.cookie", 0),
         (".js", "indexedDB", 0),

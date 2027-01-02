@@ -757,7 +757,7 @@ pub async fn resolve(
         Err(e) => return AppError::internal(e).into_response(),
     };
     let Some(d) = live else {
-        return again_or_gone(&state, &headers, &name).await;
+        return tombstone_or_missing(&state, &name).await;
     };
 
     // Its file is still coming. Before anything else: there is nothing to open or
@@ -881,7 +881,7 @@ async fn tombstone_or_missing(state: &AppState, name: &str) -> Response {
 /// renders it, so refresh/back after that first render reads as 410 Gone.
 ///
 /// The form asks for a reload to work for a while (`again=1`, see [`crate::again`]).
-/// Then this also makes the key and gives the browser its id.
+/// The cookie carries that to the page.
 pub async fn reveal(
     State(state): State<AppState>,
     Path(name): Path<String>,
@@ -904,8 +904,9 @@ pub async fn reveal(
             // Carry the reveal capability in a short-lived, path-scoped cookie rather
             // than the URL, so the revealed page has a clean address and the token
             // never lands in browser history, referrers, or server logs.
+            let asked = if again::asked(&body) { ASKED } else { "" };
             let cookie = format!(
-                "yl_reveal={t}; Path=/{}; Max-Age={}; HttpOnly; SameSite=Lax{}",
+                "yl_reveal={t}{asked}; Path=/{}; Max-Age={}; HttpOnly; SameSite=Lax{}",
                 d.name,
                 token::TTL_SECS,
                 cookie_secure(&state),
@@ -915,12 +916,6 @@ pub async fn reveal(
                 header::SET_COOKIE,
                 axum::http::HeaderValue::from_str(&cookie).expect("reveal cookie is ASCII"),
             );
-            // A file has its own ten minutes. And no link outlives its expiry.
-            let secs = again::SECS.min(views::seconds_until(&d.expires_at));
-            if again::asked(&body) && d.kind != "file" && secs > 0 {
-                let id = state.again.make(&d.name, now_unix() + secs);
-                set_again_cookie(&state, &mut resp, &d.name, &id, secs);
-            }
             resp
         }
         Ok(None) => tombstone_or_missing(&state, &name).await,
@@ -928,17 +923,18 @@ pub async fn reveal(
     }
 }
 
+/// Ends the reveal cookie of a browser that asked for reloads to work.
+const ASKED: &str = ".again";
+
 /// Whether this browser spent the use of the one-time link `name`, and lately
 /// enough (see [`token`]).
 pub fn holds_reveal(state: &AppState, headers: &HeaderMap, name: &str) -> bool {
-    reveal_cookie(headers)
-        .and_then(|t| token::verify(&state.secret, &t, now_unix()))
-        .is_some_and(|n| n.eq_ignore_ascii_case(name))
-}
-
-/// Pull the `yl_reveal` capability token out of the request `Cookie` header.
-fn reveal_cookie(headers: &HeaderMap) -> Option<String> {
     cookie(headers, "yl_reveal")
+        .and_then(|c| {
+            let t = c.strip_suffix(ASKED).unwrap_or(&c);
+            token::verify(&state.secret, t, now_unix())
+        })
+        .is_some_and(|n| n.eq_ignore_ascii_case(name))
 }
 
 fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -949,81 +945,40 @@ fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
         .map(|(_, v)| v.trim().to_string())
 }
 
-/// The id of the key this browser was given for what `name` held, and until when
-/// it opens that.
-fn holds_key(state: &AppState, headers: &HeaderMap, name: &str) -> Option<(String, i64)> {
-    let id = cookie(headers, "yl_again")?;
-    let until = state.again.until(&id, name, now_unix())?;
-    Some((id, until))
-}
-
-/// Gives the browser the id of a key for `secs`; none and zero take it back.
-fn set_again_cookie(state: &AppState, resp: &mut Response, name: &str, id: &str, secs: i64) {
-    let cookie = format!(
-        "yl_again={id}; Path=/{name}; Max-Age={secs}; HttpOnly; SameSite=Lax{}",
-        cookie_secure(state)
-    );
-    resp.headers_mut().append(
-        header::SET_COOKIE,
-        axum::http::HeaderValue::from_str(&cookie).expect("the cookie is ASCII"),
-    );
-}
-
-/// What a link that is over shows. To the browser that opened it a short while ago,
-/// that is a page that holds nothing, and asks its tab for the
-/// locked copy.
-async fn again_or_gone(state: &AppState, headers: &HeaderMap, name: &str) -> Response {
-    let Some((_, until)) = holds_key(state, headers, name) else {
-        return tombstone_or_missing(state, name).await;
-    };
-    let d = match db::get_link_any(&state.pool, name).await {
-        Ok(Some(d)) => d,
-        Ok(None) => return tombstone_or_missing(state, name).await,
-        Err(e) => return AppError::internal(e).into_response(),
-    };
-    let base_host = views::host_from_base(&state.base_url);
-    Html(views::again_page(base_host, &d.name, &d.kind, until).into_string()).into_response()
-}
-
-/// `POST /:name/again` — the page of a revealed one-time link once more, for the
-/// browser that revealed it. It sends the copy its tab kept (`locked`), which only
-/// the key here opens.
+/// `POST /:name/again` — the page of a revealed one-time link once more. The tab that
+/// revealed it sends the copy it kept (`locked`), which only the key here opens.
 pub async fn show_again(
     State(state): State<AppState>,
     Path(name): Path<String>,
-    headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let opened = holds_key(&state, &headers, &name).and_then(|(id, until)| {
-        let (_, locked) = url::form_urlencoded::parse(&body).find(|(k, _)| k == "locked")?;
-        Some((state.again.unlock(&id, &locked)?, until))
-    });
-    let Some(((kind, content), until)) = opened else {
+    let opened = locked(&body).and_then(|copy| state.again.unlock(&name, &copy, now_unix()));
+    let Some(opened) = opened else {
         return tombstone_or_missing(&state, &name).await;
     };
     let again = views::Again {
-        until,
+        until: opened.until,
         locked: None,
     };
-    match revealed_markup(&state, &name, &kind, &content, Some(again)) {
+    match revealed_markup(&state, &name, &opened.kind, &opened.content, Some(again)) {
         Some(page) => Html(page.into_string()).into_response(),
         None => AppError::NotFound.into_response(),
     }
 }
 
-/// `POST /:name/forget` — Delete Now: the key goes, and with it what the browser's
-/// copy says.
-pub async fn forget(
-    State(state): State<AppState>,
-    Path(name): Path<String>,
-    headers: HeaderMap,
-) -> Response {
-    let mut resp = StatusCode::NO_CONTENT.into_response();
-    if let Some((id, _)) = holds_key(&state, &headers, &name) {
-        state.again.forget(&id);
-        set_again_cookie(&state, &mut resp, &name, "", 0);
+/// `POST /:name/forget` — Delete Now: the key goes, and with it what the tab's copy
+/// (`locked`) says.
+pub async fn forget(State(state): State<AppState>, body: Bytes) -> StatusCode {
+    if let Some(copy) = locked(&body) {
+        state.again.forget(&copy);
     }
-    resp
+    StatusCode::NO_CONTENT
+}
+
+/// The copy a tab sends back.
+fn locked(body: &[u8]) -> Option<String> {
+    let (_, copy) = url::form_urlencoded::parse(body).find(|(k, _)| k == "locked")?;
+    Some(copy.into_owned())
 }
 
 /// The page of a revealed one-time link. `None` for a kind that has none.
@@ -1083,16 +1038,20 @@ async fn revealed_view(state: &AppState, headers: &HeaderMap, name: &str) -> Res
     }
     let d = match db::reveal_and_redact(&state.pool, name).await {
         Ok(Some(d)) => d,
-        Ok(None) => return again_or_gone(state, headers, name).await,
+        Ok(None) => return tombstone_or_missing(state, name).await,
         Err(e) => return AppError::internal(e).into_response(),
     };
-    let again = holds_key(state, headers, &d.name).and_then(|(id, until)| {
-        let locked = state.again.lock(&id, &d.kind, &d.content)?;
-        Some(views::Again {
+    // No link outlives its expiry, and neither do its reloads.
+    let secs = again::SECS.min(views::seconds_until(&d.expires_at));
+    let asked = cookie(headers, "yl_reveal").is_some_and(|c| c.ends_with(ASKED));
+    let until = now_unix() + secs;
+    let again = (asked && secs > 0)
+        .then(|| state.again.lock(&d.name, until, &d.kind, &d.content))
+        .flatten()
+        .map(|locked| views::Again {
             until,
             locked: Some(locked),
-        })
-    });
+        });
     let Some(markup) = revealed_markup(state, &d.name, &d.kind, &d.content, again) else {
         return AppError::NotFound.into_response();
     };
@@ -2402,52 +2361,56 @@ pub mod tests {
         made.unwrap().name
     }
 
+    /// Reveals a one-time link in a browser with script: its page, and the cookies left.
+    async fn reveal_asking(st: &AppState, name: &str) -> (String, String) {
+        let (_, h, _) = send(st, reveal_for(name, "1")).await;
+        let look = with_cookies("GET", &format!("/{name}"), &cookies_of(&h), String::new());
+        let (s, h, page) = send(st, look).await;
+        assert_eq!(s, StatusCode::OK);
+        (page, cookies_of(&h))
+    }
+
+    fn post_copy(path: String, body: String) -> Request<Body> {
+        with_cookies("POST", &path, "", body)
+    }
+
     #[tokio::test]
     async fn a_reload_shows_a_one_time_text_again_while_asked_to() {
         let st = test_state().await;
         let name = once_text(&st, "under the blue pot").await;
-        let path = format!("/{name}");
-        let (_, h, _) = send(&st, reveal_for(&name, "1")).await;
-        let cookies = cookies_of(&h);
-        assert!(cookies.contains("yl_again="), "{cookies}");
 
         // The first look deletes it from the database, as ever, and carries the copy.
-        let (_, _, page) = send(&st, with_cookies("GET", &path, &cookies, String::new())).await;
+        // The one cookie is taken back with it, so the browser is left with none.
+        let (page, cookies) = reveal_asking(&st, &name).await;
         assert!(page.contains("under the blue pot"));
+        assert_eq!(cookies, "yl_reveal=");
         let locked = locked_in(&page).expect("the page carries a locked copy");
         let left = db::get_link_any(&st.pool, &name).await.unwrap().unwrap();
         assert_eq!(left.content, "");
 
-        // A reload gets a page with nothing in it, which sends the copy back.
-        let (s, _, page) = send(&st, with_cookies("GET", &path, &cookies, String::new())).await;
-        assert_eq!(s, StatusCode::OK);
-        assert!(page.contains("again-here") && !page.contains("blue pot"));
-        let again = format!("{path}/again");
-        let ask = |cookies: &str, body: String| with_cookies("POST", &again, cookies, body);
+        // The address says that it is gone, to anyone. The tab sends the copy back.
+        let (s, _, page) = send(&st, get(&format!("/{name}"))).await;
+        assert_eq!(s, StatusCode::GONE);
+        assert!(page.contains("again.js") && !page.contains("blue pot"));
+        let again = |body: String| post_copy(format!("/{name}/again"), body);
         let body = format!("locked={locked}");
-        let (s, _, page) = send(&st, ask(&cookies, body.clone())).await;
+        let (s, h, page) = send(&st, again(body.clone())).await;
         assert_eq!(s, StatusCode::OK);
         assert!(page.contains("under the blue pot") && locked_in(&page).is_none());
+        assert_eq!(cookies_of(&h), "");
 
-        // The copy alone opens nothing, and neither does the key alone.
-        let (s, _, page) = send(&st, ask("yl_again=guessed", body.clone())).await;
-        assert_eq!(s, StatusCode::GONE);
-        assert!(!page.contains("blue pot"));
-        let (s, _, _) = send(&st, ask(&cookies, "locked=yl1.AAAA.AAAA".into())).await;
-        assert_eq!(s, StatusCode::GONE);
-        // Nor does any other browser see more than that it is gone.
-        let (s, _, _) = send(&st, get(&path)).await;
-        assert_eq!(s, StatusCode::GONE);
+        // The key's id alone opens nothing, nor does the copy under another.
+        let (id, rest) = locked.split_once('.').unwrap();
+        for wrong in [format!("{id}.yl1.AAAA.AAAA"), format!("guessed.{rest}")] {
+            let (s, _, page) = send(&st, again(format!("locked={wrong}"))).await;
+            assert_eq!(s, StatusCode::GONE);
+            assert!(!page.contains("blue pot"));
+        }
 
         // Delete Now.
-        let forget = with_cookies("POST", &format!("{path}/forget"), &cookies, String::new());
-        let (s, h, _) = send(&st, forget).await;
+        let (s, _, _) = send(&st, post_copy(format!("/{name}/forget"), body.clone())).await;
         assert_eq!(s, StatusCode::NO_CONTENT);
-        assert!(cookies_of(&h).starts_with("yl_again="));
-        let (s, _, _) = send(&st, ask(&cookies, body)).await;
-        assert_eq!(s, StatusCode::GONE);
-        let (s, _, _) = send(&st, with_cookies("GET", &path, &cookies, String::new())).await;
-        assert_eq!(s, StatusCode::GONE);
+        assert_eq!(send(&st, again(body)).await.0, StatusCode::GONE);
     }
 
     #[tokio::test]
@@ -2457,7 +2420,6 @@ pub mod tests {
             let name = once_text(&st, "under the blue pot").await;
             let (_, h, _) = send(&st, reveal_for(&name, asked)).await;
             let cookies = cookies_of(&h);
-            assert!(!cookies.contains("yl_again="), "{asked}: {cookies}");
             let look = || with_cookies("GET", &format!("/{name}"), &cookies, String::new());
             let (_, _, page) = send(&st, look()).await;
             assert!(page.contains("blue pot") && locked_in(&page).is_none());
@@ -2475,13 +2437,10 @@ pub mod tests {
         };
         let made = db::insert_link(&st.pool, link, &db::EMPTY_OCCUPANCY).await;
         let name = made.unwrap().name;
-        let (_, h, _) = send(&st, reveal_for(&name, "1")).await;
-        let id = cookie(
-            &HeaderMap::from_iter([(header::COOKIE, cookies_of(&h).parse().unwrap())]),
-            "yl_again",
-        );
-        let until = st.again.until(&id.unwrap(), &name, now_unix()).unwrap();
-        assert!(until <= now_unix() + 121, "{until}");
+        let (page, _) = reveal_asking(&st, &name).await;
+        let locked = locked_in(&page).unwrap();
+        let opened = st.again.unlock(&name, &locked, now_unix()).unwrap();
+        assert!(opened.until <= now_unix() + 121, "{}", opened.until);
     }
 
     #[tokio::test]
@@ -2493,13 +2452,8 @@ pub mod tests {
         };
         let made = db::insert_link(&st.pool, link, &db::EMPTY_OCCUPANCY).await;
         let name = made.unwrap().name;
-        let (_, h, _) = send(&st, reveal_for(&name, "1")).await;
-        let cookies = cookies_of(&h);
-        send(
-            &st,
-            with_cookies("GET", &format!("/{name}"), &cookies, String::new()),
-        )
-        .await;
+        let (page, _) = reveal_asking(&st, &name).await;
+        let locked = locked_in(&page).unwrap();
         let withdraw = Request::builder()
             .method("DELETE")
             .uri(format!("/api/v0/links/{name}"))
@@ -2507,8 +2461,8 @@ pub mod tests {
             .body(Body::empty())
             .unwrap();
         assert_eq!(send(&st, withdraw).await.0, StatusCode::NO_CONTENT);
-        let look = with_cookies("GET", &format!("/{name}"), &cookies, String::new());
-        assert_eq!(send(&st, look).await.0, StatusCode::GONE);
+        let again = post_copy(format!("/{name}/again"), format!("locked={locked}"));
+        assert_eq!(send(&st, again).await.0, StatusCode::GONE);
     }
 
     #[tokio::test]

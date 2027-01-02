@@ -45,7 +45,7 @@ const toHistory = then((on) => on.go("/"), (on) => on.shown(".history-well.text.
 const elsewhere = async (on) => {
     sessionStorage.removeItem(`yuiolink:again:${on.path().slice(1).toLowerCase()}`);
     on.reload();
-    await on.shown("#again-elsewhere");
+    await on.shown(".error-code");
 };
 const attachHeic = attach("Lake.heic", sample("photo.heic"));
 const attachPhoto = then(attach("Lake.jpeg", sample("photo.jpeg")), (on) => on.shown(".attached-place"));

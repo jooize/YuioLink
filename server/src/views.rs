@@ -25,7 +25,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// rather than a build timestamp on purpose: builds stay reproducible, and a
 /// visitor wants to know when the site last changed, not when this binary was
 /// compiled. Bump it alongside the workspace version.
-const RELEASE_DATE: &str = "2027-01-01";
+const RELEASE_DATE: &str = "2027-01-02";
 
 /// A static asset's URL, stamped with the release it belongs to and a
 /// fingerprint of the embedded assets.
@@ -3967,30 +3967,6 @@ fn pin_chip() -> Markup {
     }
 }
 
-/// The page a reload of a revealed link gets. `again.js` puts the link's contents
-/// in its place, or says that another tab has them.
-pub fn again_page(base_host: &str, name: &str, kind: &str, until: i64) -> Markup {
-    let kind = if kind == "text" {
-        Kind::Text
-    } else {
-        Kind::Redirect
-    };
-    let body = html! {
-        (link_heading(kind, name, base_host, home_chip("/", "Create New Link")))
-        div.block-text #again-here { p { "Opening it again\u{2026}" } }
-        div.block-text #again-elsewhere hidden {
-            p { "You opened this link in another tab. Only that tab can show it again." }
-        }
-        (revealed_note(Some(&Again { until, locked: None })))
-    };
-    document_link(
-        &link_title(kind.label(), name, None),
-        html! { meta name="robots" content="noindex, nofollow"; },
-        body,
-        html! {},
-    )
-}
-
 /// The token-gated revealed page. This is a one-time render: the destination or
 /// content was just deleted from the server (see `db::reveal_and_redact`), so a
 /// refresh or revisit won't show it again — the page says so up front.
@@ -4041,17 +4017,24 @@ pub fn revealed_page(r: RevealedView) -> Markup {
 
 /// What became of a one-time link's contents, under them, and whether a reload
 /// shows them again. `again.js` keeps it true as time goes; its buttons need script.
+/// What it says while pinned lies under it, unseen, so that pinning moves nothing.
 fn revealed_note(again: Option<&Again>) -> Markup {
     let left = again.map(|a| (a.until - now_unix()).max(0));
     html! {
         div.pv-revealed #revealed data-until=[again.map(|a| a.until)]
             data-locked=[again.and_then(|a| a.locked.as_deref())] {
-            p #revealed-say {
-                "Deleted from the server. "
-                @if let Some(left) = left {
-                    "Reloading shows it again for " (humanize_left(left)) "."
-                } @else {
-                    "Reloading won\u{2019}t bring it back."
+            div.pv-revealed-says {
+                p #revealed-say {
+                    "Deleted from the server. "
+                    @if let Some(left) = left {
+                        "Reloading shows it again for " (humanize_left(left)) "."
+                    } @else {
+                        "Reloading won\u{2019}t bring it back."
+                    }
+                }
+                p.unsaid #revealed-pinned {
+                    "This browser keeps a readable copy until you unpin it. "
+                    "Safari clears it after a week without use."
                 }
             }
             div.pv-revealed-do {
@@ -4762,7 +4745,7 @@ pub fn help_page(base_url: &str) -> Markup {
                 "For ten minutes, a reload shows it again in the same browser tab: the tab keeps a "
                 "locked copy, and the server only the key to it. To keep it longer, pin it with "
                 "the button in the corner. A readable copy then stays in that browser, listed on the "
-                "front page, until it is unpinned. Safari clears it after a week without a visit. "
+                "front page, until it is unpinned. Safari clears it after a week without use. "
                 "Without JavaScript the link is shown once."
             }
         }

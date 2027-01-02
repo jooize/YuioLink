@@ -303,11 +303,15 @@ A revealed one-time redirect or text can be shown again in two ways
 | Pinned, by the button in the corner | The browser keeps the page itself, readable (`localStorage`), until it is unpinned. |
 
 The row is redacted at the first render in every case. The form sends `again=1`, which
-script turns on, and then `POST /:name/reveal` also makes the key and sets
-`yl_again=<its id>`, a random id and not a signed token, since it has to be something
-that can be forgotten. The render carries the locked copy for the tab. A reload gets a
-page that holds nothing, which posts the copy to `/:name/again` and is given the whole
-page again, drawn by the same code.
+script turns on, and the reveal cookie says so to the render (it ends in `.again`). That
+makes the key and carries the locked copy for the tab: `<the key's id>.<the copy>`. A
+reload gets the 410 page like anyone else, and `again.js` on it posts the tab's copy to
+`/:name/again` and is given the whole page again, drawn by the same code.
+
+- **No cookie for it.** A cookie would have the link's name in its path, and a browser
+  may leave an expired one on its disk for as long as it likes. What the tab keeps goes
+  with the tab. It is padded to 1 KB, 2 KB and so on, so it does not say how long the
+  text was. Its name in the storage is the link's, which the history has too.
 
 - **What it protects.** Neither side has the contents alone. What the browser leaves on
   its disk cannot be read once the key is gone: when its time is up, on Delete Now
