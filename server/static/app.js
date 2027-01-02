@@ -3062,7 +3062,9 @@
                 bar.setPointerCapture(event.pointerId);
                 slider.focus({ preventScroll: true, focusVisible: false });
                 follow(event);
+                bar.classList.add("held");
             });
+            for (const end of ["pointerup", "pointercancel"]) bar.addEventListener(end, () => bar.classList.remove("held"));
             bar.addEventListener("pointermove", (event) => { if (bar.hasPointerCapture(event.pointerId)) follow(event); });
         };
         const setupTtl = () => {
@@ -4208,39 +4210,101 @@
         };
 
         const sizeUp = (file) => {
+            if (redraws() && !redrawnNow()) return;
             const parts = toSend(file);
             limitTime(parts.file.size + (parts.view?.size ?? 0));
         };
-        // Until the next one is made, the last one's: a number that keeps blinking
-        // cannot be read.
+        // Until it is saved, about what it will be. Of a small one the last one's: a
+        // number that keeps blinking cannot be read.
         const sizeNow = () => {
-            const last = redraws() && redrawn?.of === ready.file ? redrawn.blob : null;
-            return redraws() && !last ? "\u2026" : humanSize(last?.size ?? chosenFile().size);
+            if (!redraws()) return humanSize(chosenFile().size);
+            const about = redrawnNow() ? null : sampledLast()?.size;
+            if (about) return `~${humanSize(about)}`;
+            return redrawn?.of === ready.file ? humanSize(redrawn.blob.size) : "\u2026";
         };
 
         // The picture drawn again at the quality in force, one at a time: whatever the
-        // bar was moved to meanwhile is next. Its canvas is kept while the bar is open.
+        // bar was moved to meanwhile is next. Safari holds the page while it saves, a
+        // tenth of a second for a phone's photo, so as long as the bar moves only two
+        // small parts are saved: the piece shown under it, and tiles from all over the
+        // picture, by which its size is told. The whole is saved once the bar rests.
+        const REST = 200;
+        const TILE = 64;
+        const TILES = 8;
         let drawing = null;
         let surface = null;
-        const surfaceOf = async (file) => {
-            if (surface?.of === file) return surface.canvas;
-            const picture = await createImageBitmap(file);
-            const canvas = Object.assign(document.createElement("canvas"), { width: picture.width, height: picture.height });
-            canvas.getContext("2d", { colorSpace: "display-p3" }).drawImage(picture, 0, 0);
-            picture.close();
-            surface = { of: file, canvas };
-            return canvas;
+        let sampled = null;
+        let movedAt = -Infinity;
+        const moving = () => performance.now() - movedAt < REST;
+        const inP3 = (width, height) => {
+            const canvas = Object.assign(document.createElement("canvas"), { width, height });
+            return [canvas, canvas.getContext("2d", { colorSpace: "display-p3" })];
         };
+        const saved = async (canvas, type, at) => {
+            const blob = await new Promise((done) => { canvas.toBlob(done, type, at / 100); });
+            // Too large a canvas gives nothing.
+            if (blob?.type !== type || !blob.size) throw new Error("no picture");
+            return blob;
+        };
+        // All of it, kept while the bar is open, and the two parts of it. The piece is
+        // from its middle, each of its pixels as it is: what the quality does cannot be
+        // judged on a small picture. It starts where a JPEG's blocks of 16 pixels do,
+        // so that it looks just as it will in the whole.
+        const surfaceOf = async (file) => {
+            if (surface?.of === file) return surface;
+            const picture = await createImageBitmap(file);
+            const { width, height } = picture;
+            const [canvas, pen] = inP3(width, height);
+            pen.drawImage(picture, 0, 0);
+            picture.close();
+            const shown = qualityBox.querySelector("canvas");
+            const scale = devicePixelRatio || 1;
+            const [w, h] = [shown?.clientWidth, shown?.clientHeight].map((side) => Math.max(1, Math.round((side ?? 0) * scale)));
+            const fit = Math.max(1, w / width, h / height);
+            const [x, y] = [(width - w / fit) / 2, (height - h / fit) / 2].map((at) => Math.max(0, Math.floor(at / 16) * 16));
+            const [piece, pieceP] = inP3(Math.min(width - x, Math.ceil(w / fit) + 16), Math.min(height - y, Math.ceil(h / fit) + 16));
+            pieceP.drawImage(canvas, -x, -y);
+            const side = TILE * TILES;
+            let tiles = null;
+            if (width * height > 4 * side * side) {
+                const [all, tilesP] = inP3(side, side);
+                const at = (i, of) => Math.round(i * (of - TILE) / (TILES - 1) / 16) * 16;
+                for (let i = 0; i < TILES * TILES; i++) {
+                    const [column, row] = [i % TILES, Math.floor(i / TILES)];
+                    tilesP.drawImage(canvas, at(column, width), at(row, height), TILE, TILE, column * TILE, row * TILE, TILE, TILE);
+                }
+                tiles = all;
+            }
+            surface = { of: file, canvas, piece, tiles, x, y, w, h, fit };
+            return surface;
+        };
+        const sample = async ({ of, canvas, piece, tiles }, at, type) => {
+            const look = await createImageBitmap(await saved(piece, type, at));
+            let size = null;
+            if (tiles) {
+                // What a picture of nothing takes is there once, however large it is.
+                const [all, none] = [await saved(tiles, type, at), await saved(inP3(16, 16)[0], type, at)];
+                size = none.size + (all.size - none.size) * canvas.width * canvas.height / (tiles.width * tiles.height);
+            }
+            sampled?.look.close();
+            sampled = { of, quality: at, look, size };
+        };
+        // The last one, which may be a step behind a quick hand.
+        const sampledLast = () => (redraws() && sampled?.of === ready.file ? sampled : null);
         const redraw = () => {
             drawing ??= (async () => {
                 while (redraws() && !redrawnNow()) {
                     const [of, at, type] = [ready.file, quality, ready.still];
-                    const canvas = await surfaceOf(of);
-                    const blob = await new Promise((done) => { canvas.toBlob(done, type, at / 100); });
-                    if (ready?.file !== of) continue;
-                    // Too large a canvas gives nothing.
-                    if (blob?.type !== type || !blob.size) throw new Error("no picture");
-                    redrawn = { of, quality: at, blob };
+                    const from = await surfaceOf(of);
+                    if (sampledLast()?.quality !== at) {
+                        await sample(from, at, type);
+                        if (chosenFile()) paintChosen();
+                    } else if (moving() && from.tiles) {
+                        await new Promise((done) => { setTimeout(done, 30); });
+                    } else {
+                        const blob = await saved(from.canvas, type, at);
+                        if (ready?.file === of) redrawn = { of, quality: at, blob };
+                    }
                 }
             })().catch(() => {
                 quality = QUALITY_TOP;
@@ -4253,33 +4317,32 @@
             });
             return drawing;
         };
-        // A piece from its middle, each of its pixels as it is: what the quality does
-        // cannot be judged on a small picture.
         const paintPiece = async () => {
-            const piece = qualityBox.querySelector("canvas");
+            const shown = qualityBox.querySelector("canvas");
             const file = ready.file;
-            const from = redrawnNow() ? await createImageBitmap(redrawnNow()) : redraws() ? null : await surfaceOf(file);
-            if (!from || !piece.isConnected || ready?.file !== file) return;
-            const scale = devicePixelRatio || 1;
-            const [w, h] = [Math.round(piece.clientWidth * scale), Math.round(piece.clientHeight * scale)];
-            const fit = Math.max(1, w / from.width, h / from.height);
-            Object.assign(piece, { width: w, height: h });
-            const pen = piece.getContext("2d", { colorSpace: "display-p3" });
-            pen.drawImage(from, (w - from.width * fit) / 2, (h - from.height * fit) / 2, from.width * fit, from.height * fit);
-            from.close?.();
+            const { canvas, x, y, w, h, fit } = await surfaceOf(file);
+            const look = sampledLast()?.look;
+            if ((redraws() && !look) || !shown.isConnected || ready?.file !== file) return;
+            Object.assign(shown, { width: w, height: h });
+            const pen = shown.getContext("2d", { colorSpace: "display-p3" });
+            const from = look ?? canvas;
+            const [left, top] = [(w - canvas.width * fit) / 2, (h - canvas.height * fit) / 2];
+            pen.drawImage(from, left + (look ? x * fit : 0), top + (look ? y * fit : 0), from.width * fit, from.height * fit);
         };
         const qualitySays = (at = quality) => (at === QUALITY_TOP ? "Original" : `${at}%`);
         const sayQuality = () => {
             const line = qualityBox?.querySelector(".quality-line");
             if (!line) return;
             const type = ready.still === "image/webp" ? "WebP" : "JPEG";
-            line.textContent = redraws()
+            line.textContent = redraws() && quality === 100 && type === "JPEG"
+                ? "Saved again as a JPEG, with color at full sharpness. That helps thin colored text. A photo looks the same at 99%, which is much smaller."
+                : redraws()
                 ? `Saved again as a ${type}. Only the picture itself is kept${along.size || located ? ", and the details you turned on" : ""}.`
                 : "The image itself is left as it is.";
         };
         const paintQuality = () => {
             if (!qualityBox) return;
-            if (!canRedraw()) { qualityBox.hidden = true; qualityBox.replaceChildren(); surface = null; return; }
+            if (!canRedraw()) { qualityBox.hidden = true; qualityBox.replaceChildren(); surface = sampled = null; return; }
             if (qualityBox.hidden) return;
             if (!qualityBox.firstChild) {
                 const bar = span("ttl-bar", "");
@@ -4295,7 +4358,7 @@
                 const piece = document.createElement("canvas");
                 piece.setAttribute("role", "img");
                 piece.setAttribute("aria-label", "A piece of the picture, at full size");
-                const set = (to) => { quality = to; paintChosen(); };
+                const set = (to) => { if (to !== quality) { quality = to; paintChosen(); } };
                 // For the pointer: the keys have the bar itself.
                 const marks = span("quality-marks", "");
                 marks.setAttribute("aria-hidden", "true");
@@ -4306,8 +4369,10 @@
                     marks.append(mark);
                 }
                 qualityBox.append(says, bar, marks, line, piece);
-                slider.addEventListener("input", () => set(Number(slider.value)));
-                dragBar(bar, slider, set, qualityAt);
+                const move = (to) => { movedAt = performance.now(); set(to); };
+                slider.addEventListener("input", () => move(Number(slider.value)));
+                dragBar(bar, slider, move, qualityAt);
+                for (const end of ["pointerup", "pointercancel"]) bar.addEventListener(end, () => { movedAt = -Infinity; });
             }
             const slider = qualityBox.querySelector("input");
             const size = sizeNow();
@@ -4372,7 +4437,7 @@
                 ready = preparing = null;
                 originalBox.checked = false;
                 attached.replaceChildren();
-                redrawn = surface = null;
+                redrawn = surface = sampled = null;
                 paintQuality();
                 paintDetails();
                 updateSubmitLabel();
@@ -4385,7 +4450,7 @@
             along = new Set();
             newEnd = null;
             quality = QUALITY_TOP;
-            redrawn = surface = null;
+            redrawn = surface = sampled = null;
             if (qualityBox) { qualityBox.hidden = true; qualityBox.replaceChildren(); }
             const away = document.createElement("button");
             away.type = "button";

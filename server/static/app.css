@@ -1686,6 +1686,8 @@ html.js .attach input:focus-visible + label {
     clip-path: inset(0 calc(100% - var(--at)) 0 0);
     transition: clip-path 0.12s ease-out;
 }
+/* Under a finger it keeps up, and only glides to a step that was pressed. */
+.quality .held .ttl-fill { transition: none; }
 .quality .ttl-fill::after { top: 11px; right: calc(100% - var(--at) + 8px); bottom: 11px; width: 4px; opacity: 0.7; }
 /* Filled to its end, it needs no handle, which would stand in the word. */
 .quality .whole .ttl-fill::after { opacity: 0; }
